@@ -73,18 +73,17 @@ function openLootCrate(c){
    não virar uma massa de ruído com muitos bots por perto. */
 function playFootstep(vol, pan){
   if(settings.sound===false) return;
-  const now=performance.now(); if(now-lastStepSfxT<90) return; lastStepSfxT=now;
+  const now=performance.now(); if(now-lastStepSfxT<120) return; lastStepSfxT=now; // throttle de passos: ~120ms
   const ac=audio(); if(!ac) return;
   try{
-    const t=ac.currentTime, dur=.09, buf=ac.createBuffer(1,Math.max(1,ac.sampleRate*dur|0),ac.sampleRate), d=buf.getChannelData(0);
-    for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*(1-i/d.length);
+    const t=ac.currentTime, dur=.09, buf=getNoiseBuf(ac); if(!buf) return;
     const src=ac.createBufferSource(); src.buffer=buf;
     const f=ac.createBiquadFilter(); f.type='lowpass'; f.frequency.value=420;
     const g=ac.createGain(); g.gain.setValueAtTime(Math.max(.015,Math.min(.34,vol)),t); g.gain.exponentialRampToValueAtTime(.001,t+dur);
     let node=g;
     if(typeof ac.createStereoPanner==='function' && typeof pan==='number'){ const p=ac.createStereoPanner(); p.pan.value=clamp(pan,-.85,.85); g.connect(p); node=p; }
-    src.connect(f); f.connect(g); if(node!==g) node.connect(ac.destination); else g.connect(ac.destination);
-    src.start();
+    src.connect(f); f.connect(g); node.connect(masterOut(ac));
+    src.start(); try{ src.stop(t+dur+.05); }catch(e){}
   }catch(e){ noise(.07,Math.max(.02,Math.min(.2,vol)),380); }
 }
 
@@ -242,15 +241,61 @@ function genMap(themeId){
       if(!removed) return;
     }
   })();
+  buildWallGrid();
+}
+/* ============ GRID ESPACIAL DE PAREDES (performance) ============
+   Grade de células de 100px sobre os sólidos (paredes + caixas),
+   construída junto com o mapa em genMap. losBlocked, solidAt, collide
+   e a colisão contínua de projéteis consultam SÓ as células que
+   intersectam o retângulo da consulta, em vez de varrer todas as
+   paredes do mapa a cada teste (centenas de testes por frame). */
+const GRID_CELL=100;
+let wallGrid=null, wallGridCols=0, wallGridRows=0;
+const _gridSeen=[]; let _gridStamp=0;
+const _gridOut=[]; // array de trabalho reutilizado (não aninhar consultas)
+function buildWallGrid(){
+  solidsCache=null;
+  const all=solids();
+  wallGridCols=Math.max(1,Math.ceil(WORLD.w/GRID_CELL)); wallGridRows=Math.max(1,Math.ceil(WORLD.h/GRID_CELL));
+  wallGrid=new Map();
+  for(let i=0;i<all.length;i++){
+    const s=all[i];
+    const gx0=clamp(Math.floor(s.x/GRID_CELL),0,wallGridCols-1), gx1=clamp(Math.floor((s.x+s.w-1)/GRID_CELL),0,wallGridCols-1);
+    const gy0=clamp(Math.floor(s.y/GRID_CELL),0,wallGridRows-1), gy1=clamp(Math.floor((s.y+s.h-1)/GRID_CELL),0,wallGridRows-1);
+    for(let gy=gy0;gy<=gy1;gy++) for(let gx=gx0;gx<=gx1;gx++){
+      const k=gy*wallGridCols+gx; let arr=wallGrid.get(k); if(!arr){ arr=[]; wallGrid.set(k,arr); }
+      arr.push(i);
+    }
+  }
+  _gridSeen.length=all.length;
+}
+/* Preenche `out` (reutilizado) com os sólidos únicos das células que
+   intersectam o retângulo (x0,y0)-(x1,y1). Sem grid (mapa ainda não
+   gerado), cai para a lista completa — comportamento idêntico ao antigo. */
+function solidsInRect(x0,y0,x1,y1,out){
+  out.length=0;
+  const all=solids();
+  if(!wallGrid){ for(const s of all) out.push(s); return out; }
+  _gridStamp++;
+  const gx0=clamp(Math.floor(Math.min(x0,x1)/GRID_CELL),0,wallGridCols-1), gx1=clamp(Math.floor(Math.max(x0,x1)/GRID_CELL),0,wallGridCols-1);
+  const gy0=clamp(Math.floor(Math.min(y0,y1)/GRID_CELL),0,wallGridRows-1), gy1=clamp(Math.floor(Math.max(y0,y1)/GRID_CELL),0,wallGridRows-1);
+  for(let gy=gy0;gy<=gy1;gy++) for(let gx=gx0;gx<=gx1;gx++){
+    const arr=wallGrid.get(gy*wallGridCols+gx); if(!arr) continue;
+    for(const i of arr){ if(_gridSeen[i]!==_gridStamp){ _gridSeen[i]=_gridStamp; out.push(all[i]); } }
+  }
+  return out;
 }
 function solidAt(x,y,r){
-  const all=solids();
-  for(const s of all){ if(x+r>s.x && x-r<s.x+s.w && y+r>s.y && y-r<s.y+s.h) return s; }
+  const near=solidsInRect(x-r,y-r,x+r,y+r,_gridOut);
+  for(const s of near){ if(x+r>s.x && x-r<s.x+s.w && y+r>s.y && y-r<s.y+s.h) return s; }
   return null;
 }
 function collide(e){
-  const all=solids();
-  for(const s of all){
+  // Margem de 1 raio extra na consulta: o empurrão de um sólido pode
+  // encostar a entidade num vizinho — ele precisa estar na lista.
+  const m=e.r+2;
+  const near=solidsInRect(e.x-m-e.r,e.y-m-e.r,e.x+m+e.r,e.y+m+e.r,_gridOut).slice();
+  for(const s of near){
     const nx=clamp(e.x,s.x,s.x+s.w), ny=clamp(e.y,s.y,s.y+s.h);
     const dx=e.x-nx, dy=e.y-ny, d2=dx*dx+dy*dy;
     if(d2 < e.r*e.r){
@@ -261,8 +306,9 @@ function collide(e){
   e.x=clamp(e.x,e.r,WORLD.w-e.r); e.y=clamp(e.y,e.r,WORLD.h-e.r);
 }
 function losBlocked(x1,y1,x2,y2){
-  const all=solids();
-  for(const s of all){
+  // Só os sólidos das células sob a caixa do segmento podem cruzá-lo.
+  const near=solidsInRect(x1,y1,x2,y2,_gridOut);
+  for(const s of near){
     // segmento vs retângulo (amostragem fina é suficiente p/ paredes grossas + teste de interseção)
     if(segRect(x1,y1,x2,y2,s)) return true;
   }

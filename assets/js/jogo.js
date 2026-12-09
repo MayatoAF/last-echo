@@ -13,6 +13,17 @@ let conePulseT=0, prevAutoTarget=null, damageDirWorld=null, radiusFx=[];
 let mapBannerUntil=0; // banner do mapa: só nos primeiros segundos da missão
 let tutStep=-1, tutT=0, tutStartAngle=0;
 let vitalsShownUntil=0, lastVitalsHp=null, lastVitalsAr=null;
+/* ============ POOLS DE OBJETOS (performance) ============
+   Projéteis e partículas nascem e morrem toda hora; em vez de criar um
+   objeto novo por tiro/impacto (pressão no GC = microtravamentos em
+   sessões longas), objetos mortos voltam ao pool e são reutilizados.
+   Remoção das listas usa swap-and-pop (O(1)) onde a ordem não importa. */
+const bulletPool=[], partPool=[];
+function obtainBullet(){ return bulletPool.pop()||{}; }
+function releaseBullet(b){ if(bulletPool.length<400) bulletPool.push(b); }
+function obtainPart(){ return partPool.pop()||{}; }
+function releasePart(p){ if(partPool.length<600) partPool.push(p); }
+function swapPop(arr,i){ arr[i]=arr[arr.length-1]; arr.pop(); }
 /* ============ ARMA CARREGADA ENTRE MISSÕES ============
    A arma que o jogador está segurando ao extrair VAI JUNTO para a
    próxima missão — com a raridade dela. Sem isso, o drop do boss
@@ -78,13 +89,14 @@ function openExtraction(){
 function spawnMission(n){
   currentMapId = gameMode==='survival' ? proceduralTheme() : mapForMission(n);
   genMap(currentMapId);
+  buildWorldCache(); // cenário estático rasterizado 1x por missão (ver RENDER)
   // Tipo de objetivo e modificador ANTES de criar o jogador: o cone
   // (Apagão) e o colete inicial (Sem Colete) dependem deles.
   if(gameMode==='survival'){ missionType='elim'; activeModifier=modifierForWave(survivalWave); }
   else { missionType=missionTypeFor(n); activeModifier=modifierForMission(n); }
   player=null; player=makePlayer(); // null antes: getEffWeapon não pode ler a raridade da missão anterior
   if(hasModifier('novest')) player.armor=0;
-  bots=[]; bullets=[]; parts=[]; pickups=[]; flashes=[]; floaters=[]; grenades=[]; bossRef=null; missionPhase='clear'; footstepRipples=[];
+  bots=[]; for(const ob of bullets) releaseBullet(ob); bullets=[]; for(const op of parts) releasePart(op); parts=[]; pickups=[]; flashes=[]; floaters=[]; grenades=[]; bossRef=null; missionPhase='clear'; footstepRipples=[];
   hostage=null; defendPoint=null; defendTimer=0; defendReinforceT=0; collectItems=[]; collectTotal=0; collectGot=0; survivalBetweenT=0;
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.remove('on');
   resetMissionStats(); recentUnlocks=[]; // estatísticas e conquistas DESTA missão/onda começam do zero
@@ -171,9 +183,10 @@ function startSurvivalGame(){
    A pílula #objective, que antes só aparecia na extração, agora mostra
    o objetivo atual o tempo todo: tipo de missão, progresso, tempo da
    defesa, onda da sobrevivência e o modificador ativo. */
+let _lastObjKey=null; // dirty checking do objetivo: último texto renderizado
 function refreshObjective(){
   const el=document.getElementById('objective'); if(!el) return;
-  if(state!=='play'||!player){ el.style.display='none'; return; }
+  if(state!=='play'||!player){ if(el.style.display!=='none') el.style.display='none'; return; }
   let txt='';
   const modTag=activeModifier?(' · '+activeModifier.icon+' '+activeModifier.name):'';
   if(gameMode==='survival'){
@@ -193,14 +206,16 @@ function refreshObjective(){
     else { const alive=bots.filter(b=>!b.dead&&!b.isBoss).length; txt='🎯 Elimine os bots: '+alive+' restante(s) · depois o BOSS'+modTag; }
   }
   const unopened=(typeof lootCrates!=='undefined')?lootCrates.filter(c=>!c.opened).length:0;
-  el.textContent=txt+(unopened?(' · 📦 '+unopened+' loot'):'');
+  const fullTxt=txt+(unopened?(' · 📦 '+unopened+' loot'):'');
+  if(fullTxt!==_lastObjKey){ _lastObjKey=fullTxt; el.textContent=fullTxt; } // só toca no DOM se mudou
   // BUG DO HUD: refreshObjective é chamado a cada 200ms e FORÇAVA o banner
   // do mapa de volta a display:block — a pílula "🏭 Galpão / 🌃 Rua" ficava
   // flutuando pra sempre no meio da tela (top:180px), por cima do cone.
   // Agora ele só fica visível dentro da janela de abertura da missão.
-  const mb2=document.getElementById('mapBanner'); if(mb2 && performance.now()>mapBannerUntil) mb2.style.display='none';
-  el.classList.toggle('mod', !!activeModifier && gameMode==='campaign' && missionType!=='elim' || !!activeModifier && missionPhase!=='extract');
-  el.style.display='block';
+  const mb2=document.getElementById('mapBanner'); if(mb2 && performance.now()>mapBannerUntil && mb2.style.display!=='none') mb2.style.display='none';
+  const modOn = !!activeModifier && gameMode==='campaign' && missionType!=='elim' || !!activeModifier && missionPhase!=='extract';
+  if(el._modOn!==modOn){ el._modOn=modOn; el.classList.toggle('mod', modOn); }
+  if(el.style.display!=='block') el.style.display='block';
 }
 function makePickup(kind,x,y){
   const p={x,y,kind,r:13,bob:rand(0,TAU),lockT:0,needLeave:false};
@@ -392,9 +407,14 @@ function shoot(e,isPlayer){
   for(let i=0;i<w.pellets;i++){
     const sp=(Math.random()+Math.random()-1)*w.spread*aimErr*Math.PI/180;
     const a=e.angle+sp;
-    bullets.push({x:e.x+Math.cos(e.angle)*20,y:e.y+Math.sin(e.angle)*20,vx:Math.cos(a)*w.speed,vy:Math.sin(a)*w.speed,
-      dmg:w.dmg*rand(.85,1.15)*(isPlayer?1:DIFFS[diffIdx].eDmg*dmgMult), from:isPlayer?'p':'b', wk:e.weapon, life:(coneRange/w.speed)*1000,
-      expl:w.expl?{r:w.expl.radius,dmg:Math.round(w.expl.dmg*(isPlayer?1:DIFFS[diffIdx].eDmg*dmgMult))}:null});
+    const bl=obtainBullet(); // objeto do pool: reutilizado, sem alocação por tiro
+    bl.x=e.x+Math.cos(e.angle)*20; bl.y=e.y+Math.sin(e.angle)*20; bl.vx=Math.cos(a)*w.speed; bl.vy=Math.sin(a)*w.speed;
+    bl.dmg=w.dmg*rand(.85,1.15)*(isPlayer?1:DIFFS[diffIdx].eDmg*dmgMult); bl.from=isPlayer?'p':'b'; bl.wk=e.weapon; bl.life=(coneRange/w.speed)*1000;
+    bl.expl=w.expl?{r:w.expl.radius,dmg:Math.round(w.expl.dmg*(isPlayer?1:DIFFS[diffIdx].eDmg*dmgMult))}:null;
+    // Projéteis rápidos (DMR, speed >= 1300) e os do boss usam colisão
+    // CONTÍNUA (segmento vs parede) no update — os demais, ponto final.
+    bl.fast = e.weapon==='dmr' || w.speed>=1300 || !!e.isBoss;
+    bullets.push(bl);
   }
   flashes.push({x:e.x+Math.cos(e.angle)*26,y:e.y+Math.sin(e.angle)*26,r:w.pellets>1?130:95,ttl:55,max:55,angle:e.angle,cone:.5});
   spawnParts(e.x+Math.cos(e.angle)*24,e.y+Math.sin(e.angle)*24,1,'#ffd27a',140,180);
@@ -537,7 +557,7 @@ function tutorialUpdate(dt){
 }
 function showHit(){ const h=document.getElementById('hitmark'); h.style.opacity=1; h.style.transition='none'; requestAnimationFrame(()=>{ h.style.transition='opacity .25s'; h.style.opacity=0; }); sfx.hit(); }
 function feed(txt){ const f=document.getElementById('killfeed'); const d=document.createElement('div'); d.className='kf'; d.textContent=txt; f.appendChild(d); setTimeout(()=>d.remove(),2700); while(f.children.length>4)f.firstChild.remove(); }
-function spawnParts(x,y,n,color,spd,life){ if(parts.length>240) parts.splice(0,parts.length-240); for(let i=0;i<n;i++){ const a=rand(0,TAU),s=rand(spd*.3,spd); parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,ttl:rand(life*.5,life),max:life,color,size:rand(1.5,3.4)}); } }
+function spawnParts(x,y,n,color,spd,life){ if(parts.length>240){ const ex=parts.splice(0,parts.length-240); for(const ep of ex) releasePart(ep); } for(let i=0;i<n;i++){ const a=rand(0,TAU),s=rand(spd*.3,spd); const p=obtainPart(); p.x=x; p.y=y; p.vx=Math.cos(a)*s; p.vy=Math.sin(a)*s; p.ttl=rand(life*.5,life); p.max=life; p.color=color; p.size=rand(1.5,3.4); parts.push(p); } }
 function showBanner(h,p){ const b=document.getElementById('banner'); document.getElementById('bannerH').textContent=h; document.getElementById('bannerP').textContent=p; b.style.display='block'; setTimeout(()=>b.style.display='none',2400); }
 
 /* ============ IA DOS BOTS — navegação anti-travamento ============
@@ -796,7 +816,7 @@ function playerUpdate(dt){
     if(p.needLeave && pd>=80 && p.lockT<=0) p.needLeave=false; // só libera depois de se afastar DE VERDADE: a arma largada nasce a 56px, então o limiar tem que ser MAIOR que 56 — com 48 ela já nascia liberada e andar pra frente trocava de volta pra arma antiga, perdendo a recém-pega
     if(p.lockT>0 || p.needLeave) continue; // arma recém-largada não é recolhida na hora
     if(p.kind.startsWith('weapon:') && player.swapCd>0) continue;
-    if(pd<player.r+p.r+4){ applyPickup(p); pickups.splice(i,1); } }
+    if(pd<player.r+p.r+4){ applyPickup(p); swapPop(pickups,i); } }
   // resgate: encostar no refém liberta; ele passa a seguir o jogador
   if(hostage && !hostage.rescued && Math.hypot(hostage.x-player.x,hostage.y-player.y)<player.r+hostage.r+6){
     hostage.rescued=true; sfx.pickup(); score+=150;
@@ -863,7 +883,7 @@ function applyPickup(p){
 function update(dt){
   if(missionStats) missionStats.time+=dt; // tempo da missão (pausa não conta: update só roda em play)
   if(conePulseT>0) conePulseT-=dt*1000;
-  for(let i=radiusFx.length-1;i>=0;i--){ radiusFx[i].ttl-=dt*1000; if(radiusFx[i].ttl<=0) radiusFx.splice(i,1); }
+  for(let i=radiusFx.length-1;i>=0;i--){ radiusFx[i].ttl-=dt*1000; if(radiusFx[i].ttl<=0) swapPop(radiusFx,i); }
   tutorialUpdate(dt);
   playerUpdate(dt);
   for(const b of bots) botUpdate(b,dt);
@@ -903,7 +923,7 @@ function update(dt){
       if(Math.hypot(c.x-player.x,c.y-player.y)<player.r+c.r+6) openLootCrate(c);
     }
   }
-  for(let i=footstepRipples.length-1;i>=0;i--){ const r=footstepRipples[i]; r.ttl-=dt*1000; r.r+=dt*46; if(r.ttl<=0) footstepRipples.splice(i,1); }
+  for(let i=footstepRipples.length-1;i>=0;i--){ const r=footstepRipples[i]; r.ttl-=dt*1000; r.r+=dt*46; if(r.ttl<=0) swapPop(footstepRipples,i); }
   // Modificador Sem Colete: colete fica zerado a missão/onda inteira
   if(hasModifier('novest') && player && player.armor>0) player.armor=0;
   // Sobrevivência: contagem entre ondas
@@ -928,20 +948,124 @@ function update(dt){
   for(const ci of collectItems) ci.bob+=dt*3;
   // balas
   for(let i=bullets.length-1;i>=0;i--){ const bl=bullets[i];
+    const prevX=bl.x, prevY=bl.y;
     bl.x+=bl.vx*dt; bl.y+=bl.vy*dt; bl.life-=dt*1000;
-    let dead=bl.life<=0 || solidAt(bl.x,bl.y,2);
+    let dead=bl.life<=0;
+    if(!dead){
+      // Colisão com parede: projéteis rápidos (DMR/boss) testam o
+      // SEGMENTO posição anterior -> atual contra as paredes (via grid
+      // espacial em losBlocked) — numa queda de frame eles andam dezenas
+      // de px por passo e o teste só do ponto final atravessava parede
+      // fina (tunneling). Os demais mantêm o teste de ponto de sempre.
+      dead = bl.fast ? losBlocked(prevX,prevY,bl.x,bl.y) : !!solidAt(bl.x,bl.y,2);
+    }
     if(!dead){
       if(bl.from==='p'){ for(const b of bots){ if(!b.dead && Math.hypot(b.x-bl.x,b.y-bl.y)<b.r+3){ if(missionStats) missionStats.hits++; damage(b,bl.dmg,true,bl.wk); dead=true; break; } } }
       else if(!player.dead && Math.hypot(player.x-bl.x,player.y-bl.y)<player.r+3){ damageDirWorld=Math.atan2(-bl.vy,-bl.vx); damage(player,bl.dmg,false); dead=true; }
     }
-    if(dead){ if(bl.expl) explodeAt(bl.x,bl.y,bl.expl.r,bl.expl.dmg,bl.from==='p',bl.wk); else spawnParts(bl.x,bl.y,2,'#ffd27a',90,140); bullets.splice(i,1); }
+    if(dead){ if(bl.expl) explodeAt(bl.x,bl.y,bl.expl.r,bl.expl.dmg,bl.from==='p',bl.wk); else spawnParts(bl.x,bl.y,2,'#ffd27a',90,140); swapPop(bullets,i); releaseBullet(bl); }
   }
-  for(let i=parts.length-1;i>=0;i--){ const p=parts[i]; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vx*=.92; p.vy*=.92; p.ttl-=dt*1000; if(p.ttl<=0)parts.splice(i,1); }
-  for(let i=flashes.length-1;i>=0;i--){ flashes[i].ttl-=dt*1000; if(flashes[i].ttl<=0)flashes.splice(i,1); }
-  for(let i=floaters.length-1;i>=0;i--){ floaters[i].ttl-=dt*1000; floaters[i].y-=22*dt; if(floaters[i].ttl<=0)floaters.splice(i,1); }
+  for(let i=parts.length-1;i>=0;i--){ const p=parts[i]; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vx*=.92; p.vy*=.92; p.ttl-=dt*1000; if(p.ttl<=0){ swapPop(parts,i); releasePart(p); } }
+  for(let i=flashes.length-1;i>=0;i--){ flashes[i].ttl-=dt*1000; if(flashes[i].ttl<=0) swapPop(flashes,i); }
+  for(let i=floaters.length-1;i>=0;i--){ floaters[i].ttl-=dt*1000; floaters[i].y-=22*dt; if(floaters[i].ttl<=0) swapPop(floaters,i); }
   for(const p of pickups){ p.bob+=dt*3; if(p.lockT>0) p.lockT-=dt*1000; }
   for(let i=grenades.length-1;i>=0;i--){ const g=grenades[i]; g.x+=g.vx*dt; g.y+=g.vy*dt; g.vx*=.96; g.vy*=.96; g.fuse-=dt*1000; if(solidAt(g.x,g.y,4)){ g.vx*=-.4; g.vy*=-.4; }
-    if(g.fuse<=0){ explodeAt(g.x,g.y,105,g.fromPlayer?95:38,g.fromPlayer,g.fromPlayer?'granada':null); grenades.splice(i,1); } }
+    if(g.fuse<=0){ explodeAt(g.x,g.y,105,g.fromPlayer?95:38,g.fromPlayer,g.fromPlayer?'granada':null); swapPop(grenades,i); } }
+}
+
+/* ============ CACHE DO CENÁRIO ESTÁTICO (performance) ============
+   Chão, detalhes de piso, decalques, grade, paredes e coberturas NÃO
+   mudam durante a missão — redesenhá-los primitiva por primitiva a cada
+   frame era o maior custo de render no celular. Agora são rasterizados
+   UMA VEZ por missão (spawnMission -> buildWorldCache) num canvas fora
+   de tela do tamanho do mundo; por frame, o draw() só recorta a
+   viewport da câmera com drawImage. A "memória de cenário" (contornos
+   fracos fora do cone, desenhados DEPOIS da escuridão) tem cache
+   próprio, transparente e em meia resolução (são só retângulos). */
+let worldCache=null, worldCacheCtx=null, memoryCache=null, memoryCacheCtx=null;
+const MEMORY_SCALE=0.5;
+function buildWorldCache(){
+  const th=mapTheme();
+  worldCache=document.createElement('canvas'); worldCache.width=WORLD.w; worldCache.height=WORLD.h;
+  const g=worldCacheCtx=worldCache.getContext('2d');
+  // chão — por tema de mapa: cor base, placas e detalhes próprios
+  g.fillStyle=th.floor; g.fillRect(0,0,WORLD.w,WORLD.h);
+  for(let tx=0; tx<WORLD.w; tx+=80) for(let ty=0; ty<WORLD.h; ty+=80){
+    if(((tx/80)+(ty/80))%2===0){ g.fillStyle=th.floorAlt; g.fillRect(tx,ty,80,80); }
+  }
+  if(currentMapId==='rua'){
+    g.fillStyle='rgba(255,200,60,.16)';
+    for(let fx=400; fx<WORLD.w; fx+=800) for(let fy=30; fy<WORLD.h; fy+=90){ g.fillRect(fx-3,fy,6,44); }
+    g.fillStyle='rgba(140,190,255,.02)';
+    for(let bx=0; bx<WORLD.w; bx+=260) for(let by=0; by<WORLD.h; by+=260){ g.beginPath(); g.ellipse(bx+90,by+60,86,22,0,0,TAU); g.fill(); }
+  } else if(currentMapId==='lab'){
+    g.fillStyle='rgba(46,224,111,.05)'; g.fillRect(0,WORLD.h/2-3,WORLD.w,6);
+  } else {
+    g.fillStyle='rgba(255,176,32,.05)';
+    for(let gy=320; gy<WORLD.h; gy+=520){ g.fillRect(0,gy,WORLD.w,5); }
+    g.strokeStyle='rgba(255,176,32,.07)'; g.lineWidth=3; g.setLineDash([26,18]);
+    g.beginPath(); g.moveTo(0,WORLD.h-180); g.lineTo(WORLD.w,WORLD.h-180); g.stroke(); g.setLineDash([]);
+  }
+  for(const d of decals){
+    g.fillStyle='rgba(0,0,0,'+(d.a*.35)+')';
+    if(d.k===0){ g.beginPath(); g.arc(d.x,d.y,d.r,0,TAU); g.fill(); }
+    else if(d.k===1){ g.fillRect(d.x-d.r,d.y-1,d.r*2,2); }
+    else { g.beginPath(); g.arc(d.x,d.y,d.r,0,TAU); g.strokeStyle='rgba(255,255,255,.05)'; g.stroke(); }
+  }
+  g.strokeStyle=th.grid; g.lineWidth=1; g.beginPath();
+  for(let x=0;x<=WORLD.w;x+=80){ g.moveTo(x,0); g.lineTo(x,WORLD.h); }
+  for(let y=0;y<=WORLD.h;y+=80){ g.moveTo(0,y); g.lineTo(WORLD.w,y); }
+  g.stroke();
+  // paredes e caixas — sombra projetada, topo iluminado e relevo
+  for(const s of walls){ g.fillStyle='rgba(0,0,0,.4)'; g.fillRect(s.x+5,s.y+7,s.w,s.h); }
+  for(const c of crates){ g.fillStyle='rgba(0,0,0,.38)'; g.fillRect(c.x+4,c.y+6,c.w,c.h); }
+  for(const s of walls){
+    const horiz=s.w>=s.h;
+    g.fillStyle=th.wall; g.fillRect(s.x,s.y,s.w,s.h);
+    g.fillStyle=th.wallTop; if(horiz) g.fillRect(s.x,s.y,s.w,7); else g.fillRect(s.x,s.y,7,s.h);
+    g.fillStyle=th.wallBot; if(horiz) g.fillRect(s.x,s.y+s.h-5,s.w,5); else g.fillRect(s.x+s.w-5,s.y,5,s.h);
+    if(currentMapId==='lab' && (s.w>120||s.h>120)){ g.fillStyle='rgba(140,240,210,.20)'; if(horiz) g.fillRect(s.x+8,s.y+s.h/2-2,s.w-16,4); else g.fillRect(s.x+s.w/2-2,s.y+8,4,s.h-16); }
+    if(currentMapId==='rua' && s.w>100 && s.h>60){ g.strokeStyle='rgba(180,210,255,.22)'; g.lineWidth=2; g.strokeRect(s.x+5,s.y+5,s.w-10,s.h-10); }
+    g.strokeStyle='rgba(120,160,210,.16)'; g.lineWidth=1; g.strokeRect(s.x+.5,s.y+.5,s.w-1,s.h-1);
+    g.fillStyle='rgba(255,255,255,.13)';
+    const n=Math.floor((horiz?s.w:s.h)/64);
+    for(let i=1;i<=n;i++){ const px=horiz?s.x+i*64:s.x+s.w/2, py=horiz?s.y+s.h/2:s.y+i*64; g.beginPath(); g.arc(px,py,1.6,0,TAU); g.fill(); }
+  }
+  for(const c of crates){
+    if(currentMapId==='rua'){
+      g.fillStyle=th.crate; g.fillRect(c.x,c.y,c.w,c.h); g.fillStyle='#222b1e'; g.fillRect(c.x,c.y,c.w,6);
+      g.strokeStyle=th.crateLine; g.lineWidth=2; g.strokeRect(c.x+3,c.y+3,c.w-6,c.h-6);
+      g.fillStyle='rgba(170,210,255,.35)'; const gw=Math.min(34,c.w*.28); g.fillRect(c.x+c.w*.22,c.y+5,gw,c.h-10); g.fillRect(c.x+c.w*.68,c.y+5,gw*.7,c.h-10);
+      g.fillStyle='#151a12'; g.fillRect(c.x+4,c.y+3,12,6); g.fillRect(c.x+c.w-16,c.y+3,12,6); g.fillRect(c.x+4,c.y+c.h-9,12,6); g.fillRect(c.x+c.w-16,c.y+c.h-9,12,6);
+      g.fillStyle='rgba(255,220,120,.5)'; g.fillRect(c.x+c.w-5,c.y+6,3,6); g.fillRect(c.x+c.w-5,c.y+c.h-12,3,6);
+    } else if(currentMapId==='lab'){
+      g.fillStyle=th.crate; g.fillRect(c.x,c.y,c.w,c.h); g.fillStyle='#dcefe8'; g.fillRect(c.x+3,c.y+3,c.w-6,7);
+      g.strokeStyle=th.crateLine; g.lineWidth=2; g.strokeRect(c.x+3,c.y+3,c.w-6,c.h-6);
+      g.fillStyle='rgba(46,224,111,.55)'; g.beginPath(); g.arc(c.x+c.w*.3,c.y+c.h*.58,3.4,0,TAU); g.fill();
+      g.fillStyle='rgba(34,211,238,.55)'; g.beginPath(); g.arc(c.x+c.w*.55,c.y+c.h*.5,2.8,0,TAU); g.fill();
+      g.fillStyle='rgba(255,176,32,.6)'; g.fillRect(c.x+c.w*.72,c.y+c.h*.42,5,9);
+    } else {
+      g.fillStyle=th.crate; g.fillRect(c.x,c.y,c.w,c.h); g.fillStyle='#7d5f28'; g.fillRect(c.x,c.y,c.w,6);
+      g.strokeStyle=th.crateLine; g.lineWidth=2; g.strokeRect(c.x+3,c.y+3,c.w-6,c.h-6);
+      g.strokeStyle='rgba(0,0,0,.30)'; g.lineWidth=2; g.beginPath(); for(let rx=c.x+12; rx<c.x+c.w-6; rx+=14){ g.moveTo(rx,c.y+4); g.lineTo(rx,c.y+c.h-4); } g.stroke();
+      g.fillStyle='rgba(0,0,0,.28)'; g.fillRect(c.x+3,c.y+c.h-7,c.w-6,4);
+    }
+  }
+  // memória de cenário: só os contornos (preenchimento fantasma + traço)
+  memoryCache=document.createElement('canvas'); memoryCache.width=Math.ceil(WORLD.w*MEMORY_SCALE); memoryCache.height=Math.ceil(WORLD.h*MEMORY_SCALE);
+  const m=memoryCacheCtx=memoryCache.getContext('2d'); m.scale(MEMORY_SCALE,MEMORY_SCALE);
+  m.fillStyle='rgba(120,165,215,.07)'; m.strokeStyle='rgba(165,200,235,.48)'; m.lineWidth=2;
+  m.beginPath(); for(const s of walls) m.rect(s.x,s.y,s.w,s.h); m.fill(); m.stroke();
+  m.fillStyle='rgba(255,190,80,.06)'; m.strokeStyle='rgba(255,205,105,.55)';
+  m.beginPath(); for(const c of crates) m.rect(c.x,c.y,c.w,c.h); m.fill(); m.stroke();
+}
+/* Recorte da viewport (com margem p/ o tremor de câmera) de um cache do
+   tamanho do mundo, já dentro do contexto traduzido p/ coordenadas do mundo. */
+function blitWorldCache(cache,scale){
+  const mx=40;
+  const sx=clamp(Math.floor(cam.x)-mx,0,WORLD.w-1), sy=clamp(Math.floor(cam.y)-mx,0,WORLD.h-1);
+  const sw=clamp(Math.ceil(W+mx*2),1,WORLD.w-sx), sh=clamp(Math.ceil(H+mx*2),1,WORLD.h-sy);
+  ctx.drawImage(cache, sx*scale, sy*scale, sw*scale, sh*scale, sx, sy, sw, sh);
 }
 
 /* ============ RENDER ============ */
@@ -950,43 +1074,11 @@ function draw(){
   const shx=rand(-cam.shake,cam.shake), shy=rand(-cam.shake,cam.shake);
   const ox=-cam.x+shx, oy=-cam.y+shy;
   ctx.save(); ctx.translate(ox,oy);
-  // chão — por tema de mapa: cor base, placas e detalhes próprios
-  const th=mapTheme();
-  ctx.fillStyle=th.floor; ctx.fillRect(0,0,WORLD.w,WORLD.h);
-  const vx0=Math.max(0,cam.x-40), vy0=Math.max(0,cam.y-40), vx1=Math.min(WORLD.w,cam.x+W+80), vy1=Math.min(WORLD.h,cam.y+H+80);
-  for(let tx=Math.floor(vx0/80)*80; tx<vx1; tx+=80) for(let ty=Math.floor(vy0/80)*80; ty<vy1; ty+=80){
-    if(((tx/80)+(ty/80))%2===0){ ctx.fillStyle=th.floorAlt; ctx.fillRect(tx,ty,80,80); }
-  }
-  if(currentMapId==='rua'){
-    // faixas centrais da rua (tracejado amarelo gasto) a cada 400px na vertical
-    ctx.fillStyle='rgba(255,200,60,.16)';
-    for(let fx=400; fx<WORLD.w; fx+=800) for(let fy=30; fy<WORLD.h; fy+=90){ if(fx>=vx0-20&&fx<=vx1&&fy>=vy0-20&&fy<=vy1) ctx.fillRect(fx-3,fy,6,44); }
-    // brilho de asfalto molhado
-    ctx.fillStyle='rgba(140,190,255,.02)';
-    for(let bx=Math.floor(vx0/260)*260; bx<vx1; bx+=260) for(let by=Math.floor(vy0/260)*260; by<vy1; by+=260){ ctx.beginPath(); ctx.ellipse(bx+90,by+60,86,22,0,0,TAU); ctx.fill(); }
-  } else if(currentMapId==='lab'){
-    // laboratório: SEM grade fina de 40px — ela competia com a borda do
-    // cone e com os contornos dos bots. Fica só a grade principal de 80px
-    // (desenhada abaixo) e a faixa de segurança, bem mais fraca.
-    ctx.fillStyle='rgba(46,224,111,.05)'; ctx.fillRect(0,WORLD.h/2-3,WORLD.w,6);
-  } else {
-    // galpão: marcações amarelas de doca / corredores de empilhadeira
-    ctx.fillStyle='rgba(255,176,32,.05)';
-    for(let gy=320; gy<WORLD.h; gy+=520){ if(gy>=vy0-10&&gy<=vy1) ctx.fillRect(vx0,gy,vx1-vx0,5); }
-    ctx.strokeStyle='rgba(255,176,32,.07)'; ctx.lineWidth=3; ctx.setLineDash([26,18]);
-    ctx.beginPath(); ctx.moveTo(vx0,WORLD.h-180); ctx.lineTo(vx1,WORLD.h-180); ctx.stroke(); ctx.setLineDash([]);
-  }
-  for(const d of decals){ if(d.x<vx0||d.x>vx1||d.y<vy0||d.y>vy1) continue;
-    ctx.fillStyle='rgba(0,0,0,'+(d.a*.35)+')';
-    if(d.k===0){ ctx.beginPath(); ctx.arc(d.x,d.y,d.r,0,TAU); ctx.fill(); }
-    else if(d.k===1){ ctx.fillRect(d.x-d.r,d.y-1,d.r*2,2); }
-    else { ctx.beginPath(); ctx.arc(d.x,d.y,d.r,0,TAU); ctx.strokeStyle='rgba(255,255,255,.05)'; ctx.stroke(); }
-  }
-  // grade SÓ no retângulo visível (antes: o mundo inteiro, 2600×1900, toda frame)
-  ctx.strokeStyle=th.grid; ctx.lineWidth=1; ctx.beginPath();
-  for(let x=Math.floor(vx0/80)*80;x<=vx1;x+=80){ ctx.moveTo(x,vy0); ctx.lineTo(x,vy1); }
-  for(let y=Math.floor(vy0/80)*80;y<=vy1;y+=80){ ctx.moveTo(vx0,y); ctx.lineTo(vx1,y); }
-  ctx.stroke();
+  // cenário estático (chão, detalhes, grade, paredes e coberturas):
+  // recorte da viewport do cache rasterizado 1x por missão — nada de
+  // redesenhar o piso e as paredes primitiva por primitiva por frame.
+  if(worldCache && worldCache.width===WORLD.w && worldCache.height===WORLD.h) blitWorldCache(worldCache,1);
+  else { ctx.fillStyle=mapTheme().floor; ctx.fillRect(cam.x-40,cam.y-40,W+80,H+80); }
   // ondas dos passos: anéis fracos na posição de quem anda por perto
   for(const r of footstepRipples){ const a=clamp(r.ttl/r.max,0,1)*.4; ctx.strokeStyle='rgba(125,215,245,'+a+')'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(r.x,r.y,r.r,0,TAU); ctx.stroke(); }
   // caixas de loot: caixa militar dourada pulsante (aberta fica apagada)
@@ -1065,48 +1157,7 @@ function draw(){
     ctx.fillText(hg.rescued?'REFÉM LIVRE':'🧑 REFÉM',0,-hg.r-9);
     ctx.restore();
   }
-  // paredes e caixas — com sombra projetada, topo iluminado e relevo.
-  // Culling pela viewport: fora da tela não desenha (antes desenhava o mapa todo).
-  const offView=o=>(o.x>vx1||o.x+o.w<vx0||o.y>vy1||o.y+o.h<vy0);
-  for(const s of walls){ if(offView(s)) continue; ctx.fillStyle='rgba(0,0,0,.4)'; ctx.fillRect(s.x+5,s.y+7,s.w,s.h); }
-  for(const c of crates){ if(offView(c)) continue; ctx.fillStyle='rgba(0,0,0,.38)'; ctx.fillRect(c.x+4,c.y+6,c.w,c.h); }
-  for(const s of walls){ if(offView(s)) continue;
-    const horiz=s.w>=s.h;
-    ctx.fillStyle=th.wall; ctx.fillRect(s.x,s.y,s.w,s.h);
-    ctx.fillStyle=th.wallTop; if(horiz) ctx.fillRect(s.x,s.y,s.w,7); else ctx.fillRect(s.x,s.y,7,s.h);
-    ctx.fillStyle=th.wallBot; if(horiz) ctx.fillRect(s.x,s.y+s.h-5,s.w,5); else ctx.fillRect(s.x+s.w-5,s.y,5,s.h);
-    // Laboratório: faixa de vidro nas divisórias longas
-    if(currentMapId==='lab' && (s.w>120||s.h>120)){ ctx.fillStyle='rgba(140,240,210,.20)'; if(horiz) ctx.fillRect(s.x+8,s.y+s.h/2-2,s.w-16,4); else ctx.fillRect(s.x+s.w/2-2,s.y+8,4,s.h-16); }
-    // Rua: topo de prédio com borda clara nos blocos grandes
-    if(currentMapId==='rua' && s.w>100 && s.h>60){ ctx.strokeStyle='rgba(180,210,255,.22)'; ctx.lineWidth=2; ctx.strokeRect(s.x+5,s.y+5,s.w-10,s.h-10); }
-    ctx.strokeStyle='rgba(120,160,210,.16)'; ctx.lineWidth=1; ctx.strokeRect(s.x+.5,s.y+.5,s.w-1,s.h-1);
-    ctx.fillStyle='rgba(255,255,255,.13)';
-    const n=Math.floor((horiz?s.w:s.h)/64);
-    for(let i=1;i<=n;i++){ const px=horiz?s.x+i*64:s.x+s.w/2, py=horiz?s.y+s.h/2:s.y+i*64; ctx.beginPath(); ctx.arc(px,py,1.6,0,TAU); ctx.fill(); }
-  }
-  for(const c of crates){ if(offView(c)) continue;
-    if(currentMapId==='rua'){
-      // Carro abandonado visto de cima: corpo, teto, vidros e rodas
-      ctx.fillStyle=th.crate; ctx.fillRect(c.x,c.y,c.w,c.h); ctx.fillStyle='#222b1e'; ctx.fillRect(c.x,c.y,c.w,6);
-      ctx.strokeStyle=th.crateLine; ctx.lineWidth=2; ctx.strokeRect(c.x+3,c.y+3,c.w-6,c.h-6);
-      ctx.fillStyle='rgba(170,210,255,.35)'; const gw=Math.min(34,c.w*.28); ctx.fillRect(c.x+c.w*.22,c.y+5,gw,c.h-10); ctx.fillRect(c.x+c.w*.68,c.y+5,gw*.7,c.h-10);
-      ctx.fillStyle='#151a12'; ctx.fillRect(c.x+4,c.y+3,12,6); ctx.fillRect(c.x+c.w-16,c.y+3,12,6); ctx.fillRect(c.x+4,c.y+c.h-9,12,6); ctx.fillRect(c.x+c.w-16,c.y+c.h-9,12,6);
-      ctx.fillStyle='rgba(255,220,120,.5)'; ctx.fillRect(c.x+c.w-5,c.y+6,3,6); ctx.fillRect(c.x+c.w-5,c.y+c.h-12,3,6);
-    } else if(currentMapId==='lab'){
-      // Bancada de laboratório: tampo claro, equipamentos e frascos
-      ctx.fillStyle=th.crate; ctx.fillRect(c.x,c.y,c.w,c.h); ctx.fillStyle='#dcefe8'; ctx.fillRect(c.x+3,c.y+3,c.w-6,7);
-      ctx.strokeStyle=th.crateLine; ctx.lineWidth=2; ctx.strokeRect(c.x+3,c.y+3,c.w-6,c.h-6);
-      ctx.fillStyle='rgba(46,224,111,.55)'; ctx.beginPath(); ctx.arc(c.x+c.w*.3,c.y+c.h*.58,3.4,0,TAU); ctx.fill();
-      ctx.fillStyle='rgba(34,211,238,.55)'; ctx.beginPath(); ctx.arc(c.x+c.w*.55,c.y+c.h*.5,2.8,0,TAU); ctx.fill();
-      ctx.fillStyle='rgba(255,176,32,.6)'; ctx.fillRect(c.x+c.w*.72,c.y+c.h*.42,5,9);
-    } else {
-      // Galpão: contêiner / prateleira industrial com nervuras
-      ctx.fillStyle=th.crate; ctx.fillRect(c.x,c.y,c.w,c.h); ctx.fillStyle='#7d5f28'; ctx.fillRect(c.x,c.y,c.w,6);
-      ctx.strokeStyle=th.crateLine; ctx.lineWidth=2; ctx.strokeRect(c.x+3,c.y+3,c.w-6,c.h-6);
-      ctx.strokeStyle='rgba(0,0,0,.30)'; ctx.lineWidth=2; ctx.beginPath(); for(let rx=c.x+12; rx<c.x+c.w-6; rx+=14){ ctx.moveTo(rx,c.y+4); ctx.lineTo(rx,c.y+c.h-4); } ctx.stroke();
-      ctx.fillStyle='rgba(0,0,0,.28)'; ctx.fillRect(c.x+3,c.y+c.h-7,c.w-6,4);
-    }
-  }
+  // (paredes e coberturas já estão no worldCache, recortado acima)
   // corpos
   for(const b of bots) if(b.dead) drawAgent(b,true);
   for(const b of bots) if(!b.dead) drawAgent(b,false);
@@ -1146,17 +1197,10 @@ function drawMemoryOutlines(shx,shy){
   const ox=-cam.x+shx, oy=-cam.y+shy;
   ctx.save(); ctx.translate(ox,oy);
   // preenchimento fantasma + contorno NÍTIDO: fora do cone o cenário tem
-  // que ser legível de relance no celular, não um sussurro de 17% de alpha
-  ctx.fillStyle='rgba(120,165,215,.07)';
-  ctx.strokeStyle='rgba(165,200,235,.48)'; ctx.lineWidth=2;
-  ctx.beginPath();
-  for(const s of walls){ if(s.x>cam.x+W+60||s.x+s.w<cam.x-60||s.y>cam.y+H+60||s.y+s.h<cam.y-60) continue; ctx.rect(s.x,s.y,s.w,s.h); }
-  ctx.fill(); ctx.stroke();
-  ctx.fillStyle='rgba(255,190,80,.06)';
-  ctx.strokeStyle='rgba(255,205,105,.55)';
-  ctx.beginPath();
-  for(const c of crates){ if(c.x>cam.x+W+60||c.x+c.w<cam.x-60||c.y>cam.y+H+60||c.y+c.h<cam.y-60) continue; ctx.rect(c.x,c.y,c.w,c.h); }
-  ctx.fill(); ctx.stroke();
+  // que ser legível de relance no celular, não um sussurro de 17% de alpha.
+  // Os contornos vêm do memoryCache (rasterizado 1x por missão, em meia
+  // resolução): por frame é só o recorte da viewport com drawImage.
+  if(memoryCache) blitWorldCache(memoryCache,MEMORY_SCALE);
   ctx.restore();
 }
 function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
@@ -1411,56 +1455,73 @@ function syncCooldownButtons(){
   if(ba&&ab){
     const cd=player?player.abilityCd:0, ready=cd<=0;
     const prog=ready?1:clamp(1-cd/ab.cd,0,1);
-    if(af) af.style.height=(prog*100)+'%';
+    // dirty checking: style/classe/atributo só mudam quando o valor muda
+    if(af){ const hs=(prog*100).toFixed(1)+'%'; if(af._lh!==hs){ af._lh=hs; af.style.height=hs; } }
     if(al){ const html=ab.icon+'<br>'+(ready?'HAB.':Math.ceil(cd/1000)+'s'); if(al.innerHTML!==html) al.innerHTML=html; }
-    ba.classList.toggle('is-ready',ready); ba.classList.toggle('is-charging',!ready);
-    ba.setAttribute('aria-label','Habilidade especial: '+ab.name+(ready?' — pronta':' — recarregando '+(cd/1000).toFixed(1)+' segundos'));
+    if(ba._rdy!==ready){ ba._rdy=ready; ba.classList.toggle('is-ready',ready); ba.classList.toggle('is-charging',!ready); }
+    const aria='Habilidade especial: '+ab.name+(ready?' — pronta':' — recarregando '+(cd/1000).toFixed(1)+' segundos');
+    if(ba._aria!==aria){ ba._aria=aria; ba.setAttribute('aria-label',aria); }
   }
   const br=$('btnRoll'), rf=$('rollFill'), rl=$('rollLabel');
   if(br){
     const cd=player?player.rollCd:0, rolling=!!(player&&player.rollT>0), ready=cd<=0;
     const prog=ready?1:clamp(1-cd/rollCdTotal(),0,1);
-    if(rf) rf.style.height=(prog*100)+'%';
+    if(rf){ const hs=(prog*100).toFixed(1)+'%'; if(rf._lh!==hs){ rf._lh=hs; rf.style.height=hs; } }
     if(rl){ const html='⟲<br>'+(rolling?'ROLANDO':ready?'ROLAR':(cd/1000).toFixed(1)+'s'); if(rl.innerHTML!==html) rl.innerHTML=html; }
-    br.classList.toggle('is-ready',ready); br.classList.toggle('is-charging',!ready);
+    if(br._rdy!==ready){ br._rdy=ready; br.classList.toggle('is-ready',ready); br.classList.toggle('is-charging',!ready); }
   }
 }
 const HP_RING_C=446.1, AR_RING_C=383.3; // circunferências dos anéis do joystick (r=71 e r=61)
+/* Dirty checking COMPLETO do HUD: updateHUD roda em intervalo de 200ms
+   e em eventos de combate; cada escrita no DOM (textContent, style,
+   classList, redraw da miniatura) só acontece quando o valor difere do
+   último renderizado, guardado em _hudC. Sem isso, cada chamada forçava
+   recálculo de estilo/layout à toa, várias vezes por segundo. */
+const _hudC={};
+function _hudText(id,v){ const el=$(id); if(el && _hudC['t:'+id]!==v){ _hudC['t:'+id]=v; el.textContent=v; } }
+function _hudStyle(el,prop,v){ if(el && (!el._hc || el._hc[prop]!==v)){ (el._hc=el._hc||{})[prop]=v; el.style[prop]=v; } }
+function _hudClass(el,cls,on){ if(el){ const k='c:'+cls; if(!el._hc || el._hc[k]!==on){ (el._hc=el._hc||{})[k]=on; el.classList.toggle(cls,!!on); } } }
 function updateHUD(){
   if(!player)return;
   // Vida e colete: anéis em volta do joystick esquerdo + números
   const hpNow=Math.max(0,Math.ceil(player.hp)), arNow=Math.round(player.armor);
   const hpFrac=clamp(player.hp/player.maxhp,0,1), arFrac=clamp(player.armor/100,0,1);
   const hpRing=$('hpRing'), arRing=$('arRing');
-  if(hpRing){ hpRing.style.strokeDashoffset=(HP_RING_C*(1-hpFrac)).toFixed(1); hpRing.style.stroke = player.hp<30 ? '#ff3b4e' : '#2ee06f'; }
-  if(arRing){ arRing.style.strokeDashoffset=(AR_RING_C*(1-arFrac)).toFixed(1); }
-  if($('hpTxt')) $('hpTxt').textContent=hpNow;
-  if($('arTxt')) $('arTxt').textContent=arNow;
-  if($('hpTxtPc')){ $('hpTxtPc').textContent=hpNow; $('hpTxtPc').classList.toggle('low',player.hp<30); }
-  if($('arTxtPc')) $('arTxtPc').textContent=arNow;
-  if($('hpPill')) $('hpPill').classList.toggle('low',player.hp<30);
+  const hpStroke = settings.colorblind ? (player.hp<30 ? '#f59e0b' : '#38bdf8') : (player.hp<30 ? '#ff3b4e' : '#2ee06f');
+  _hudStyle(hpRing,'strokeDashoffset',(HP_RING_C*(1-hpFrac)).toFixed(1));
+  _hudStyle(hpRing,'stroke',hpStroke);
+  _hudStyle(arRing,'strokeDashoffset',(AR_RING_C*(1-arFrac)).toFixed(1));
+  if(settings.colorblind) _hudStyle(arRing,'stroke','#e879f9');
+  _hudText('hpTxt',hpNow); _hudText('arTxt',arNow);
+  _hudText('hpTxtPc',hpNow); _hudText('arTxtPc',arNow);
+  _hudClass($('hpTxtPc'),'low',player.hp<30);
+  _hudClass($('hpPill'),'low',player.hp<30);
   // Números dos anéis: só surgem quando vida/colete mudam (e somem ~1,6s depois)
+  const vrEl=$('vitalsRing');
   if(lastVitalsHp===null || hpNow!==lastVitalsHp || arNow!==lastVitalsAr){
     lastVitalsHp=hpNow; lastVitalsAr=arNow; vitalsShownUntil=performance.now()+1600;
-    const vrEl=$('vitalsRing'); if(vrEl) vrEl.classList.add('show-nums');
+    if(vrEl && !vrEl.classList.contains('show-nums')) vrEl.classList.add('show-nums');
   } else if(performance.now()>vitalsShownUntil){
-    const vrEl=$('vitalsRing'); if(vrEl) vrEl.classList.remove('show-nums');
+    if(vrEl && vrEl.classList.contains('show-nums')) vrEl.classList.remove('show-nums');
   }
-  if(hpRing && settings.colorblind) hpRing.style.stroke = player.hp<30 ? '#f59e0b' : '#38bdf8';
-  if(arRing && settings.colorblind) arRing.style.stroke = '#e879f9';
   const bossAlive=bossRef && !bossRef.dead;
-  if(bossAlive){ $('bossBar').style.width=clamp(bossRef.hp/bossRef.maxhp*100,0,100)+'%'; $('bossHpTxt').textContent=Math.max(0,Math.ceil(bossRef.hp))+' HP'; }
+  if(bossAlive){
+    _hudStyle($('bossBar'),'width',clamp(bossRef.hp/bossRef.maxhp*100,0,100).toFixed(1)+'%');
+    _hudText('bossHpTxt',Math.max(0,Math.ceil(bossRef.hp))+' HP');
+  }
   refreshObjective();
   syncCooldownButtons();
-  // Topo: só a miniatura da arma + contagem de balas (+ nome e raridade da arma)
-  drawWeaponThumb($('wThumb'),player.weapon);
+  // Topo: só a miniatura da arma + contagem de balas (+ nome e raridade da arma).
+  // A miniatura só é redesenhada quando arma/skin/raridade mudam de verdade.
   const rar=RARITIES[player.rarity||'comum']||RARITIES.comum;
-  const rt=$('rarityTxt'); if(rt){ rt.textContent=WEAPONS[player.weapon].name+' · '+rar.name; rt.style.color=rar.color; }
-  const wt=$('wThumb'); if(wt) wt.style.borderColor=rar.color;
-  $('magTxt').textContent=player.mag;
-  $('resTxt').textContent=player.reserve===Infinity?'∞':player.reserve;
-  $('ammoBox').classList.toggle('low', player.mag<=Math.ceil(getEffWeapon(player.weapon).mag*.25));
-  $('reloadHint').style.display=player.reloading>0?'block':'none';
+  const thumbKey=player.weapon+'|'+(player.rarity||'comum')+'|'+selectedWeaponSkin;
+  if(_hudC.thumb!==thumbKey){ _hudC.thumb=thumbKey; drawWeaponThumb($('wThumb'),player.weapon); }
+  const rt=$('rarityTxt'); if(rt){ _hudText('rarityTxt',WEAPONS[player.weapon].name+' · '+rar.name); _hudStyle(rt,'color',rar.color); }
+  const wt=$('wThumb'); if(wt) _hudStyle(wt,'borderColor',rar.color);
+  _hudText('magTxt',player.mag);
+  _hudText('resTxt',player.reserve===Infinity?'∞':player.reserve);
+  _hudClass($('ammoBox'),'low', player.mag<=Math.ceil(getEffWeapon(player.weapon).mag*.25));
+  _hudStyle($('reloadHint'),'display',player.reloading>0?'block':'none');
 }
 setInterval(()=>{ if(state==='play') updateHUD(); },200);
 
