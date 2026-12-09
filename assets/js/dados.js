@@ -172,8 +172,8 @@ function getEffWeapon(key){
 }
 const BOSSES=[
   {name:'BRUTO',title:'O Bruto da Escopeta',weapon:'shotgun',special:'Escopeta Devastadora',hp:520,speed:112,ability:'charge',abilityName:'Investida brutal',desc:'Avança em linha reta com velocidade enorme. Role para o lado quando ele rugir!',color:'#ff7a45'},
-  {name:'FANTASMA',title:'A Fantasma',weapon:'dmr',special:'DMR Espectral',hp:430,speed:128,ability:'cloak',abilityName:'Camuflagem óptica',desc:'Some por 3s e reposiciona. Fique de olho no cone estreito da DMR dela.',color:'#a78bfa'},
-  {name:'JUGGERNAUT',title:'O Juggernaut Blindado',weapon:'rifle',special:'Fuzil Fortaleza',hp:680,speed:92,ability:'shield',abilityName:'Escudo frontal',desc:'Levanta um escudo invencível por 2,5s. Guarde a granada para quando ele baixar.',color:'#22d3ee'},
+  {name:'FANTASMA',title:'A Fantasma',weapon:'dmr',special:'DMR Espectral',hp:430,speed:128,ability:'cloak',abilityName:'Camuflagem óptica',desc:'Some por 3s e reposiciona. Mira com um laser fino antes do tiro de DMR — role quando o laser travar em você.',color:'#a78bfa',laser:true,laserDmg:38},
+  {name:'JUGGERNAUT',title:'O Juggernaut Blindado',weapon:'rifle',special:'Fuzil Fortaleza',hp:680,speed:92,ability:'shield',abilityName:'Escudo frontal',desc:'Levanta um escudo invencível por 2,5s. Blindado de frente: dano reduzido — ataque pelas costas ou após um EMP para dano crítico.',color:'#22d3ee',frontArmor:true},
   {name:'VÍBORA',title:'A Víbora Veloz',weapon:'smg',special:'SMG Veneno',hp:460,speed:152,ability:'dash',abilityName:'Dash lateral + rajada',desc:'Desvia para os lados sem parar e cospe rajadas de SMG. EMP nela funciona muito bem.',color:'#2ee06f'},
   {name:'TITÃ',title:'O Titã Artillheiro',weapon:'rifle',special:'Fuzil Titã + Granadas',hp:760,speed:98,ability:'grenade',abilityName:'Chuva de granadas',desc:'Arremessa granadas explosivas em você. Nunca fique parado no mesmo lugar.',color:'#ffb020'},
 ];

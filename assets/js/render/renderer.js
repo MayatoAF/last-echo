@@ -211,6 +211,16 @@ function draw(){
     ctx.restore();
   }
   // (paredes e coberturas já estão no worldCache, recortado acima)
+  // Porta trancada da sala do Keycard: dourada com 🔒 enquanto
+  // fechada (a porta em si já está no worldCache como parede comum;
+  // isto é só a marcação). Ao abrir, some (cache reconstruído).
+  if(typeof lockedRoom!=='undefined' && lockedRoom && !lockedRoom.opened){
+    const d=lockedRoom.door;
+    ctx.fillStyle='#2a1f08'; ctx.fillRect(d.x,d.y,d.w,d.h);
+    ctx.strokeStyle='#ffb020'; ctx.lineWidth=2; ctx.strokeRect(d.x+1,d.y+1,d.w-2,d.h-2);
+    ctx.fillStyle='#ffb020'; ctx.font='900 13px Inter'; ctx.textAlign='center';
+    ctx.fillText('🔒', d.x+d.w/2, d.y+d.h/2+5);
+  }
   // corpos
   for(const b of bots) if(b.dead) drawAgent(b,true);
   for(const b of bots) if(!b.dead) drawAgent(b,false);
@@ -351,6 +361,13 @@ function drawAgent(b,dead){
     ctx.stroke(); ctx.restore();
     if(b.state==='engage'){ ctx.fillStyle=settings.colorblind?'#fbbf24':'#ff3b4e'; ctx.font='900 15px Inter'; ctx.textAlign='center'; ctx.fillText('!',b.x,b.y-52); }
     else if(b.state==='alert'){ ctx.fillStyle='#ffb020'; ctx.font='900 15px Inter'; ctx.textAlign='center'; ctx.fillText('?',b.x,b.y-52); }
+    // Portador do Keycard: brilho dourado discreto (🔑 pulsante) acima
+    // do bot — é o único sinal de quem destrava a sala trancada.
+    if(b.keycard){
+      const kp=.6+Math.sin(performance.now()/160)*.4;
+      ctx.fillStyle='rgba(255,210,122,'+kp+')'; ctx.font='900 15px Inter'; ctx.textAlign='center';
+      ctx.fillText('🔑',b.x,b.y-64);
+    }
   }
 }
 function drawPlayer(){
@@ -486,6 +503,9 @@ function drawDarkness(shx,shy){
   // painéis táticos têm uma luzinha própria: dá para achar o disjuntor e
   // a tubulação no escuro sem revelar mais nada ao redor
   for(const p of (typeof mapProps!=='undefined'?mapProps:[])){ cut(p.x+ox,p.y+oy,p.type==='breaker'?44:36,-Math.PI,Math.PI,.6); }
+  // A porta trancada também tem uma luzinha própria: dá para achar a
+  // sala no escuro sem revelar o que tem dentro.
+  if(typeof lockedRoom!=='undefined' && lockedRoom && !lockedRoom.opened){ const d=lockedRoom.door; cut(d.x+d.w/2+ox,d.y+d.h/2+oy,64,-Math.PI,Math.PI,.6); }
   // Rua à Noite: postes acesos criam bolsões de luz fixos no mapa
   if(currentMapId==='rua'){ for(let lx=420; lx<WORLD.w; lx+=760) for(let ly=300; ly<WORLD.h; ly+=620){ cut(lx+ox,ly+oy,120,-Math.PI,Math.PI,.5); } }
   // Laboratório: luz fria fraca no corredor central
@@ -508,6 +528,21 @@ function drawDarkness(shx,shy){
   ctx.translate(player.x,player.y); ctx.rotate(player.angle);
   ctx.drawImage(tintSpr,-pc.range,-pc.range,pc.range*2,pc.range*2);
   ctx.restore();
+  // LASER DO BOSS SNIPER (Fantasma): desenhado DEPOIS da escuridão
+  // (em coordenadas de tela), senão a escuridão o esconderia — e o
+  // jogador precisa VÊ-LO para rolar no timing certo. Linha fina
+  // vermelha pulsante na direção travada, com brilho e ponto na boca.
+  for(const b of bots){
+    if(b.isBoss && !b.dead && b.laserT>0){
+      const a=b.laserAng||b.angle, len=720;
+      const lp=.45+Math.sin(performance.now()/60)*.3;
+      ctx.strokeStyle='rgba(255,59,78,'+lp+')'; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.moveTo(b.x+ox,b.y+oy); ctx.lineTo(b.x+Math.cos(a)*len+ox, b.y+Math.sin(a)*len+oy); ctx.stroke();
+      ctx.strokeStyle='rgba(255,59,78,.16)'; ctx.lineWidth=7;
+      ctx.beginPath(); ctx.moveTo(b.x+ox,b.y+oy); ctx.lineTo(b.x+Math.cos(a)*len+ox, b.y+Math.sin(a)*len+oy); ctx.stroke();
+      ctx.fillStyle='#ff3b4e'; ctx.beginPath(); ctx.arc(b.x+Math.cos(a)*30+ox, b.y+Math.sin(a)*30+oy, 4, 0, TAU); ctx.fill();
+    }
+  }
 }
 
 

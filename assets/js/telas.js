@@ -387,6 +387,8 @@ function missionComplete(){
   // Contrato Diário cumprido: grava tempo/pontuação no histórico do dia
   if(isDailyRun && dailyConfig && missionStats) recordDailyResult(dailyConfig.date, missionStats.time, score, true);
   pendingNextMission=completedMission+1; pendingSaved=false;
+  // REPLAY TÁTICO: anota onde foi a extração antes de limpar o marcador.
+  if(missionReplay && extract) missionReplay.extract={x:Math.round(extract.x),y:Math.round(extract.y)};
   extract=null; $('objective').style.display='none';
   state='complete';
   $('compMisTitle').textContent=completedMission;
@@ -457,6 +459,42 @@ function missionComplete(){
   renderHeroCarousels();
   renderAllUpgradeUI();
   showOverlay('completeScreen');
+  drawReplayCanvas(); // resumo tático da missão recém-concluída
+}
+/* ============ REPLAY / RESUMO TÁTICO PÓS-MISSÃO ============
+   Desenha no canvas #replayCanvas da tela de Missão Cumprida um
+   mini-mapa estático da fase: paredes simplificadas, a rota do
+   jogador (amostrada ~1x/s em jogo.js), marcadores ✕ de abates,
+   👑 onde o boss caiu e ⬆ onde foi a extração. Se não houver dados
+   (save antigo ou missão sem rota), mostra uma mensagem neutra. */
+function drawReplayCanvas(){
+  const cv=$('replayCanvas'); if(!cv) return;
+  const g=cv.getContext('2d'); if(!g) return;
+  const Wc=cv.width, Hc=cv.height;
+  g.clearRect(0,0,Wc,Hc);
+  g.fillStyle='#070b12'; g.fillRect(0,0,Wc,Hc);
+  const rp=(typeof missionReplay!=='undefined')?missionReplay:null;
+  if(!rp || !rp.world || !rp.world.w){
+    g.fillStyle='#8b9bb0'; g.font='700 12px Inter'; g.textAlign='center';
+    g.fillText('Sem dados de rota desta missão.',Wc/2,Hc/2);
+    return;
+  }
+  const sc=Math.min(Wc/rp.world.w, Hc/rp.world.h)*0.96;
+  const ox=(Wc-rp.world.w*sc)/2, oy=(Hc-rp.world.h*sc)/2;
+  const X=x=>ox+x*sc, Y=y=>oy+y*sc;
+  g.fillStyle='rgba(120,165,215,.25)';
+  for(const w of rp.walls||[]) g.fillRect(X(w.x),Y(w.y),Math.max(1,w.w*sc),Math.max(1,w.h*sc));
+  if(rp.route && rp.route.length>1){
+    g.strokeStyle='#2ee06f'; g.lineWidth=2; g.beginPath();
+    rp.route.forEach((p,i)=>{ if(i===0) g.moveTo(X(p.x),Y(p.y)); else g.lineTo(X(p.x),Y(p.y)); });
+    g.stroke();
+    const s0=rp.route[0];
+    g.fillStyle='#2ee06f'; g.beginPath(); g.arc(X(s0.x),Y(s0.y),4,0,Math.PI*2); g.fill();
+  }
+  g.font='900 11px Inter'; g.textAlign='center';
+  for(const k of rp.kills||[]){ g.fillStyle='#ff3b4e'; g.fillText('✕',X(k.x),Y(k.y)+4); }
+  if(rp.bossDeath){ g.fillStyle='#ffb020'; g.font='900 15px Inter'; g.fillText('👑',X(rp.bossDeath.x),Y(rp.bossDeath.y)+5); }
+  if(rp.extract){ g.fillStyle='#2ee06f'; g.font='900 12px Inter'; g.fillText('⬆',X(rp.extract.x),Y(rp.extract.y)+4); }
 }
 function saveCurrentProgress(){
   if(pendingSaved) return;
@@ -653,4 +691,4 @@ drawMenuBg();
   applyGroup('hero');
 })();
 
-Object.assign(globalThis,{hideAllOverlays,showOverlay,refreshMenuMeta,refreshDailyScreen,renderRewards,renderHeroSkinGrid,renderWeaponSkinGrid,renderAchievementsList,refreshSurvivalScreen,fmtDate,renderSaves,syncDiffUI,applyA11ySettings,syncSettingsUI,renderMapGrid,renderAllMapGrids,renderAllHeroGrids,renderAllAbilityGrids,renderAbilityGrid,renderHeroGrid,drawHeroThumb,heroStatsHTML,renderHeroDetailInto,selectHero,cycleHero,renderHeroCarousels,renderUpgradeList,renderAllUpgradeUI,openScreen,buildNgSummary,showNgTab,bindTabBar,startGame,loadSave,missionComplete,saveCurrentProgress,goNextMission,gameOver,pauseGame,resumeGame,toMenu,drawMenuBg});
+Object.assign(globalThis,{hideAllOverlays,showOverlay,refreshMenuMeta,refreshDailyScreen,renderRewards,renderHeroSkinGrid,renderWeaponSkinGrid,renderAchievementsList,refreshSurvivalScreen,fmtDate,renderSaves,syncDiffUI,applyA11ySettings,syncSettingsUI,renderMapGrid,renderAllMapGrids,renderAllHeroGrids,renderAllAbilityGrids,renderAbilityGrid,renderHeroGrid,drawHeroThumb,heroStatsHTML,renderHeroDetailInto,selectHero,cycleHero,renderHeroCarousels,renderUpgradeList,renderAllUpgradeUI,openScreen,buildNgSummary,showNgTab,bindTabBar,startGame,loadSave,missionComplete,drawReplayCanvas,saveCurrentProgress,goNextMission,gameOver,pauseGame,resumeGame,toMenu,drawMenuBg});

@@ -175,6 +175,57 @@ function drawWeaponThumb(canvas,key,pal){
   paintWeapon(g,key,sc,pal||weaponSkinPalette()); g.restore();
 }
 
+/* ============ SALA TRANCADA + KEYCARD ============
+   Uma sala fechada (320x240) nasce num canto livre do mapa
+   procedural, com uma única porta bloqueada. As paredes da sala
+   carregam `locked:true`: o BFS de conectividade nunca as remove
+   (a sala é propositalmente inalcançável por dentro) e o freeSpot
+   nunca gera nada dentro dela (ver jogo.js). A porta é uma parede
+   comum em `walls`, desenhada dourada com 🔒 pelo renderer; ao
+   abater o portador do Keycard, unlockKeycardDoor() remove a porta
+   das paredes, reconstrói o grid espacial e o cache do cenário, e
+   faz aparecer o loot garantido dentro da sala. Se nenhum canto
+   livre existir (mapa muito denso), a sala simplesmente não nasce
+   e o mecanismo fica inativo naquela missão. */
+globalThis.lockedRoom=null; // {room:{x,y,w,h}, door:{x,y,w,h}, opened:false}
+function spawnLockedRoom(){
+  lockedRoom=null;
+  const RW=320, RH=240;
+  const cands=[{x:90,y:90},{x:WORLD.w-90-RW,y:90},{x:90,y:WORLD.h-90-RH},{x:WORLD.w-90-RW,y:WORLD.h-90-RH}];
+  const cx=WORLD.w/2, cy=WORLD.h-260; // ponto de spawn do jogador
+  for(const c of cands){
+    if(Math.hypot(c.x+RW/2-cx, c.y+RH/2-cy)<560) continue;
+    if(!rectFree(c.x,c.y,RW,RH,40)) continue;
+    const T=26, gapW=64, gx=c.x+RW/2-gapW/2;
+    const mk=(x,y,w,h)=>{ const r={x:x,y:y,w:w,h:h,locked:true}; walls.push(r); return r; };
+    mk(c.x,c.y,RW,T);                 // norte
+    mk(c.x,c.y+T,T,RH-T);             // oeste
+    mk(c.x+RW-T,c.y+T,T,RH-T);        // leste
+    mk(c.x,c.y+RH-T,gx-c.x,T);        // sul — esquerda da porta
+    mk(gx+gapW,c.y+RH-T,c.x+RW-(gx+gapW),T); // sul — direita da porta
+    const door={x:gx,y:c.y+RH-T,w:gapW,h:T,locked:true};
+    walls.push(door);
+    lockedRoom={room:{x:c.x,y:c.y,w:RW,h:RH}, door:door, opened:false};
+    return true;
+  }
+  return false;
+}
+function unlockKeycardDoor(){
+  if(!lockedRoom || lockedRoom.opened) return false;
+  lockedRoom.opened=true;
+  const di=walls.indexOf(lockedRoom.door); if(di>=0) walls.splice(di,1);
+  solidsCache=null; buildWallGrid(); // grid espacial precisa refletir a porta removida
+  if(typeof buildWorldCache==='function') buildWorldCache(); // cenário recacheado sem a porta
+  feed('🔑 Keycard usado! A sala trancada foi aberta — dentro há uma arma Rara/Lendária e um colete pesado');
+  showBanner('🔑 Sala trancada aberta!','Arma Rara/Lendária + colete pesado lá dentro');
+  const rc=lockedRoom.room;
+  const bw=makePickup('weapon:'+['smg','rifle','shotgun','dmr','dual'][randi(0,4)], rc.x+rc.w/2, rc.y+rc.h/2-20);
+  bw.rarity=Math.random()<.5?'lendaria':'rara'; bw.attachment=rollAttachment(); pickups.push(bw);
+  pickups.push(makePickup('armor', rc.x+rc.w/2, rc.y+rc.h/2+24));
+  spawnParts(rc.x+rc.w/2, rc.y+rc.h/2, 16, '#ffb020', 220, 420);
+  return true;
+}
+
 function genMap(themeId, seedStr){
   solidsCache=null;
   // Seed opcional (Contrato Diário): troca Math.random por um gerador
@@ -219,6 +270,10 @@ function genMap(themeId, seedStr){
   // Estrutura central procedural: cruz, anel ou bloco — sorteada por mapa
   if(procStyle===0){ tryWall(cx-160,cy-320,320,T,40); tryWall(cx-T/2,cy-320,T,300,40); }
   else if(procStyle===1){ tryWall(cx-220,cy-260,440,T,40); tryWall(cx-220,cy+40,150,T,40); tryWall(cx+70,cy+40,150,T,40); tryWall(cx-220,cy-260,T,300,40); tryWall(cx+220-T,cy-260,T,300,40); }
+  // Sala trancada do Keycard: nasce depois da estrutura central e
+  // antes das caixas, para que rectFree já leve as paredes dela em
+  // conta e nenhuma caixa nasça na porta.
+  spawnLockedRoom();
   // Obstáculos / cobertura por tema (são os `crates` sólidos de sempre,
   // com tamanho e desenho próprios de cada mapa no render)
   tries=0;
@@ -267,6 +322,7 @@ function genMap(themeId, seedStr){
       for(let i=0;i<walls.length;i++){
         const w=walls[i];
         if(isBorder(w)) continue;
+        if(w.locked) continue; // paredes da sala trancada: nunca removidas — a sala é fechada de propósito
         const gx0=Math.floor(w.x/CELL), gx1=Math.floor((w.x+w.w-1)/CELL);
         const gy0=Math.floor(w.y/CELL), gy1=Math.floor((w.y+w.h-1)/CELL);
         let allUnreached=true;
@@ -292,4 +348,4 @@ function genMap(themeId, seedStr){
   _restoreRandom();
 }
 
-Object.assign(globalThis,{MAP_THEMES,MAP_ORDER,mapTheme,mapForMission,proceduralTheme,rollLootKind,spawnLootCrates,openLootCrate,playFootstep,rectFree,paintWeapon,drawWeaponThumb,genMap,spawnMapProps,triggerBreaker,triggerSteam,breakerSuppresses});
+Object.assign(globalThis,{MAP_THEMES,MAP_ORDER,mapTheme,mapForMission,proceduralTheme,rollLootKind,spawnLootCrates,openLootCrate,playFootstep,rectFree,paintWeapon,drawWeaponThumb,genMap,spawnMapProps,triggerBreaker,triggerSteam,breakerSuppresses,spawnLockedRoom,unlockKeycardDoor});

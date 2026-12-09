@@ -17,6 +17,13 @@ globalThis.mission=1; globalThis.totalKills=0; globalThis.score=0; globalThis.ex
 globalThis.spawnProt=0;
 globalThis.conePulseT=0; globalThis.prevAutoTarget=null; globalThis.damageDirWorld=null; globalThis.radiusFx=[];
 globalThis.mapBannerUntil=0; // banner do mapa: só nos primeiros segundos da missão
+/* ============ REPLAY TÁTICO (resumo pós-missão) ============
+   Durante a missão, a rota do jogador é amostrada (~1 ponto por
+   segundo) e cada abate / morte do boss é registrado com a posição.
+   Na tela de Missão Cumprida, telas.js desenha tudo num mini-mapa
+   estático (paredes simplificadas + rota + marcadores). Resetado a
+   cada spawnMission; a extração é anotada em missionComplete(). */
+globalThis.missionReplay=null; // {route:[],kills:[],bossDeath,extract,t,world:{w,h},walls:[]}
 globalThis.tutStep=-1; globalThis.tutT=0; globalThis.tutStartAngle=0;
 globalThis.vitalsShownUntil=0; globalThis.lastVitalsHp=null; globalThis.lastVitalsAr=null;
 /* ============ POOLS DE OBJETOS (performance) ============
@@ -70,6 +77,12 @@ function newWeaponState(key){ const w=getEffWeapon(key); return {mag:w.mag, rese
 function freeSpot(minD){
   for(let i=0;i<200;i++){
     const x=rand(90,WORLD.w-90), y=rand(90,WORLD.h-90);
+    // Nada nasce DENTRO da sala trancada (só entra quem tem o keycard):
+    // sem isso um bot, o refém ou o terminal podiam ficar inalcançáveis.
+    if(typeof lockedRoom!=='undefined' && lockedRoom && !lockedRoom.opened){
+      const rr=lockedRoom.room;
+      if(x>rr.x && x<rr.x+rr.w && y>rr.y && y<rr.y+rr.h) continue;
+    }
     if(player && Math.hypot(x-player.x,y-player.y)<minD) continue;
     const p={x,y,r:16}; if(!solidAt(x,y,20)) return {x,y};
   }
@@ -88,6 +101,9 @@ function spawnMission(n){
   currentMapId = daily ? dailyConfig.theme : (gameMode==='survival' ? proceduralTheme() : mapForMission(n));
   genMap(currentMapId, daily ? dailyConfig.seed : undefined);
   buildWorldCache(); // cenário estático rasterizado 1x por missão (ver RENDER)
+  // Replay tático desta missão: rota zerada, paredes simplificadas
+  // fotografadas agora (a porta trancada entra como parede comum).
+  missionReplay={route:[],kills:[],bossDeath:null,extract:null,t:0,world:{w:WORLD.w,h:WORLD.h},walls:walls.map(w=>({x:w.x,y:w.y,w:w.w,h:w.h}))};
   // Tipo de objetivo e modificador ANTES de criar o jogador: o cone
   // (Apagão) e o colete inicial (Sem Colete) dependem deles.
   if(daily){ missionType='elim'; activeModifier=dailyConfig.modifier||null; }
@@ -113,6 +129,13 @@ function spawnMission(n){
   let kinds=['medkit','ammo','armor','medkit','ammo','armor'];
   if(hasModifier('novest')) kinds=kinds.map(k=>k==='armor'?'medkit':k);
   for(const k of kinds){ const s=freeSpot(260); pickups.push(makePickup(k,s.x,s.y)); }
+  // PORTA TRANCADA: um dos bots comuns nasce carregando o Keycard
+  // (brilho dourado 🔑 sobre ele). Abatê-lo abre a sala trancada —
+  // ver kill() → unlockKeycardDoor(). O boss nunca carrega o cartão.
+  if(typeof lockedRoom!=='undefined' && lockedRoom && !lockedRoom.opened){
+    const carriers=bots.filter(b=>!b.dead && !b.isBoss);
+    if(carriers.length){ carriers[randi(0,carriers.length-1)].keycard=true; feed('🔑 Um dos bots carrega um Keycard — procure o brilho dourado sobre ele'); }
+  }
   // Entidades do objetivo da missão
   if(gameMode==='campaign'){
     if(missionType==='rescue'){
@@ -167,6 +190,12 @@ function spawnSurvivalWave(){
   const hpMult = survivalWave<=10 ? (1+survivalWave*0.09) : (1.9 + Math.log2(survivalWave-9)*0.32);
   for(let i=0;i<count;i++) spawnBot(wpool[randi(0, Math.min(wpool.length-1, 2+survivalWave))], hpMult, 1+Math.min(.25,survivalWave*.015), 520);
   if(survivalWave%5===0) spawnBoss(); // boss da onda: usa o ciclo de bosses da campanha
+  // Se a sala trancada ainda estiver fechada e nenhum portador do
+  // Keycard estiver vivo, um bot da onda assume o cartão.
+  if(typeof lockedRoom!=='undefined' && lockedRoom && !lockedRoom.opened && !bots.some(b=>!b.dead && b.keycard)){
+    const carriers=bots.filter(b=>!b.dead && !b.isBoss);
+    if(carriers.length) carriers[randi(0,carriers.length-1)].keycard=true;
+  }
   player.hp=Math.min(player.maxhp, player.hp+30);
   const ew=getEffWeapon(player.weapon); player.mag=ew.mag; if(player.reserve!==Infinity) player.reserve+=ew.mag;
   const s=freeSpot(280); pickups.push(makePickup(Math.random()<.5?'medkit':'ammo',s.x,s.y));
@@ -304,6 +333,23 @@ function startReload(e){
   e.reloading=w.reload; e.reloadTotal=w.reload; if(e===player) sfx.reload();
 }
 function isPlayerWeapon(e){ return e===player; }
+/* ============ BOSS SNIPER — TIRO DO LASER ============
+   Disparado por bot-ai.js quando o laser da Fantasma termina de
+   mirar (~1s). Um único projétil de DMR rápido, com dano de boss,
+   exatamente na direção travada no início da mira — por isso rolar
+   para o lado no momento certo desvia. Usa o pool de projéteis. */
+function fireBossShot(b){
+  if(!b || b.dead || !player) return;
+  const a=b.laserAng||b.angle;
+  const bl=obtainBullet();
+  bl.x=b.x+Math.cos(a)*26; bl.y=b.y+Math.sin(a)*26;
+  bl.vx=Math.cos(a)*1500; bl.vy=Math.sin(a)*1500;
+  bl.dmg=(b.bossDef&&b.bossDef.laserDmg?b.bossDef.laserDmg:38)*DIFFS[diffIdx].eDmg;
+  bl.from='b'; bl.wk='dmr'; bl.life=900; bl.expl=null; bl.fast=true;
+  bullets.push(bl);
+  flashes.push({x:b.x+Math.cos(a)*30,y:b.y+Math.sin(a)*30,r:120,ttl:60,max:60,angle:a,cone:.5});
+  sfx.eshot(); spawnParts(b.x+Math.cos(a)*26,b.y+Math.sin(a)*26,3,'#ff3b4e',200,240);
+}
 function shoot(e,isPlayer){
   const w=isPlayer?getEffWeapon(e.weapon):WEAPONS[e.weapon], now=performance.now();
   const dmgMult=isPlayer?1:(e.isBoss?1.45:1);
@@ -340,6 +386,24 @@ function damage(target,dmg,fromPlayer,source){
   if(target===player && (player.rollT>0 || player.shieldT>0)){ spawnParts(target.x,target.y,4,'#22d3ee',140,220); return; }
   if(target.isBoss && target.shieldT>0){ spawnParts(target.x,target.y,4,'#22d3ee',140,220); return; }
   if(target.isBoss && target.cloakT>0) dmg*=0.55;
+  // JUGGERNAUT — BLINDAGEM FRONTAL: o boss só toma dano total pelas
+  // costas ou enquanto estiver atordoado (EMP). De frente, o dano é
+  // reduzido a 25%. O aviso em floater é limitado (1 por ~1s) para
+  // não poluir a tela a cada tiro.
+  if(target.isBoss && target.bossDef && target.bossDef.frontArmor && target.shieldT<=0 && fromPlayer && player && !player.dead){
+    const toP=Math.atan2(player.y-target.y,player.x-target.x);
+    const front=Math.abs(angDiff(toP,target.angle))<1.15;
+    if(target.stunT>0){
+      dmg*=2;
+      if(!target._critNoteT || performance.now()-target._critNoteT>900){ target._critNoteT=performance.now(); floaters.push({x:target.x,y:target.y-30,txt:'💥 CRÍTICO (EMP)!',ttl:900,color:'#7bf0a8'}); }
+    } else if(front){
+      dmg*=0.25;
+      if(!target._armorNoteT || performance.now()-target._armorNoteT>1200){ target._armorNoteT=performance.now(); floaters.push({x:target.x,y:target.y-30,txt:'🛡️ Blindagem frontal!',ttl:800,color:'#8b9bb0'}); }
+    } else {
+      dmg*=2;
+      if(!target._critNoteT || performance.now()-target._critNoteT>900){ target._critNoteT=performance.now(); floaters.push({x:target.x,y:target.y-30,txt:'💥 CRÍTICO pelas costas!',ttl:900,color:'#ffd27a'}); }
+    }
+  }
   // Estatísticas da missão: dano causado/sofrido e a FONTE de cada dano
   // no boss (a conquista "Só de escopeta" exige fonte única 'shotgun').
   // Dano negado (rolamento, escudo, proteção de spawn) retorna antes
@@ -361,6 +425,14 @@ function damage(target,dmg,fromPlayer,source){
 function kill(t,fromPlayer){
   t.dead=true; t.hp=0;
   spawnParts(t.x,t.y,12,'#ff4658',260,520); spawnParts(t.x,t.y,5,'#cbd5e1',200,400);
+  // REPLAY TÁTICO: registra onde o abate aconteceu (e onde o boss caiu).
+  if(t!==player && missionReplay){
+    missionReplay.kills.push({x:Math.round(t.x),y:Math.round(t.y),boss:!!t.isBoss});
+    if(t.isBoss) missionReplay.bossDeath={x:Math.round(t.x),y:Math.round(t.y)};
+  }
+  // PORTA TRANCADA: abater o portador do Keycard destrava a sala e
+  // faz aparecer o loot garantido dentro dela (ver mapa.js).
+  if(t.keycard && typeof unlockKeycardDoor==='function'){ unlockKeycardDoor(); }
   if(t===player){ gameOver(); return; }
   // Contadores vitalícios + conquistas ligadas a abates
   lifetime.kills++; if(fromPlayer && missionStats) missionStats.kills++;
@@ -629,6 +701,11 @@ function applyPickup(p){
 /* ============ LOOP ============ */
 function update(dt){
   if(missionStats) missionStats.time+=dt; // tempo da missão (pausa não conta: update só roda em play)
+  // REPLAY TÁTICO: amostra a posição do jogador ~1x por segundo.
+  if(player && !player.dead && missionReplay){
+    missionReplay.t+=dt;
+    if(missionReplay.t>=1){ missionReplay.t=0; missionReplay.route.push({x:Math.round(player.x),y:Math.round(player.y)}); }
+  }
   if(conePulseT>0) conePulseT-=dt*1000;
   for(let i=radiusFx.length-1;i>=0;i--){ radiusFx[i].ttl-=dt*1000; if(radiusFx[i].ttl<=0) swapPop(radiusFx,i); }
   // Nuvens de vapor: 8s bloqueando a visão dos dois lados, depois dissipam
@@ -822,5 +899,5 @@ setInterval(()=>{ if(state==='play') updateHUD(); },200);
 /* Publica a API deste módulo para os demais (telas, IA, renderer, controls)
    e arranca o loop principal (engine/loop.js: rAF + dt com clamp de 0.05 +
    pausa automática ao trocar de aba). */
-Object.assign(globalThis,{snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,doRoll,useAbility,startReload,isPlayerWeapon,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,spawnParts,showBanner,playerCone,viewRange,viewHalf,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,syncCooldownButtons,updateHUD});
+Object.assign(globalThis,{snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,doRoll,useAbility,startReload,isPlayerWeapon,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,spawnParts,showBanner,playerCone,viewRange,viewHalf,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,syncCooldownButtons,updateHUD});
 startLoop(update, draw);

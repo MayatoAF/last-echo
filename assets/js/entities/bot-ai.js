@@ -20,7 +20,7 @@ function spawnBoss(){
   const hp=Math.round(def.hp*(0.85+bn*0.14)* (diffIdx===0?0.8:diffIdx===2?1.25:1));
   const b={x:s.x,y:s.y,r:23,hp:hp,maxhp:hp,angle:rand(0,TAU),weapon:def.weapon,mag:WEAPONS[def.weapon].mag,reloading:0,lastShot:0,burst:0,burstWait:0,
     state:'engage',tx:s.x,ty:s.y,waitT:0,lastSeen:{x:player.x,y:player.y},alertT:99999,react:0,strafe:1,strafeT:0,speed:def.speed*D.eSpeed,dead:false,stepPhase:0,variant:0,
-    stuckT:0,targetT:0,lastPX:s.x,lastPY:s.y,sampleT:0,avoidT:0,avoidAng:0,isBoss:true,bossDef:def,abilityCd:2600,abilityT:0,cloakT:0,shieldT:0,stunT:0,chargeDx:0,chargeDy:0};
+    stuckT:0,targetT:0,lastPX:s.x,lastPY:s.y,sampleT:0,avoidT:0,avoidAng:0,isBoss:true,bossDef:def,abilityCd:2600,abilityT:0,cloakT:0,shieldT:0,stunT:0,chargeDx:0,chargeDy:0,laserT:0,laserCd:2200,laserAng:0,phase2:false};
   bots.push(b); bossRef=b; missionPhase='boss';
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.add('on');
   document.getElementById('bossName').textContent='👑 '+def.name+' — '+def.title;
@@ -126,8 +126,36 @@ function botUpdate(b,dt){
   if(b.stunT>0){ b.stunT-=dt*1000; if(Math.random()<dt*8) spawnParts(b.x+rand(-10,10),b.y-12,1,'#22d3ee',60,200); return; }
   if(b.isBoss){
     if(b.cloakT>0)b.cloakT-=dt*1000; if(b.shieldT>0)b.shieldT-=dt*1000;
-    b.abilityCd-=dt*1000;
+    b.abilityCd-=dt*1000*(b.phase2?1.8:1); // fase 2: habilidades com cooldown bem menor
     const dp=dist(b,player);
+    // FASE 2: abaixo de 50% de HP o boss enfurece — mais rápido e com
+    // habilidades mais frequentes. Acontece uma vez por boss.
+    if(!b.phase2 && b.hp>0 && b.hp/b.maxhp<0.5){
+      b.phase2=true; b.speed*=1.25; b.abilityCd=Math.min(b.abilityCd,1200);
+      showBanner('👑 '+b.bossDef.name+' — FASE 2','Enfurecido! Mais rápido e com habilidades mais frequentes');
+      feed('👑 '+b.bossDef.name+' entrou na FASE 2 — cuidado!');
+      beep(220,.25,.16,'sawtooth');
+    }
+    // LASER DA FANTASMA (Boss Sniper): antes do tiro de DMR ela trava
+    // um laser fino no jogador por ~1s — o tiro só sai depois, e o
+    // laser é a chance de rolar para fora da linha. Enquanto mira, ela
+    // fica parada e não usa outra habilidade nem atira normal.
+    if(b.bossDef.laser){
+      if(b.laserCd>0) b.laserCd-=dt*1000;
+      if(b.laserT>0){
+        b.laserT-=dt*1000; b.angle=b.laserAng; // mira travada na posição do início
+        if(b.laserT<=0){ fireBossShot(b); b.laserCd=b.phase2?2800:4200; }
+        return;
+      }
+      if(b.laserCd<=0 && !player.dead && dp<720 && !losBlockedFull(b.x,b.y,player.x,player.y)){
+        b.laserT=1000; b.laserAng=Math.atan2(player.y-b.y,player.x-b.x);
+        b.state='engage';
+        showBanner('🎯 '+b.bossDef.name+' está mirando!','Laser travado — ROLE agora!');
+        feed('🎯 Laser da Fantasma travado em você — role para o lado!');
+        beep(1200,.08,.1,'square'); setTimeout(()=>beep(1200,.08,.1,'square'),300);
+        return;
+      }
+    }
     if(b.abilityT>0){ // investida do Bruto em andamento
       b.abilityT-=dt*1000; b.x+=b.chargeDx*560*dt; b.y+=b.chargeDy*560*dt; collide(b); b.stepPhase+=dt*16;
       if(player && !player.dead && dp<44 && player.rollT<=0 && player.shieldT<=0){ damageDirWorld=Math.atan2(b.y-player.y,b.x-player.x); damage(player,22,false); b.abilityT=0; }
