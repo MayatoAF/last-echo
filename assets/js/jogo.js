@@ -38,30 +38,31 @@ function swapPop(arr,i){ arr[i]=arr[arr.length-1]; arr.pop(); }
    extração (missionComplete), restaurado no spawn e gravado no save.
    Recomeçar a missão pelo pause volta à arma de ENTRADA da missão
    (carriedLoadout só muda na extração), e Novo Jogo zera tudo. */
-globalThis.carriedLoadout=null; // {weapon, rarity} | null = pistola inicial
+globalThis.carriedLoadout=null; // {weapon, rarity, attachment} | null = pistola inicial
 function snapshotCarriedLoadout(){
   if(!player) return null;
-  return {weapon:player.weapon, rarity:player.rarity||'comum'};
+  return {weapon:player.weapon, rarity:player.rarity||'comum', attachment:player.attachment||'none'};
 }
 function decodeCarriedLoadout(raw){
   if(!raw||typeof raw!=='object'||!WEAPONS[raw.weapon]) return null;
-  return {weapon:raw.weapon, rarity:RARITIES[raw.rarity]?raw.rarity:'comum'};
+  return {weapon:raw.weapon, rarity:RARITIES[raw.rarity]?raw.rarity:'comum', attachment:ATTACHMENTS[raw.attachment]?raw.attachment:'none'};
 }
 
 function makePlayer(){
   const lo=(carriedLoadout&&WEAPONS[carriedLoadout.weapon])?carriedLoadout:null;
   const startWeapon=lo?lo.weapon:'pistol';
   const startRarity=lo?(RARITIES[lo.rarity]?lo.rarity:'comum'):'comum';
-  // Pente cheio calculado COM a raridade carregada: getEffWeapon lê a
-  // raridade de `player`, que ainda é null neste momento da criação.
+  const startAtt=lo?(ATTACHMENTS[lo.attachment]?lo.attachment:'none'):'none';
+  // Pente cheio calculado COM raridade + acessório carregados: getEffWeapon
+  // lê os dois de `player`, que ainda é null neste momento da criação.
   const baseW=WEAPONS[startWeapon], rarObj=RARITIES[startRarity]||RARITIES.comum;
-  const fullMag=Math.round(baseW.mag*rarObj.mag*(1+0.30*(upgrades.mag||0)));
+  const fullMag=Math.round(baseW.mag*rarObj.mag*(1+0.30*(upgrades.mag||0))*(startAtt==='extmag'?1.35:1));
   const hero=HEROES[selectedHero]||HEROES.operador;
   const maxhp=100+(hero.hp||0)+Math.max(0,playerLevel-1)*4; // passiva do herói + bônus de nível
   return {x:WORLD.w/2,y:WORLD.h-260,r:15,hp:maxhp,maxhp:maxhp,armor:hero.armor||0,angle:-Math.PI/2,
     weapon:startWeapon, mag:fullMag, reserve:baseW.reserve, reloading:0, lastShot:0,
-    aiming:false, speed:Math.round(235*(hero.speedMult||1)), dead:false, stepT:0, stepPhase:0, swapCd:0, autoTarget:null,
-    rollT:0,rollCd:0,rollDirX:0,rollDirY:-1,abilityCd:0,shieldT:0,adrenT:0,rarity:startRarity,hero:selectedHero};
+    aiming:false, aimBlend:0, speed:Math.round(235*(hero.speedMult||1)), dead:false, stepT:0, stepPhase:0, swapCd:0, autoTarget:null,
+    rollT:0,rollCd:0,rollDirX:0,rollDirY:-1,abilityCd:0,shieldT:0,adrenT:0,rarity:startRarity,attachment:startAtt,hero:selectedHero};
 }
 function newWeaponState(key){ const w=getEffWeapon(key); return {mag:w.mag, reserve:w.reserve}; }
 
@@ -83,12 +84,14 @@ function openExtraction(){
   refreshObjective(); updateHUD();
 }
 function spawnMission(n){
-  currentMapId = gameMode==='survival' ? proceduralTheme() : mapForMission(n);
-  genMap(currentMapId);
+  const daily = !!isDailyRun && dailyConfig;
+  currentMapId = daily ? dailyConfig.theme : (gameMode==='survival' ? proceduralTheme() : mapForMission(n));
+  genMap(currentMapId, daily ? dailyConfig.seed : undefined);
   buildWorldCache(); // cenário estático rasterizado 1x por missão (ver RENDER)
   // Tipo de objetivo e modificador ANTES de criar o jogador: o cone
   // (Apagão) e o colete inicial (Sem Colete) dependem deles.
-  if(gameMode==='survival'){ missionType='elim'; activeModifier=modifierForWave(survivalWave); }
+  if(daily){ missionType='elim'; activeModifier=dailyConfig.modifier||null; }
+  else if(gameMode==='survival'){ missionType='elim'; activeModifier=modifierForWave(survivalWave); }
   else { missionType=missionTypeFor(n); activeModifier=modifierForMission(n); }
   player=null; player=makePlayer(); // null antes: getEffWeapon não pode ler a raridade da missão anterior
   if(hasModifier('novest')) player.armor=0;
@@ -136,7 +139,11 @@ function spawnMission(n){
   updateHUD(); refreshObjective();
   const typeDef=MISSION_TYPES[missionType];
   const modTxt=activeModifier?(' · '+activeModifier.icon+' '+activeModifier.name):'';
-  if(gameMode==='survival'){
+  if(daily){
+    const dh=HEROES[dailyConfig.hero]||HEROES.operador;
+    showBanner('📅 Contrato Diário — '+dailyConfig.date, dh.icon+' '+dh.name+' · '+WEAPONS[dailyConfig.weapon].name+' · '+mapTheme().name+(activeModifier?(' · '+activeModifier.icon+' '+activeModifier.name):' · Sem modificador'));
+    feed('📅 Contrato Diário '+dailyConfig.date+' — herói, arma e mapa travados pela seed do dia');
+  } else if(gameMode==='survival'){
     showBanner('🌊 Onda '+survivalWave+' · '+mapTheme().name, 'Sobrevivência em '+mapTheme().icon+' '+mapTheme().name+' — elimine todos os bots da onda'+(activeModifier?(' · '+activeModifier.icon+' '+activeModifier.name+': '+activeModifier.desc):''));
   } else {
     showBanner('Missão '+n+' — '+mapTheme().name, mapTheme().icon+' Mapa procedural gerado para esta missão · '+typeDef.name+': '+typeDef.desc+modTxt+(carriedLoadout&&WEAPONS[carriedLoadout.weapon]&&n>1?(' · Arma carregada: '+WEAPONS[carriedLoadout.weapon].name):''));
@@ -164,14 +171,30 @@ function spawnSurvivalWave(){
   const ew=getEffWeapon(player.weapon); player.mag=ew.mag; if(player.reserve!==Infinity) player.reserve+=ew.mag;
   const s=freeSpot(280); pickups.push(makePickup(Math.random()<.5?'medkit':'ammo',s.x,s.y));
   // 2 caixas de loot novas por onda, sem apagar as fechadas que sobraram
-  { const before=lootCrates.length; for(let li=0;li<2;li++){ const ls=freeSpot(300); if(!solidAt(ls.x,ls.y,22)){ const kind=rollLootKind(); const c={x:ls.x,y:ls.y,r:17,opened:false,kind:kind,bob:rand(0,TAU),weapon:null,rarity:'comum'}; if(kind==='weapon'){ const pool=['smg','rifle','shotgun','dmr','dual','launcher']; c.weapon=pool[randi(0,pool.length-1)]; c.rarity=rollRarity(); } lootCrates.push(c); } } if(lootCrates.length===before){} }
+  { const before=lootCrates.length; for(let li=0;li<2;li++){ const ls=freeSpot(300); if(!solidAt(ls.x,ls.y,22)){ const kind=rollLootKind(); const c={x:ls.x,y:ls.y,r:17,opened:false,kind:kind,bob:rand(0,TAU),weapon:null,rarity:'comum',attachment:'none'}; if(kind==='weapon'){ const pool=['smg','rifle','shotgun','dmr','dual','launcher']; c.weapon=pool[randi(0,pool.length-1)]; c.rarity=rollRarity(); c.attachment=rollAttachment(); } lootCrates.push(c); } } if(lootCrates.length===before){} }
   spawnProt=1.2;
   showBanner('🌊 Onda '+survivalWave, activeModifier?('Modificador: '+activeModifier.icon+' '+activeModifier.name+' — '+activeModifier.desc):'Elimine todos os bots da onda');
   feed('🌊 Onda '+survivalWave+' — '+count+' bot(s)'+(survivalWave%5===0?' + BOSS':''));
   refreshObjective(); updateHUD();
 }
 function startSurvivalGame(){
-  audio(); gameMode='survival'; survivalWave=1; totalKills=0; score=0; pendingNextMission=null; pendingSaved=false;
+  audio(); isDailyRun=false; dailyConfig=null; gameMode='survival'; survivalWave=1; totalKills=0; score=0; pendingNextMission=null; pendingSaved=false;
+  hideAllOverlays();
+  $('hud').classList.add('on'); document.body.classList.add('playing'); state='play'; spawnMission(1);
+}
+/* ============ CONTRATO DIÁRIO: início ============
+   Herói, arma inicial e modificador vêm TRAVADOS da seed do dia —
+   o herói do contrato vale mesmo se ainda estiver bloqueado na
+   campanha (é um contrato, não a campanha). Não mexe em saves v2
+   nem na progressão da campanha: pontos/XP seguem as regras normais. */
+function startDailyRun(){
+  audio();
+  const cfg=dailyConfigFor(dailyDateStr());
+  dailyConfig=cfg; isDailyRun=true; gameMode='campaign'; mission=1; totalKills=0; score=0;
+  pendingNextMission=null; pendingSaved=false;
+  selectedHero=cfg.hero; heroBrowseKey=cfg.hero; syncAbilityToHero();
+  carriedLoadout={weapon:cfg.weapon, rarity:'comum', attachment:'none'};
+  if(typeof settings.difficulty==='number') diffIdx=settings.difficulty;
   hideAllOverlays();
   $('hud').classList.add('on'); document.body.classList.add('playing'); state='play'; spawnMission(1);
 }
@@ -215,10 +238,10 @@ function refreshObjective(){
 }
 function makePickup(kind,x,y){
   const p={x,y,kind,r:13,bob:rand(0,TAU),lockT:0,needLeave:false};
-  if(kind.startsWith('weapon:')){ p.weapon=kind.split(':')[1]; p.rarity=rollRarity(); }
+  if(kind.startsWith('weapon:')){ p.weapon=kind.split(':')[1]; p.rarity=rollRarity(); p.attachment=rollAttachment(); }
   return p;
 }
-function makeDroppedWeapon(wk,px,py,faceAngle,rarity){
+function makeDroppedWeapon(wk,px,py,faceAngle,rarity,attachment){
   // Arma largada na troca: nasce LONGE do jogador (não encostada nele) e
   // travada até ele se afastar — sem isso ela era recolhida no frame
   // seguinte, trocava de volta, e ficava piscando/tremendo ao redor dele.
@@ -227,9 +250,9 @@ function makeDroppedWeapon(wk,px,py,faceAngle,rarity){
     const x=clamp(px+Math.cos(a)*56,40,WORLD.w-40), y=clamp(py+Math.sin(a)*56,40,WORLD.h-40);
     if(Math.hypot(x-px,y-py)<44) continue;
     if(solidAt(x,y,16)) continue;
-    const p=makePickup('weapon:'+wk,x,y); p.rarity=rarity||'comum'; p.lockT=1200; p.needLeave=true; return p;
+    const p=makePickup('weapon:'+wk,x,y); p.rarity=rarity||'comum'; p.attachment=attachment||'none'; p.lockT=1200; p.needLeave=true; return p;
   }
-  const p=makePickup('weapon:'+wk,clamp(px+56,40,WORLD.w-40),py); p.rarity=rarity||'comum'; p.lockT=1200; p.needLeave=true; return p;
+  const p=makePickup('weapon:'+wk,clamp(px+56,40,WORLD.w-40),py); p.rarity=rarity||'comum'; p.attachment=attachment||'none'; p.lockT=1200; p.needLeave=true; return p;
 }
 
 /* ============ BOSS / ROLAMENTO / HABILIDADES ============ */
@@ -265,7 +288,11 @@ function useAbility(){
     radiusFx.push({x:player.x,y:player.y,r:280,ttl:520,max:520});
     flashes.push({x:player.x,y:player.y,r:300,ttl:220,max:220,angle:0,cone:6});
     let hit=0; for(const b of bots){ if(!b.dead && Math.hypot(b.x-player.x,b.y-player.y)<280){ b.stunT=2800; hit++; spawnParts(b.x,b.y,8,'#22d3ee',160,300); } }
+    // Pulso EMP do Lince também apaga disjuntores no raio: a ala fica
+    // com o cone dos bots reduzido por 12s (mesma regra do toque/tiro).
+    let brk=0; for(const p of (typeof mapProps!=='undefined'?mapProps:[])){ if(p.type==='breaker' && Math.hypot(p.x-player.x,p.y-player.y)<300 && triggerBreaker(p,true)) brk++; }
     feed(hit?('⚡ EMP: '+hit+' inimigo(s) atordoado(s)'):'⚡ EMP lançado — ninguém no raio'); noise(.25,.3,2400,'highpass');
+    if(brk) feed('⚡ EMP apagou '+brk+' disjuntor(es) — cone dos bots reduzido na ala por 12s');
   } else if(selectedAbility==='adren'){ player.adrenT=5000; feed('💉 Adrenalina! Velocidade e cadência ↑ por 5s'); beep(880,.1,.12,'sine'); }
   updateHUD();
 }
@@ -300,7 +327,7 @@ function shoot(e,isPlayer){
   }
   flashes.push({x:e.x+Math.cos(e.angle)*26,y:e.y+Math.sin(e.angle)*26,r:w.pellets>1?130:95,ttl:55,max:55,angle:e.angle,cone:.5});
   spawnParts(e.x+Math.cos(e.angle)*24,e.y+Math.sin(e.angle)*24,1,'#ffd27a',140,180);
-  if(isPlayer){ if(settings.shake!==false) cam.shake=Math.min(cam.shake+w.kick,9); sfx.shot(e.weapon); alertBots(e.x,e.y,620); if(e.mag===0) startReload(e); }
+  if(isPlayer){ if(settings.shake!==false) cam.shake=Math.min(cam.shake+w.kick,9); sfx.shot(e.weapon); alertBots(e.x,e.y,hearingRadiusFor(e)); if(e.mag===0) startReload(e); }
   else if(dist(e,player)<560) sfx.eshot();
 }
 function playerMoving(){ return Math.hypot(inputVec().x,inputVec().y)>0.1; }
@@ -355,7 +382,23 @@ function kill(t,fromPlayer){
     showBanner('Boss eliminado!','Área liberada — vá para a extração');
     openExtraction(); updateHUD(); return;
   }
-  totalKills++; score+=100; sfx.kill(); feed('☠ Bot eliminado  +100'); gainXp(25); floaters.push({x:t.x,y:t.y-26,txt:'+25 XP',ttl:900,color:'#7dd7f5'});
+  // ABATE SILENCIOSO: pelas costas (jogador fora do cone do bot) ou sem
+  // nenhum outro bot em combate = bônus de pontos (x1,5) e XP extra,
+  // com aviso no feed. Vale só para abates do jogador em bots comuns.
+  let silent=false;
+  if(fromPlayer && player){
+    const toP=Math.atan2(player.y-t.y,player.x-t.x);
+    const bcone=(typeof botCone==='function')?botCone(t):coneFor(t.weapon,false);
+    const behind=Math.abs(angDiff(toP,t.angle))>bcone.half;
+    const othersAlerted=bots.some(b=>!b.dead && b!==t && b.state==='engage');
+    silent = behind || !othersAlerted;
+  }
+  if(silent){
+    if(missionStats) missionStats.silentKills++;
+    totalKills++; score+=150; sfx.kill(); feed('🤫 Abate Silencioso! +150 · XP extra'); gainXp(40); floaters.push({x:t.x,y:t.y-26,txt:'🤫 SILENCIOSO +40 XP',ttl:1000,color:'#7bf0a8'});
+  } else {
+    totalKills++; score+=100; sfx.kill(); feed('☠ Bot eliminado  +100'); gainXp(25); floaters.push({x:t.x,y:t.y-26,txt:'+25 XP',ttl:900,color:'#7dd7f5'});
+  }
   // drops
   const roll=Math.random();
   if(roll<.30) pickups.push(makePickup('ammo',t.x+rand(-14,14),t.y+rand(-14,14)));
@@ -450,13 +493,13 @@ function showBanner(h,p){ const b=document.getElementById('banner'); document.ge
    curta e larga, DMR estreita e comprida, e assim por diante. Quando um
    inimigo entra nesse cone (sem parede no meio), a arma dispara sozinha
    na cadência dela. Fora do cone, ninguém atira: nem você, nem os bots. */
-function playerCone(){ const c=coneFor(player.weapon, player.aiming); const h=HEROES[selectedHero]; if(h){ c.range*=h.coneMult||1; c.half*=h.coneHalfMult||1; } if(hasModifier('dark')) c.range*=.78; return c; }
+function playerCone(){ const c=coneForBlend(player.weapon, player.aimBlend||0); const h=HEROES[selectedHero]; if(h){ c.range*=h.coneMult||1; c.half*=h.coneHalfMult||1; } if(hasModifier('dark')) c.range*=.78; return c; }
 function viewRange(){ return playerCone().range; }
 function viewHalf(){ return playerCone().half; }
 function enemyInView(b){
   if(!b || b.dead) return false;
   if(b.isBoss && b.cloakT>0 && dist(player,b)>110) return false; // Fantasma camuflada não é travada de longe
-  if(losBlocked(player.x,player.y,b.x,b.y)) return false;
+  if(losBlockedFull(player.x,player.y,b.x,b.y)) return false; // parede OU nuvem de vapor no caminho
   return targetInCone(player.x,player.y,player.angle,b.x,b.y,playerCone(),80);
 }
 function findAutoTarget(){
@@ -472,6 +515,14 @@ function playerUpdate(dt){
   if(player.reloading>0){ player.reloading-=dt*1000; if(player.reloading<=0){ const w=getEffWeapon(player.weapon); const need=w.mag-player.mag; const take=player.reserve===Infinity?need:Math.min(need,player.reserve); player.mag+=take; if(player.reserve!==Infinity)player.reserve-=take; updateHUD(); } }
   const intent=getIntent(); // input/controls.js: intenção unificada (moveVec, aimAngle, actions)
   player.aiming = intent.aiming;
+  // Fechamento gradual do cone: o blend anda até 1 (mirando fechado) ou
+  // volta a 0 na velocidade da arma — Mira Laser fecha bem mais rápido.
+  { const target=player.aiming?1:0, rate=aimCloseRate(player)*dt;
+    player.aimBlend = (player.aimBlend||0) + clamp(target-(player.aimBlend||0), -rate, rate); }
+  // Disjuntor por toque: encostar num painel ligado desliga a ala por 12s
+  for(const p of (typeof mapProps!=='undefined'?mapProps:[])){
+    if(p.type==='breaker' && Math.hypot(p.x-player.x,p.y-player.y)<player.r+p.r+4) triggerBreaker(p,false);
+  }
   const v=intent.moveVec;
   if(player.rollT>0){
     player.rollT-=dt; player.x+=player.rollDirX*620*dt; player.y+=player.rollDirY*620*dt; collide(player); player.stepPhase+=dt*22;
@@ -545,11 +596,12 @@ function applyPickup(p){
   else if(p.kind.startsWith('weapon:')){
     const wk=p.weapon;
     if(wk!==player.weapon){
-      const old=player.weapon, oldRarity=player.rarity||'comum';
-      pickups.push(makeDroppedWeapon(old, player.x, player.y, player.angle, oldRarity));
-      player.weapon=wk; player.rarity=p.rarity||'comum'; const s=newWeaponState(wk); player.mag=s.mag; player.reserve=s.reserve; player.reloading=0; player.swapCd=700;
+      const old=player.weapon, oldRarity=player.rarity||'comum', oldAtt=player.attachment||'none';
+      pickups.push(makeDroppedWeapon(old, player.x, player.y, player.angle, oldRarity, oldAtt));
+      player.weapon=wk; player.rarity=p.rarity||'comum'; player.attachment=p.attachment||'none'; const s=newWeaponState(wk); player.mag=s.mag; player.reserve=s.reserve; player.reloading=0; player.swapCd=700;
       const rr=RARITIES[player.rarity]||RARITIES.comum;
-      feed('🔫 '+WEAPONS[wk].name+(player.rarity!=='comum'?' ★ '+rr.name:'')+' — '+WEAPONS[wk].coneDesc.toLowerCase());
+      const at=ATTACHMENTS[player.attachment]||ATTACHMENTS.none;
+      feed('🔫 '+WEAPONS[wk].name+(player.rarity!=='comum'?' ★ '+rr.name:'')+(player.attachment!=='none'?(' · '+at.icon+' '+at.name):'')+' — '+WEAPONS[wk].coneDesc.toLowerCase());
     }
     else {
       // Mesmo TIPO de arma: se a do chão tem raridade MAIOR, você fica
@@ -560,9 +612,13 @@ function applyPickup(p){
       const tier={comum:0,rara:1,lendaria:2};
       const groundRarity=p.rarity||'comum', curRarity=player.rarity||'comum';
       if((tier[groundRarity]||0)>(tier[curRarity]||0)){
-        player.rarity=groundRarity; const s=newWeaponState(wk); player.mag=s.mag; player.reloading=0; player.swapCd=700;
+        player.rarity=groundRarity; if(p.attachment && p.attachment!=='none') player.attachment=p.attachment; const s=newWeaponState(wk); player.mag=s.mag; player.reloading=0; player.swapCd=700;
         const rr=RARITIES[groundRarity]||RARITIES.comum;
         feed('🔫 '+WEAPONS[wk].name+' ★ '+rr.name+' — raridade melhorada!');
+      } else if(p.attachment && p.attachment!=='none' && (!player.attachment || player.attachment==='none')){
+        player.attachment=p.attachment; const s=newWeaponState(wk); if(player.mag>s.mag) player.mag=s.mag; player.swapCd=700;
+        const at=ATTACHMENTS[p.attachment]||ATTACHMENTS.none;
+        feed('🔧 Acessório acoplado: '+at.icon+' '+at.name+' — '+at.desc);
       } else { player.reserve = player.reserve===Infinity?Infinity:player.reserve+WEAPONS[wk].mag; feed('🎒 Munição de '+WEAPONS[wk].name); }
     }
     if((player.rarity||'comum')==='lendaria') unlockAchievement('lendario');
@@ -575,6 +631,9 @@ function update(dt){
   if(missionStats) missionStats.time+=dt; // tempo da missão (pausa não conta: update só roda em play)
   if(conePulseT>0) conePulseT-=dt*1000;
   for(let i=radiusFx.length-1;i>=0;i--){ radiusFx[i].ttl-=dt*1000; if(radiusFx[i].ttl<=0) swapPop(radiusFx,i); }
+  // Nuvens de vapor: 8s bloqueando a visão dos dois lados, depois dissipam
+  if(typeof steamClouds!=='undefined') for(let i=steamClouds.length-1;i>=0;i--){ steamClouds[i].ttl-=dt*1000; if(steamClouds[i].ttl<=0) swapPop(steamClouds,i); }
+  if(typeof mapProps!=='undefined') for(const p of mapProps) p.bob+=dt*3;
   tutorialUpdate(dt);
   playerUpdate(dt);
   for(const b of bots) botUpdate(b,dt);
@@ -642,6 +701,17 @@ function update(dt){
     const prevX=bl.x, prevY=bl.y;
     bl.x+=bl.vx*dt; bl.y+=bl.vy*dt; bl.life-=dt*1000;
     let dead=bl.life<=0;
+    // Objetos táticos: tiro em tubulação/extintor solta o vapor; tiro no
+    // disjuntor desliga a ala (o toque e o EMP do Lince fazem o mesmo).
+    if(!dead && typeof mapProps!=='undefined'){
+      for(const p of mapProps){
+        if(Math.hypot(p.x-bl.x,p.y-bl.y)<p.r+3){
+          if(p.type==='steam'){ if(triggerSteam(p)) dead=true; }
+          else if(p.type==='breaker'){ if(triggerBreaker(p,false)) dead=true; }
+          if(dead) break;
+        }
+      }
+    }
     if(!dead){
       // Colisão com parede: projéteis rápidos (DMR/boss) testam o
       // SEGMENTO posição anterior -> atual contra as paredes (via grid
@@ -739,6 +809,8 @@ function updateHUD(){
   const thumbKey=player.weapon+'|'+(player.rarity||'comum')+'|'+selectedWeaponSkin;
   if(_hudC.thumb!==thumbKey){ _hudC.thumb=thumbKey; drawWeaponThumb($('wThumb'),player.weapon); }
   const rt=$('rarityTxt'); if(rt){ _hudText('rarityTxt',WEAPONS[player.weapon].name+' · '+rar.name); _hudStyle(rt,'color',rar.color); }
+  const at=ATTACHMENTS[player.attachment||'none']||ATTACHMENTS.none;
+  _hudText('attachTxt', player.attachment && player.attachment!=='none' ? (at.icon+' '+at.name) : '');
   const wt=$('wThumb'); if(wt) _hudStyle(wt,'borderColor',rar.color);
   _hudText('magTxt',player.mag);
   _hudText('resTxt',player.reserve===Infinity?'∞':player.reserve);
@@ -750,5 +822,5 @@ setInterval(()=>{ if(state==='play') updateHUD(); },200);
 /* Publica a API deste módulo para os demais (telas, IA, renderer, controls)
    e arranca o loop principal (engine/loop.js: rAF + dt com clamp de 0.05 +
    pausa automática ao trocar de aba). */
-Object.assign(globalThis,{snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,doRoll,useAbility,startReload,isPlayerWeapon,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,spawnParts,showBanner,playerCone,viewRange,viewHalf,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,syncCooldownButtons,updateHUD});
+Object.assign(globalThis,{snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,doRoll,useAbility,startReload,isPlayerWeapon,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,spawnParts,showBanner,playerCone,viewRange,viewHalf,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,syncCooldownButtons,updateHUD});
 startLoop(update, draw);

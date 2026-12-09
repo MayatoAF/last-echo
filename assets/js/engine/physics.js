@@ -90,6 +90,21 @@ function segSeg(x1,y1,x2,y2,x3,y3,x4,y4){
   const t=((x3-x1)*(y4-y3)-(y3-y1)*(x4-x3))/d, u=((x3-x1)*(y2-y1)-(y3-y1)*(x2-x1))/d;
   return t>=0&&t<=1&&u>=0&&u<=1;
 }
+/* Nuvem de vapor: bloqueia a linha de visão dos DOIS lados enquanto
+   durar (8s). Distância do centro da nuvem ao segmento < raio efetivo
+   = bloqueado. steamClouds vive em mapa.js (global). */
+function steamBlocksSegment(x1,y1,x2,y2){
+  const clouds=(typeof steamClouds!=='undefined')?steamClouds:null;
+  if(!clouds || !clouds.length) return false;
+  const dx=x2-x1, dy=y2-y1, len2=dx*dx+dy*dy||1;
+  for(const c of clouds){
+    let t=((c.x-x1)*dx+(c.y-y1)*dy)/len2; t=t<0?0:t>1?1:t;
+    const px=x1+dx*t, py=y1+dy*t;
+    if(Math.hypot(c.x-px,c.y-py) < c.r*0.88) return true;
+  }
+  return false;
+}
+function losBlockedFull(x1,y1,x2,y2){ return losBlocked(x1,y1,x2,y2) || steamBlocksSegment(x1,y1,x2,y2); }
 
-export { solids, buildWallGrid, solidsInRect, solidAt, collide, losBlocked, segRect, segSeg, GRID_CELL };
-Object.assign(globalThis,{solids,buildWallGrid,solidsInRect,solidAt,collide,losBlocked,segRect,segSeg});
+export { solids, buildWallGrid, solidsInRect, solidAt, collide, losBlocked, losBlockedFull, steamBlocksSegment, segRect, segSeg, GRID_CELL };
+Object.assign(globalThis,{solids,buildWallGrid,solidsInRect,solidAt,collide,losBlocked,losBlockedFull,steamBlocksSegment,segRect,segSeg});

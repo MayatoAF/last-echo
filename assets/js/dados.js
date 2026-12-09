@@ -59,6 +59,20 @@ const RARITIES={
   lendaria:{name:'Lendária',color:'#ffb020',dmg:1.42,mag:1.35,rof:.86,reload:.85},
 };
 function rollRarity(){ const r=Math.random(); return r<.10?'lendaria': r<.34?'rara':'comum'; }
+/* ============ ACESSÓRIOS DE ARMA (attachments) ============
+   Além da raridade, cada arma dropada pode vir com UM acessório.
+   Ele fica gravado na arma (no chão, no HUD e no save via carriedLoadout)
+   e muda comportamento real, sem trocar dano base nem cone sem linhas. */
+const ATTACHMENTS={
+  none:{id:'none',name:'Sem acessório',icon:'·',desc:'Arma de fábrica, sem acessório.'},
+  silencer:{id:'silencer',name:'Silenciador',icon:'🔇',desc:'Disparos ouvidos a −60% de distância pelos bots.'},
+  laser:{id:'laser',name:'Mira Laser',icon:'🔴',desc:'Cone fecha bem mais rápido ao mirar fechado (Shift).'},
+  extmag:{id:'extmag',name:'Carregador Estendido',icon:'🎒',desc:'+35% de capacidade do pente.'},
+  quick:{id:'quick',name:'Pente Rápido',icon:'⚡',desc:'Recarga 28% mais rápida.'},
+};
+function rollAttachment(){ const r=Math.random(); if(r<.48) return 'none'; const pool=['silencer','laser','extmag','quick']; return pool[Math.floor(Math.random()*pool.length)]; }
+function attachmentOf(e){ if(!e) return ATTACHMENTS.none; const id=e.attachment||'none'; return ATTACHMENTS[id]||ATTACHMENTS.none; }
+function hearingRadiusFor(e){ const base=620; return (e && e.attachment==='silencer') ? Math.round(base*0.4) : base; }
 /* Cone de tiro/visão de cada arma: range = alcance do cone (e das balas),
    half = metade do ângulo de abertura. Mirar fechado (Shift / alavanca
    direita parcial) alonga o cone e fecha o ângulo, como no original. */
@@ -68,6 +82,16 @@ function coneFor(key, aiming){
   if(aiming){ range*=1.18; half*=.72; }
   return {range:range, half:half};
 }
+/* Cone com fechamento GRADUAL: blend 0 = cone aberto normal, 1 = mirar
+   fechado completo. O jogador anima o blend em playerUpdate; a Mira
+   Laser acelera essa animação (ver aimCloseRate). Sem linhas: continua
+   sendo só a forma difusa de sempre, só muda o ritmo da transição. */
+function coneForBlend(key, blend){
+  const w=WEAPONS[key]||WEAPONS.pistol;
+  const b=clamp(blend||0,0,1);
+  return {range:w.range*(1+0.18*b), half:w.half*(1-0.28*b)};
+}
+function aimCloseRate(e){ return (e && e.attachment==='laser') ? 7.5 : 3.8; }
 function targetInCone(ex,ey,angle,tx,ty,cone,closeR){
   const d=Math.hypot(tx-ex,ty-ey);
   if(d>cone.range) return false;
@@ -140,8 +164,11 @@ function resetCampaignProgression(){ upgrades={dmg:0,rof:0,mag:0,reload:0}; upgr
 function getEffWeapon(key){
   const base=WEAPONS[key]; if(!base) return base;
   const rar=(player&&player.weapon===key&&RARITIES[player.rarity])?RARITIES[player.rarity]:null;
+  const att=(player&&player.weapon===key)?(player.attachment||'none'):'none';
   const rofMult=Math.pow(0.88,upgrades.rof||0)*(player&&player.adrenT>0?0.62:1)*(rar?rar.rof:1);
-  return {name:base.name,dmg:Math.round(base.dmg*(rar?rar.dmg:1)*(1+0.15*(upgrades.dmg||0))),rof:Math.max(45,base.rof*rofMult),mag:Math.round(base.mag*(rar?rar.mag:1)*(1+0.30*(upgrades.mag||0))),spread:base.spread,auto:base.auto,pellets:base.pellets,reload:Math.round(base.reload*(rar?rar.reload:1)*Math.pow(0.84,upgrades.reload||0)),reserve:base.reserve,speed:base.speed,kick:base.kick,range:base.range,half:base.half,coneDesc:base.coneDesc,expl:base.expl||null};
+  const magMult=(rar?rar.mag:1)*(1+0.30*(upgrades.mag||0))*(att==='extmag'?1.35:1);
+  const reloadMult=(rar?rar.reload:1)*Math.pow(0.84,upgrades.reload||0)*(att==='quick'?0.72:1);
+  return {name:base.name,dmg:Math.round(base.dmg*(rar?rar.dmg:1)*(1+0.15*(upgrades.dmg||0))),rof:Math.max(45,base.rof*rofMult),mag:Math.max(1,Math.round(base.mag*magMult)),spread:base.spread,auto:base.auto,pellets:base.pellets,reload:Math.round(base.reload*reloadMult),reserve:base.reserve,speed:base.speed,kick:base.kick,range:base.range,half:base.half,coneDesc:base.coneDesc,expl:base.expl||null,attachment:att};
 }
 const BOSSES=[
   {name:'BRUTO',title:'O Bruto da Escopeta',weapon:'shotgun',special:'Escopeta Devastadora',hp:520,speed:112,ability:'charge',abilityName:'Investida brutal',desc:'Avança em linha reta com velocidade enorme. Role para o lado quando ele rugir!',color:'#ff7a45'},
@@ -255,7 +282,7 @@ function effectiveHeroPalette(heroKey){
   return {torso:base.torso,inner:base.inner,pack:base.pack,helm:base.helm,visor:base.visor,stripe:base.visor,r:base.r};
 }
 globalThis.missionStats=null; globalThis.recentUnlocks=[];
-function resetMissionStats(){ missionStats={shots:0,hits:0,dmgDealt:0,dmgTaken:0,kills:0,time:0,bossSources:{}}; }
+function resetMissionStats(){ missionStats={shots:0,hits:0,dmgDealt:0,dmgTaken:0,kills:0,silentKills:0,time:0,bossSources:{}}; }
 resetMissionStats();
 function fmtMissionTime(sec){ sec=Math.max(0,Math.round(sec)); return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'); }
 function unlockAchievement(id){
@@ -266,4 +293,38 @@ function unlockAchievement(id){
   beep(880,.09,.12,'sine'); setTimeout(()=>beep(1174,.13,.12,'sine'),90);
 }
 
-Object.assign(globalThis,{cv,ctx,dark,dctx,TAU,clamp,dist,angDiff,rand,randi,resize,WEAPONS,RARITIES,rollRarity,coneFor,targetInCone,DIFFS,ABILITIES,HEROES,HERO_ABILITY,HERO_COLORS,heroAbilityKey,syncAbilityToHero,xpForLevel,unlocksAtLevel,gainXp,onLevelUp,rollCdTotal,UPGRADE_DEFS,persistProgression,resetCampaignProgression,getEffWeapon,BOSSES,bossForMission,MISSION_TYPES,missionTypeFor,MODIFIER_LIST,modifierForMission,modifierForWave,hasModifier,persistSurvivalRecord,modifierSpeedMult,HERO_SKINS,WEAPON_SKINS,ACHIEVEMENTS,ACH_BY_ID,persistRewards,heroSkinPalette,weaponSkinPalette,effectiveHeroPalette,resetMissionStats,fmtMissionTime,unlockAchievement,MAX_LEVEL});
+/* ============ CONTRATO DIÁRIO (Daily Run) ============
+   Missão única por dia: a seed é a data local YYYY-MM-DD. Dela saem,
+   deterministicamente, o mapa (genMap com seed), o herói, a arma
+   inicial e o modificador — travados, iguais para todos no mesmo dia.
+   Histórico (melhor tempo/pontuação por dia) fica nas configurações
+   do aparelho, junto dos outros recordes. 100% offline. */
+function dailyDateStr(d){ const dt=d||new Date(); return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0'); }
+function hashSeedStr(s){ let h=2166136261; const str=String(s||''); for(let i=0;i<str.length;i++){ h^=str.charCodeAt(i); h=Math.imul(h,16777619); } return h>>>0; }
+function dailyConfigFor(dateStr){
+  const seed=dateStr||dailyDateStr();
+  const h=hashSeedStr('lastecho-daily-'+seed);
+  const heroKeys=Object.keys(HEROES), wpool=['pistol','smg','rifle','shotgun','dmr','dual'];
+  const themes=['galpao','rua','lab'];
+  return { seed:seed, date:seed,
+    hero:heroKeys[h%heroKeys.length],
+    weapon:wpool[Math.floor(h/7)%wpool.length],
+    theme:themes[Math.floor(h/13)%themes.length],
+    modifier:(h%4===3)?null:MODIFIER_LIST[Math.floor(h/29)%MODIFIER_LIST.length] };
+}
+globalThis.isDailyRun=false; globalThis.dailyConfig=null;
+globalThis.dailyHistory={};
+try{ if(settings && settings.dailyHistory && typeof settings.dailyHistory==='object') dailyHistory=settings.dailyHistory; }catch(e){}
+function dailyRecordFor(dateStr){ const d=dateStr||dailyDateStr(); return dailyHistory[d]||null; }
+function recordDailyResult(dateStr, timeSec, scoreVal, completed){
+  const d=dateStr||dailyDateStr();
+  const prev=dailyHistory[d]||{attempts:0,completed:false,bestTime:0,bestScore:0};
+  const rec={attempts:(prev.attempts||0)+1, completed:!!(prev.completed||completed),
+    bestTime: completed ? ((prev.bestTime>0)?Math.min(prev.bestTime,Math.round(timeSec)):Math.round(timeSec)) : (prev.bestTime||0),
+    bestScore: Math.max(prev.bestScore||0, Math.round(scoreVal||0))};
+  dailyHistory[d]=rec;
+  try{ settings.dailyHistory=dailyHistory; persistSettings(); }catch(e){}
+  return rec;
+}
+
+Object.assign(globalThis,{cv,ctx,dark,dctx,TAU,clamp,dist,angDiff,rand,randi,resize,WEAPONS,RARITIES,rollRarity,ATTACHMENTS,rollAttachment,attachmentOf,hearingRadiusFor,coneFor,coneForBlend,aimCloseRate,targetInCone,DIFFS,ABILITIES,HEROES,HERO_ABILITY,HERO_COLORS,heroAbilityKey,syncAbilityToHero,xpForLevel,unlocksAtLevel,gainXp,onLevelUp,rollCdTotal,UPGRADE_DEFS,persistProgression,resetCampaignProgression,getEffWeapon,BOSSES,bossForMission,MISSION_TYPES,missionTypeFor,MODIFIER_LIST,modifierForMission,modifierForWave,hasModifier,persistSurvivalRecord,modifierSpeedMult,HERO_SKINS,WEAPON_SKINS,ACHIEVEMENTS,ACH_BY_ID,persistRewards,heroSkinPalette,weaponSkinPalette,effectiveHeroPalette,resetMissionStats,fmtMissionTime,unlockAchievement,MAX_LEVEL,dailyDateStr,hashSeedStr,dailyConfigFor,dailyRecordFor,recordDailyResult});

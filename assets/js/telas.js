@@ -3,7 +3,7 @@
    saves passa por systems/save.js (createSaveRecord: schema v: 2 +
    validação) e a leitura por loadSaves/persistSaves do mesmo módulo. */
 /* ============ NAVEGAÇÃO ENTRE TELAS ============ */
-const OVERLAY_IDS=['menuScreen','newGameScreen','survivalScreen','savesScreen','settingsScreen','aboutScreen','rewardsScreen','completeScreen','overScreen','pauseScreen'];
+const OVERLAY_IDS=['menuScreen','newGameScreen','survivalScreen','dailyScreen','savesScreen','settingsScreen','aboutScreen','rewardsScreen','completeScreen','overScreen','pauseScreen'];
 function hideAllOverlays(){ for(const id of OVERLAY_IDS){ const el=$(id); if(el){ el.style.display='none'; el.classList.add('hidden'); } } }
 function showOverlay(id){ hideAllOverlays(); const el=$(id); if(el){ el.classList.remove('hidden'); el.style.display='flex'; el.scrollTop=0; if(el.scrollTo) el.scrollTo(0,0); } }
 function refreshMenuMeta(){
@@ -15,6 +15,10 @@ function refreshMenuMeta(){
   const sBadge=$('survivalBadge'), sSub=$('survivalSub');
   if(sBadge){ if(survivalRecord.wave>0){ sBadge.textContent='Onda '+survivalRecord.wave; sBadge.classList.remove('hidden'); } else sBadge.classList.add('hidden'); }
   if(sSub) sSub.textContent = survivalRecord.wave>0 ? ('Recorde: onda '+survivalRecord.wave+' · '+survivalRecord.kills+' abates · '+survivalRecord.score+' pontos') : 'Ondas infinitas de bots — quanto você aguenta?';
+  const dBadge=$('dailyBadge'), dSub=$('dailySub');
+  const dRec=(typeof dailyRecordFor==='function')?dailyRecordFor(dailyDateStr()):null;
+  if(dBadge){ if(dRec && dRec.completed){ dBadge.textContent='✓ HOJE'; dBadge.classList.remove('hidden'); } else if(dRec && dRec.attempts>0){ dBadge.textContent=dRec.attempts+' tentativa(s)'; dBadge.classList.remove('hidden'); } else { dBadge.textContent='HOJE'; dBadge.classList.remove('hidden'); } }
+  if(dSub) dSub.textContent = (dRec && dRec.completed) ? ('Contrato de hoje cumprido · '+fmtMissionTime(dRec.bestTime)+' · '+dRec.bestScore+' pts — jogue de novo para melhorar') : 'Uma missão única por dia — mesmo mapa, herói e arma para todos';
   const rBadge=$('rewardsBadge'), rSub=$('rewardsSub');
   const achCount=ACHIEVEMENTS.filter(a=>achievements[a.id]).length;
   if(rBadge){ if(achCount>0){ rBadge.textContent=achCount+'/'+ACHIEVEMENTS.length; rBadge.classList.remove('hidden'); } else rBadge.classList.add('hidden'); }
@@ -66,6 +70,49 @@ function renderAchievementsList(){
   }
   if($('achSummary')) $('achSummary').textContent=n+' de '+ACHIEVEMENTS.length+' conquistas desbloqueadas. As novas aparecem na hora, em campo, e na tela de Missão Cumprida.';
 }
+function refreshDailyScreen(){
+  const cfg=dailyConfigFor(dailyDateStr());
+  const rec=dailyRecordFor(cfg.date);
+  if($('dailyDate')) $('dailyDate').textContent=cfg.date.split('-').reverse().join('/');
+  if($('dailyBestTime')) $('dailyBestTime').textContent=(rec && rec.bestTime>0)?fmtMissionTime(rec.bestTime):'—';
+  if($('dailyBestScore')) $('dailyBestScore').textContent=(rec && rec.bestScore>0)?rec.bestScore:'—';
+  if($('dailySeedTxt')) $('dailySeedTxt').textContent='Seed: '+cfg.seed+' · Tema: '+(MAP_THEMES[cfg.theme]?MAP_THEMES[cfg.theme].name:cfg.theme)+'.';
+  const box=$('dailyConfigBox');
+  if(box){
+    box.innerHTML='';
+    const hero=HEROES[cfg.hero]||HEROES.operador, ab=ABILITIES[heroAbilityKey(cfg.hero)]||ABILITIES.grenade;
+    const rows=[
+      {icon:hero.icon,label:'Herói travado',title:hero.name+' · '+ab.icon+' '+ab.name,desc:hero.desc},
+      {icon:'🔫',label:'Arma inicial travada',title:WEAPONS[cfg.weapon].name+' · Comum',desc:WEAPONS[cfg.weapon].coneDesc+'. Drops e acessórios durante a missão continuam valendo.'},
+      {icon:'🗺️',label:'Mapa travado',title:(MAP_THEMES[cfg.theme]?MAP_THEMES[cfg.theme].icon+' ':'')+(MAP_THEMES[cfg.theme]?MAP_THEMES[cfg.theme].name:cfg.theme),desc:'Gerado da seed do dia — o mesmo para todos hoje.'},
+      {icon:cfg.modifier?cfg.modifier.icon:'🎲',label:'Modificador travado',title:cfg.modifier?cfg.modifier.name:'Sem modificador',desc:cfg.modifier?cfg.modifier.desc:'Contrato limpo hoje: sem modificador ativo.'},
+      {icon:'🎯',label:'Objetivo',title:'Eliminação + Boss',desc:'Elimine os bots, derrote o boss e extraia. Tempo e pontuação entram no histórico do dia.'}
+    ];
+    for(const r of rows){
+      const row=document.createElement('div'); row.className='sum-row';
+      const sic=document.createElement('div'); sic.className='sic'; sic.textContent=r.icon;
+      const stx=document.createElement('div'); stx.className='stxt';
+      const b=document.createElement('b'); b.textContent=r.label+' — '+r.title;
+      const sp=document.createElement('span'); sp.textContent=r.desc;
+      stx.appendChild(b); stx.appendChild(sp); row.appendChild(sic); row.appendChild(stx); box.appendChild(row);
+    }
+  }
+  const hist=$('dailyHistoryBox');
+  if(hist){
+    hist.innerHTML='';
+    const days=Object.keys(dailyHistory||{}).sort().reverse().slice(0,7);
+    const title=document.createElement('div'); title.className='arsenal-title'; title.textContent='🗓️ Histórico neste aparelho'; hist.appendChild(title);
+    if(!days.length){ const p=document.createElement('p'); p.className='step-hint'; p.textContent='Nenhum contrato jogado ainda — o de hoje é o primeiro.'; hist.appendChild(p); }
+    for(const d of days){
+      const r=dailyHistory[d]; const row=document.createElement('div'); row.className='sum-row';
+      const sic=document.createElement('div'); sic.className='sic'; sic.textContent=r.completed?'✓':'·';
+      const stx=document.createElement('div'); stx.className='stxt';
+      const b=document.createElement('b'); b.textContent=d.split('-').reverse().join('/')+(r.completed?' — cumprido':' — não cumprido');
+      const sp=document.createElement('span'); sp.textContent=(r.bestTime>0?('Melhor tempo: '+fmtMissionTime(r.bestTime)+' · '):'')+'Melhor pontuação: '+(r.bestScore||0)+' · '+(r.attempts||0)+' tentativa(s)';
+      stx.appendChild(b); stx.appendChild(sp); row.appendChild(sic); row.appendChild(stx); hist.appendChild(row);
+    }
+  }
+}
 function refreshSurvivalScreen(){
   if($('survRecWave')) $('survRecWave').textContent=survivalRecord.wave;
   if($('survRecKills')) $('survRecKills').textContent=survivalRecord.kills;
@@ -91,7 +138,7 @@ function renderSaves(){
     const heroName=s.hero&&HEROES[s.hero]?HEROES[s.hero].name:'Operador';
     const upLvl=s.upgrades?Object.values(s.upgrades).reduce((a,b)=>a+(b||0),0):0;
     const saveLo=decodeCarriedLoadout(s.carriedWeapon)||decodeCarriedLoadout(s.weapon?{weapon:s.weapon,rarity:s.weaponRarity}:null);
-    const weaponName=saveLo?WEAPONS[saveLo.weapon].name+((saveLo.rarity&&saveLo.rarity!=='comum')?' ★ '+(RARITIES[saveLo.rarity]?RARITIES[saveLo.rarity].name:saveLo.rarity):''):'Pistola P9';
+    const weaponName=saveLo?WEAPONS[saveLo.weapon].name+((saveLo.rarity&&saveLo.rarity!=='comum')?' ★ '+(RARITIES[saveLo.rarity]?RARITIES[saveLo.rarity].name:saveLo.rarity):'')+((saveLo.attachment&&saveLo.attachment!=='none'&&ATTACHMENTS[saveLo.attachment])?(' · '+ATTACHMENTS[saveLo.attachment].name):''):'Pistola P9';
     item.innerHTML='<div class="save-item-top"><div><b></b><div class="meta">Próxima: <strong>Missão '+s.mission+'</strong> · '+diffName+' · Boss: <strong>'+bossForMission(Math.max(1,(s.mission||1))).name+'</strong><br>'+Math.round(s.score||0)+' pontos · '+(s.totalKills||0)+' abates · Nv. '+(s.level||1)+' · Herói: '+heroName+' · Hab.: '+abName+' · '+upLvl+' aprimoramento(s)<br>Arma inicial: <strong>'+weaponName+'</strong><br>Salvo em '+fmtDate(s.savedAt)+'</div></div></div>';
     item.querySelector('b').textContent=s.name||('Missão '+s.mission);
     const acts=document.createElement('div'); acts.className='save-actions';
@@ -244,6 +291,7 @@ function openScreen(name){
   if(name==='menu'){ state='menu'; showOverlay('menuScreen'); refreshMenuMeta(); }
   else if(name==='newgame'){ resetCampaignProgression(); showOverlay('newGameScreen'); syncDiffUI(); renderAllHeroGrids(); renderAllAbilityGrids(); renderAllUpgradeUI(); renderAllMapGrids(); showNgTab('hero'); }
   else if(name==='survival'){ refreshSurvivalScreen(); renderAllMapGrids(); showOverlay('survivalScreen'); }
+  else if(name==='daily'){ refreshDailyScreen(); showOverlay('dailyScreen'); }
   else if(name==='saves'){ renderSaves(); showOverlay('savesScreen'); }
   else if(name==='rewards'){ renderRewards(); showOverlay('rewardsScreen'); }
   else if(name==='settings'){ syncSettingsUI(); showOverlay('settingsScreen'); }
@@ -297,6 +345,7 @@ function bindTabBar(barEl,panelScope,btnAttr,panelAttr){
 }
 function startGame(){
   audio();
+  isDailyRun=false; dailyConfig=null;
   // A dificuldade do jogo novo é a das Configurações (não há seletor nesta tela)
   if(typeof settings.difficulty==='number') diffIdx=settings.difficulty;
   gameMode='campaign'; mission=1; totalKills=0; score=0; pendingNextMission=null; pendingSaved=false;
@@ -311,7 +360,7 @@ function startGame(){
 }
 function loadSave(id){
   const s=loadSaves().find(x=>x.id===id); if(!s) { renderSaves(); return; }
-  audio(); gameMode='campaign'; diffIdx=(typeof s.diffIdx==='number')?s.diffIdx:diffIdx;
+  audio(); isDailyRun=false; dailyConfig=null; gameMode='campaign'; diffIdx=(typeof s.diffIdx==='number')?s.diffIdx:diffIdx;
   campaignMapSeed=Math.floor(Math.random()*99991);
   if(s.upgrades) upgrades=Object.assign({dmg:0,rof:0,mag:0,reload:0},s.upgrades);
   if(typeof s.upgradePoints==='number') upgradePoints=s.upgradePoints;
@@ -335,6 +384,8 @@ function missionComplete(){
   upgradePoints+=2;
   gainXp(80);
   score+=250+Math.max(0,Math.round(player?player.hp:0));
+  // Contrato Diário cumprido: grava tempo/pontuação no histórico do dia
+  if(isDailyRun && dailyConfig && missionStats) recordDailyResult(dailyConfig.date, missionStats.time, score, true);
   pendingNextMission=completedMission+1; pendingSaved=false;
   extract=null; $('objective').style.display='none';
   state='complete';
@@ -357,7 +408,7 @@ function missionComplete(){
     if($('compAcc')) $('compAcc').textContent=(missionStats.shots>0?Math.round(missionStats.hits/missionStats.shots*100):0)+'%';
     if($('compDmg')) $('compDmg').textContent=Math.round(missionStats.dmgDealt);
     if($('compTime')) $('compTime').textContent=fmtMissionTime(missionStats.time);
-    if($('compMissionLine')) $('compMissionLine').textContent='Abates nesta missão: '+missionStats.kills+' · Dano sofrido: '+Math.round(missionStats.dmgTaken)+(missionStats.dmgTaken<=0?' · 🛡️ você não tomou dano!':'');
+    if($('compMissionLine')) $('compMissionLine').textContent='Abates nesta missão: '+missionStats.kills+((missionStats.silentKills||0)>0?(' · 🤫 '+missionStats.silentKills+' silencioso(s)'):'')+' · Dano sofrido: '+Math.round(missionStats.dmgTaken)+(missionStats.dmgTaken<=0?' · 🛡️ você não tomou dano!':'');
     unlockAchievement('primeira');
     if(missionStats.dmgTaken<=0) unlockAchievement('intocavel');
     if(missionStats.shots>=30 && missionStats.hits/missionStats.shots>=0.7) unlockAchievement('precisao');
@@ -386,9 +437,14 @@ function missionComplete(){
       $('compWeapon').innerHTML='';
       const nm=document.createElement('strong'); nm.style.color=rr.color; nm.textContent=WEAPONS[carriedLoadout.weapon].name+(carriedLoadout.rarity!=='comum'?' ★ '+rr.name:'');
       $('compWeapon').appendChild(nm);
-      $('compWeapon').appendChild(document.createTextNode(' — você começa a Missão '+pendingNextMission+' com ela, de pente cheio. Ela também fica gravada no save.'));
+      const attName=(carriedLoadout.attachment && carriedLoadout.attachment!=='none' && ATTACHMENTS[carriedLoadout.attachment])?(' · '+ATTACHMENTS[carriedLoadout.attachment].icon+' '+ATTACHMENTS[carriedLoadout.attachment].name):'';
+      $('compWeapon').appendChild(document.createTextNode(attName+' — você começa a Missão '+pendingNextMission+' com ela, de pente cheio. Ela também fica gravada no save.'));
     } else $('compWeapon').textContent='Pistola P9 — você começa a próxima missão com ela.';
   }
+  // Contrato Diário: sem "próxima missão" — o botão vira voltar ao menu
+  { const bn=$('btnNextMission'); if(bn) bn.textContent = isDailyRun ? '📅 Voltar ao menu — contrato cumprido' : '▶ Próxima missão';
+    if(isDailyRun && $('compNext')) $('compNext').textContent='✓';
+    if(isDailyRun && $('compMisTitle')) $('compMisTitle').textContent='Diário'; }
   $('saveNameInput').value='Missão '+completedMission+' concluída — rumo à '+pendingNextMission;
   $('saveFeedback').classList.remove('on');
   const sb=$('btnSaveProgress'); sb.disabled=false; sb.textContent='💾 Salvar progresso';
@@ -406,19 +462,22 @@ function saveCurrentProgress(){
   if(pendingSaved) return;
   const name=($('saveNameInput').value||'').trim() || ('Missão '+(pendingNextMission-1)+' concluída');
   const saves=loadSaves();
-  saves.push(createSaveRecord({id:Date.now()+'-'+Math.random().toString(36).slice(2,7), name:name, mission:pendingNextMission, totalKills:totalKills, score:Math.round(score), diffIdx:diffIdx, savedAt:Date.now(), ability:selectedAbility, upgrades:Object.assign({},upgrades), upgradePoints:upgradePoints, hero:selectedHero, level:playerLevel, xp:playerXp, carriedWeapon:carriedLoadout?{weapon:carriedLoadout.weapon,rarity:carriedLoadout.rarity||'comum'}:null, weapon:carriedLoadout?carriedLoadout.weapon:'pistol', weaponRarity:carriedLoadout?(carriedLoadout.rarity||'comum'):'comum'}));
+  saves.push(createSaveRecord({id:Date.now()+'-'+Math.random().toString(36).slice(2,7), name:name, mission:pendingNextMission, totalKills:totalKills, score:Math.round(score), diffIdx:diffIdx, savedAt:Date.now(), ability:selectedAbility, upgrades:Object.assign({},upgrades), upgradePoints:upgradePoints, hero:selectedHero, level:playerLevel, xp:playerXp, carriedWeapon:carriedLoadout?{weapon:carriedLoadout.weapon,rarity:carriedLoadout.rarity||'comum',attachment:carriedLoadout.attachment||'none'}:null, weapon:carriedLoadout?carriedLoadout.weapon:'pistol', weaponRarity:carriedLoadout?(carriedLoadout.rarity||'comum'):'comum'}));
   persistSaves(saves); pendingSaved=true;
   $('saveFeedback').classList.add('on');
   const sb=$('btnSaveProgress'); sb.disabled=true; sb.textContent='✓ Salvo';
   refreshMenuMeta();
 }
 function goNextMission(){
+  if(isDailyRun){ isDailyRun=false; dailyConfig=null; toMenu(); return; } // contrato é missão única do dia
   const nxt=pendingNextMission|| (mission+1);
   mission=nxt; pendingNextMission=null; pendingSaved=false;
   hideAllOverlays(); $('hud').classList.add('on'); document.body.classList.add('playing'); state='play'; spawnMission(mission);
 }
 function gameOver(){
   state='over';
+  // Contrato Diário encerrado sem extrair: conta a tentativa no histórico
+  if(isDailyRun && dailyConfig && missionStats) recordDailyResult(dailyConfig.date, missionStats.time, score, false);
   const surv=gameMode==='survival';
   $('ovMis').textContent= surv?survivalWave:mission;
   if($('ovMisLabel')) $('ovMisLabel').textContent= surv?'onda alcançada':'missão';
@@ -441,7 +500,7 @@ function gameOver(){
       info.classList.add('on');
     } else info.classList.remove('on');
   }
-  const rb=$('retryBtn'); if(rb) rb.textContent= surv?'🌊 Jogar a sobrevivência de novo':'↻ Tentar de novo';
+  const rb=$('retryBtn'); if(rb) rb.textContent= isDailyRun?'📅 Tentar o contrato de novo':(surv?'🌊 Jogar a sobrevivência de novo':'↻ Tentar de novo');
   $('hud').classList.remove('on'); document.body.classList.remove('playing'); showOverlay('overScreen');
 }
 function pauseGame(){ if(state!=='play')return; state='pause'; renderAllUpgradeUI(); showOverlay('pauseScreen'); }
@@ -454,14 +513,16 @@ $('settingsDiffRow').addEventListener('click',e=>{ const b=e.target.closest('.di
 $('startBtn').addEventListener('click',startGame);
 document.querySelectorAll('#ngTabs .tab-btn').forEach(b=>b.addEventListener('click',()=>showNgTab(b.dataset.ngtab)));
 bindTabBar(document.querySelector('#completeScreen .tabs-bar'),$('completeScreen'),'data-ctab','data-cpanel');
-$('retryBtn').addEventListener('click',()=>{ if(gameMode==='survival') startSurvivalGame(); else startGame(); });
+$('retryBtn').addEventListener('click',()=>{ if(isDailyRun) startDailyRun(); else if(gameMode==='survival') startSurvivalGame(); else startGame(); });
+$('btnDailyMenu').addEventListener('click',()=>openScreen('daily'));
+$('btnStartDaily').addEventListener('click',startDailyRun);
 $('btnSurvivalMenu').addEventListener('click',()=>openScreen('survival'));
 $('btnStartSurvival').addEventListener('click',startSurvivalGame);
 $('survivalDiffRow').addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b)return; diffIdx=+b.dataset.d; settings.difficulty=diffIdx; persistSettings(); syncDiffUI(); });
 $('menuBtn1').addEventListener('click',toMenu);
 $('menuBtn2').addEventListener('click',toMenu);
 $('resumeBtn').addEventListener('click',resumeGame);
-$('restartBtn').addEventListener('click',()=>{ if(gameMode==='survival'){ startSurvivalGame(); return; } hideAllOverlays(); $('hud').classList.add('on'); document.body.classList.add('playing'); state='play'; spawnMission(mission); });
+$('restartBtn').addEventListener('click',()=>{ if(isDailyRun){ startDailyRun(); return; } if(gameMode==='survival'){ startSurvivalGame(); return; } hideAllOverlays(); $('hud').classList.add('on'); document.body.classList.add('playing'); state='play'; spawnMission(mission); });
 $('pauseBtn').addEventListener('click',()=>{ state==='play'?pauseGame(): state==='pause'&&resumeGame(); });
 $('btnRewards').addEventListener('click',()=>openScreen('rewards'));
 bindTabBar(document.querySelector('#rewardsScreen .tabs-bar'),$('rewardsScreen'),'data-rtab','data-rpanel');
@@ -592,4 +653,4 @@ drawMenuBg();
   applyGroup('hero');
 })();
 
-Object.assign(globalThis,{hideAllOverlays,showOverlay,refreshMenuMeta,renderRewards,renderHeroSkinGrid,renderWeaponSkinGrid,renderAchievementsList,refreshSurvivalScreen,fmtDate,renderSaves,syncDiffUI,applyA11ySettings,syncSettingsUI,renderMapGrid,renderAllMapGrids,renderAllHeroGrids,renderAllAbilityGrids,renderAbilityGrid,renderHeroGrid,drawHeroThumb,heroStatsHTML,renderHeroDetailInto,selectHero,cycleHero,renderHeroCarousels,renderUpgradeList,renderAllUpgradeUI,openScreen,buildNgSummary,showNgTab,bindTabBar,startGame,loadSave,missionComplete,saveCurrentProgress,goNextMission,gameOver,pauseGame,resumeGame,toMenu,drawMenuBg});
+Object.assign(globalThis,{hideAllOverlays,showOverlay,refreshMenuMeta,refreshDailyScreen,renderRewards,renderHeroSkinGrid,renderWeaponSkinGrid,renderAchievementsList,refreshSurvivalScreen,fmtDate,renderSaves,syncDiffUI,applyA11ySettings,syncSettingsUI,renderMapGrid,renderAllMapGrids,renderAllHeroGrids,renderAllAbilityGrids,renderAbilityGrid,renderHeroGrid,drawHeroThumb,heroStatsHTML,renderHeroDetailInto,selectHero,cycleHero,renderHeroCarousels,renderUpgradeList,renderAllUpgradeUI,openScreen,buildNgSummary,showNgTab,bindTabBar,startGame,loadSave,missionComplete,saveCurrentProgress,goNextMission,gameOver,pauseGame,resumeGame,toMenu,drawMenuBg});

@@ -27,6 +27,50 @@ function mapForMission(n){
 }
 function proceduralTheme(){ return MAP_ORDER[randi(0,MAP_ORDER.length-1)]; }
 globalThis.lootCrates=[]; // {x,y,r,opened,kind,weapon,rarity,bob}
+/* ============ OBJETOS TÁTICOS DO MAPA: DISJUNTORES E VAPOR ============
+   mapProps: objetos estáticos espalhados pelo genMap.
+   - breaker (disjuntor): desligado por toque do jogador, tiro ou pulso
+     EMP do Lince → por 12s os bots num raio de 430 têm o cone reduzido.
+   - steam (extintor/tubulação): ao ser baleado, solta uma nuvem densa
+     por 8s que bloqueia a linha de visão dos DOIS lados (steamClouds).
+   steamClouds vive aqui porque nasce do mapa; a física de visão
+   consulta via steamBlocksSegment (engine/physics.js). */
+globalThis.mapProps=[]; // {x,y,r,type:'breaker'|'steam',offUntil,coolUntil,bob}
+globalThis.steamClouds=[]; // {x,y,r,ttl,max}
+function spawnMapProps(){
+  mapProps=[]; steamClouds=[];
+  const place=(type,count)=>{
+    for(let i=0;i<count;i++){
+      const s=freeSpot(340);
+      if(solidAt(s.x,s.y,26)) continue;
+      if(mapProps.some(p=>Math.hypot(p.x-s.x,p.y-s.y)<190)) continue;
+      mapProps.push({x:s.x,y:s.y,r:type==='breaker'?16:14,type:type,offUntil:0,coolUntil:0,bob:rand(0,TAU)});
+    }
+  };
+  place('breaker',3); place('steam',4);
+}
+function triggerBreaker(p, silent){
+  const now=performance.now();
+  if(!p || p.offUntil>now || p.coolUntil>now) return false;
+  p.offUntil=now+12000; p.coolUntil=now+15000;
+  if(!silent){ feed('⚡ Disjuntor desligado — cone dos bots reduzido nesta ala por 12s'); showBanner('⚡ Disjuntor desligado','Bots nesta ala enxergam bem menos por 12s — aproveite a janela'); noise(.2,.3,300); }
+  spawnParts(p.x,p.y,10,'#22d3ee',180,320);
+  return true;
+}
+function triggerSteam(p){
+  const now=performance.now();
+  if(!p || p.coolUntil>now) return false;
+  p.coolUntil=now+16000;
+  steamClouds.push({x:p.x,y:p.y,r:96,ttl:8000,max:8000});
+  feed('💨 Vapor liberado — visão bloqueada dos dois lados por 8s');
+  noise(.35,.3,900,'highpass'); spawnParts(p.x,p.y,14,'#cbd5e1',150,420);
+  return true;
+}
+function breakerSuppresses(bx,by){
+  const now=performance.now();
+  for(const p of mapProps){ if(p.type==='breaker' && p.offUntil>now && Math.hypot(bx-p.x,by-p.y)<430) return true; }
+  return false;
+}
 globalThis.footstepRipples=[]; // {x,y,r,ttl,max}
 let lastStepSfxT=0;
 function rollLootKind(){
@@ -44,8 +88,8 @@ function spawnLootCrates(count){
     const s=freeSpot(300);
     if(solidAt(s.x,s.y,22)) continue;
     const kind=rollLootKind();
-    const c={x:s.x,y:s.y,r:17,opened:false,kind:kind,bob:rand(0,TAU),weapon:null,rarity:'comum'};
-    if(kind==='weapon'){ const pool=['smg','rifle','shotgun','dmr','dual','launcher','pistol']; c.weapon=pool[randi(0,pool.length-1)]; c.rarity=rollRarity(); }
+    const c={x:s.x,y:s.y,r:17,opened:false,kind:kind,bob:rand(0,TAU),weapon:null,rarity:'comum',attachment:'none'};
+    if(kind==='weapon'){ const pool=['smg','rifle','shotgun','dmr','dual','launcher','pistol']; c.weapon=pool[randi(0,pool.length-1)]; c.rarity=rollRarity(); c.attachment=rollAttachment(); }
     lootCrates.push(c);
   }
 }
@@ -53,7 +97,7 @@ function openLootCrate(c){
   if(c.opened) return; c.opened=true;
   sfx.pickup(); noise(.18,.28,900); spawnParts(c.x,c.y,16,'#ffb020',220,420); spawnParts(c.x,c.y,8,'#ffe9a8',160,300);
   if(c.kind==='weapon' && c.weapon){
-    const p=makePickup('weapon:'+c.weapon,c.x,c.y+6); p.rarity=c.rarity||'comum'; pickups.push(p);
+    const p=makePickup('weapon:'+c.weapon,c.x,c.y+6); p.rarity=c.rarity||'comum'; p.attachment=c.attachment||'none'; pickups.push(p);
     feed('📦 Caixa de loot: '+WEAPONS[c.weapon].name+'!');
     floaters.push({x:c.x,y:c.y-26,txt:'📦 '+WEAPONS[c.weapon].name,ttl:1100,color:'#ffd27a'});
   } else if(c.kind==='medkit'){
@@ -131,8 +175,16 @@ function drawWeaponThumb(canvas,key,pal){
   paintWeapon(g,key,sc,pal||weaponSkinPalette()); g.restore();
 }
 
-function genMap(themeId){
+function genMap(themeId, seedStr){
   solidsCache=null;
+  // Seed opcional (Contrato Diário): troca Math.random por um gerador
+  // determinístico (mulberry32 a partir do hash da data) SÓ durante
+  // esta geração — o resto do jogo continua aleatório como sempre.
+  let _origRandom=null, _seedState=0;
+  if(seedStr){ _origRandom=Math.random; _seedState=hashSeedStr(seedStr)||1;
+    Math.random=function(){ _seedState|=0; _seedState=(_seedState+0x6D2B79F5)|0; let t=Math.imul(_seedState^(_seedState>>>15),1|_seedState); t=(t+Math.imul(t^(t>>>7),61|t))^t; return ((t^(t>>>14))>>>0)/4294967296; };
+  }
+  const _restoreRandom=()=>{ if(_origRandom){ Math.random=_origRandom; _origRandom=null; } };
   const theme=MAP_THEMES[themeId]||MAP_THEMES.galpao;
   // Tamanho procedural: cada mapa nasce com dimensões um pouco diferentes
   WORLD.w=randi(23,28)*100; WORLD.h=randi(17,20)*100;
@@ -236,6 +288,8 @@ function genMap(themeId){
     }
   })();
   buildWallGrid();
+  spawnMapProps(); // disjuntores + tubulações de vapor desta geração
+  _restoreRandom();
 }
 
-Object.assign(globalThis,{MAP_THEMES,MAP_ORDER,mapTheme,mapForMission,proceduralTheme,rollLootKind,spawnLootCrates,openLootCrate,playFootstep,rectFree,paintWeapon,drawWeaponThumb,genMap});
+Object.assign(globalThis,{MAP_THEMES,MAP_ORDER,mapTheme,mapForMission,proceduralTheme,rollLootKind,spawnLootCrates,openLootCrate,playFootstep,rectFree,paintWeapon,drawWeaponThumb,genMap,spawnMapProps,triggerBreaker,triggerSteam,breakerSuppresses});

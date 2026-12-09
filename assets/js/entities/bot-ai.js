@@ -104,13 +104,20 @@ function damageDefendPoint(dmg){
 }
 
 /* ============ IA DOS BOTS ============ */
+/* Cone EFETIVO do bot: perto de um disjuntor desligado (12s), o alcance
+   cai para 55% — é a janela tática que o sabotador abre. O vapor bloqueia
+   a visão dos dois lados via losBlockedFull. */
+function botCone(b){
+  const cone=coneFor(b.weapon,false);
+  if(typeof breakerSuppresses==='function' && breakerSuppresses(b.x,b.y)) cone.range*=0.55;
+  return cone;
+}
 function botSeesPlayer(b){
   // O bot só enxerga — e portanto só atira — com o jogador DENTRO do cone
   // de tiro da arma DELE: escopeta precisa chegar perto, DMR pega de longe
   // mas só numa faixa estreita. Sem lanterna, sem visão fora do cone.
-  if(losBlocked(b.x,b.y,player.x,player.y)) return false;
-  const cone=coneFor(b.weapon,false);
-  return targetInCone(b.x,b.y,b.angle,player.x,player.y,cone,80);
+  if(losBlockedFull(b.x,b.y,player.x,player.y)) return false;
+  return targetInCone(b.x,b.y,b.angle,player.x,player.y,botCone(b),80);
 }
 function botUpdate(b,dt){
   if(b.dead) return;
@@ -172,7 +179,7 @@ function botUpdate(b,dt){
     my=Math.sin(desired)*radial + Math.sin(desired+Math.PI/2)*b.strafe*.55;
     // atira — SÓ com o jogador dentro do cone da arma do bot (botSeesPlayer
     // já garante ângulo + alcance do cone; aqui é a trava final do disparo)
-    if(sees && b.react>D.eReact*(hasModifier('fast')?0.55:1) && targetInCone(b.x,b.y,b.angle,player.x,player.y,coneFor(b.weapon,false),80) && !losBlocked(b.x,b.y,player.x,player.y)){
+    if(sees && b.react>D.eReact*(hasModifier('fast')?0.55:1) && targetInCone(b.x,b.y,b.angle,player.x,player.y,botCone(b),80) && !losBlockedFull(b.x,b.y,player.x,player.y)){
       if(b.burstWait>0){ b.burstWait-=dt*1000; }
       else { shoot(b,false); b.burst++; const maxBurst=w.auto?randi(3,6):1; if(b.burst>=maxBurst){ b.burst=0; b.burstWait=rand(380,800)/ (diffIdx===2?1.5:1); } }
     }
@@ -216,5 +223,5 @@ function botUpdate(b,dt){
 }
 
 
-export { spawnBot, spawnBoss, pickPatrolTarget, freeNear, steerAround, unstuckBot, damageDefendPoint, botSeesPlayer, botUpdate };
-Object.assign(globalThis,{spawnBot,spawnBoss,pickPatrolTarget,freeNear,steerAround,unstuckBot,damageDefendPoint,botSeesPlayer,botUpdate});
+export { spawnBot, spawnBoss, pickPatrolTarget, freeNear, steerAround, unstuckBot, damageDefendPoint, botSeesPlayer, botCone, botUpdate };
+Object.assign(globalThis,{spawnBot,spawnBoss,pickPatrolTarget,freeNear,steerAround,unstuckBot,damageDefendPoint,botSeesPlayer,botCone,botUpdate});

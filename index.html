@@ -18,7 +18,7 @@
   <div id="hud">
     <div id="dmgVin"></div>
     <div class="hud-top">
-      <div class="hud-box weapon-top" id="ammoBox"><canvas id="wThumb" width="172" height="76" aria-label="Miniatura da arma atual"></canvas><div class="ammo-top"><div id="reloadHint">Recarregando…</div><div class="mag"><span id="magTxt">12</span><small> / <span id="resTxt">∞</span></small></div><div class="res">balas · reserva</div><div class="res" id="rarityTxt" style="text-transform:none;letter-spacing:.02em;font-weight:700;font-size:11px">Pistola P9 · Comum</div></div></div>
+      <div class="hud-box weapon-top" id="ammoBox"><canvas id="wThumb" width="172" height="76" aria-label="Miniatura da arma atual"></canvas><div class="ammo-top"><div id="reloadHint">Recarregando…</div><div class="mag"><span id="magTxt">12</span><small> / <span id="resTxt">∞</span></small></div><div class="res">balas · reserva</div><div class="res" id="rarityTxt" style="text-transform:none;letter-spacing:.02em;font-weight:700;font-size:11px">Pistola P9 · Comum</div><div class="res" id="attachTxt" style="text-transform:none;letter-spacing:.02em;font-weight:700;font-size:11px;color:#7dd7f5"></div></div></div>
     </div>
     <button id="pauseBtn" aria-label="Pausar">⏸</button>
     <div id="bossHud"><div class="bname"><span id="bossName">BOSS</span><span id="bossHpTxt"></span></div><div id="bossBarWrap"><div id="bossBar" style="width:100%"></div></div><div class="bsub" id="bossSub"></div></div>
@@ -59,6 +59,7 @@
       <p class="sub" style="margin-bottom:4px">Shooter tático top-down no escuro, só contra bots. Sem lanterna: o cone da sua arma é a sua visão — e o gatilho. Cada arma tem um cone próprio; inimigo dentro dele, disparo automático.</p>
       <div class="menu-actions">
         <button class="menu-btn primary" id="btnNewGame"><span class="mi">▶</span><span style="flex:1"><b>Novo jogo</b><span>Começar do zero na Missão 1</span></span></button>
+        <button class="menu-btn" id="btnDailyMenu"><span class="mi">📅</span><span style="flex:1"><b>Contrato Diário</b><span id="dailySub">Uma missão única por dia — mesmo mapa, herói e arma para todos</span></span><span class="badge hidden" id="dailyBadge">HOJE</span></button>
         <button class="menu-btn" id="btnSurvivalMenu"><span class="mi">🌊</span><span style="flex:1"><b>Sobrevivência</b><span id="survivalSub">Ondas infinitas de bots — quanto você aguenta?</span></span><span class="badge hidden" id="survivalBadge">0</span></button>
         <button class="menu-btn" id="btnRewards"><span class="mi">🏆</span><span style="flex:1"><b>Recompensas</b><span id="rewardsSub">Skins por missões e conquistas</span></span><span class="badge hidden" id="rewardsBadge">0</span></button>
         <button class="menu-btn" id="btnContinue"><span class="mi">⏩</span><span style="flex:1"><b>Continuar</b><span id="continueSub">Carregar um progresso salvo</span></span><span class="badge hidden" id="savesBadge">0</span></button>
@@ -147,6 +148,23 @@
     </div>
   </div>
 
+  <!-- CONTRATO DIÁRIO -->
+  <div class="overlay hidden" id="dailyScreen" style="display:none">
+    <div class="card">
+      <div class="screen-head"><button class="back-btn" data-back="menu" aria-label="Voltar">←</button><div><h2>Contrato Diário</h2><p>Uma missão única por dia, gerada da data de hoje. Herói, arma inicial, mapa e modificador travados — iguais para todo mundo, 100% offline.</p></div></div>
+      <div class="record-row">
+        <div class="stat"><b id="dailyDate">—</b><span>contrato de</span></div>
+        <div class="stat"><b id="dailyBestTime">—</b><span>melhor tempo · hoje</span></div>
+        <div class="stat"><b id="dailyBestScore">—</b><span>melhor pontuação · hoje</span></div>
+      </div>
+      <div id="dailyConfigBox" style="display:flex;flex-direction:column;gap:6px;margin:6px 0"></div>
+      <div class="proc-note" style="margin-top:8px"><b>🗺️ Seed do dia</b><br><span id="dailySeedTxt">—</span> O mapa nasce sempre igual hoje: mesmo tema, corredores e coberturas. Amanhã é outro contrato.</div>
+      <div id="dailyHistoryBox" style="margin-top:10px"></div>
+      <button class="cta" id="btnStartDaily">📅 Iniciar o Contrato de hoje</button>
+      <button class="ghost" data-back="menu">Voltar ao menu</button>
+    </div>
+  </div>
+
   <!-- CONTINUAR / SAVES -->
   <div class="overlay hidden" id="savesScreen" style="display:none">
     <div class="card">
@@ -218,6 +236,9 @@
         <div class="feat"><div class="ic">📦</div><div><b>Caixas de loot</b><span>Caixas militares douradas espalhadas pelo mapa. Encoste para abrir: pode sair arma (com raridade), kit médico, colete, munição ou um baú de pontos. Elas brilham no escuro — vale explorar antes de extrair.</span></div></div>
         <div class="feat"><div class="ic">🎨</div><div><b>Skins por missão</b><span>Concluir missões desbloqueia skins de personagem (cores do operador) e de arma (acabamento: Carbono, Dourada, Selva, Neon…). Equipe na tela Recompensas, no menu — elas ficam suas para sempre, mesmo começando uma campanha nova.</span></div></div>
         <div class="feat"><div class="ic">🏆</div><div><b>Conquistas e estatísticas</b><span>No fim de cada missão você vê precisão, dano causado e tempo. E há conquistas para feitos especiais: terminar sem tomar dano (Intocável), derrotar o boss só de escopeta, precisão acima de 70%, missão em menos de 90s e mais — a lista completa fica em Recompensas.</span></div></div>
+        <div class="feat"><div class="ic">🔇</div><div><b>Acessórios de arma e Abate Silencioso</b><span>Armas dropadas podem vir com acessório: Silenciador (bots ouvem seus tiros a −60% de distância), Mira Laser (o cone fecha bem mais rápido ao mirar fechado), Carregador Estendido (+35% de pente) ou Pente Rápido (recarga 28% mais rápida). O acessório aparece no HUD e na arma no chão. Abater um bot pelas costas — fora do cone dele — ou sem alertar os outros rende Abate Silencioso: +150 pontos e XP extra, avisado no feed.</span></div></div>
+        <div class="feat"><div class="ic">⚡</div><div><b>Disjuntores e vapor no mapa</b><span>Disjuntores amarelos espalhados pelo mapa: encoste, atire ou apague com o Pulso EMP do Lince para reduzir o cone dos bots daquela ala por 12s. Tubulações e extintores de vapor, ao serem baleados, soltam uma nuvem densa por 8s que bloqueia a visão dos dois lados — cobertura improvisada para cruzar corredores abertos.</span></div></div>
+        <div class="feat"><div class="ic">📅</div><div><b>Contrato Diário</b><span>Uma missão única por dia, gerada da data: mesmo mapa, herói, arma inicial e modificador para todos. Seu melhor tempo e pontuação de cada dia ficam guardados neste aparelho. Funciona 100% offline.</span></div></div>
       </div>
       <div class="controls">
         <div><span>Mover</span><kbd>W A S D</kbd></div>

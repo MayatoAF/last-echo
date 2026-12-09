@@ -125,6 +125,28 @@ function draw(){
       ctx.font='700 8px "Chakra Petch"'; ctx.fillText('LOOT',0,21);
     }
     ctx.restore(); }
+  // objetos táticos do mapa: disjuntores (amarelo = ligado, vermelho
+  // piscando = ala apagada) e tubulações/extintores de vapor
+  if(typeof mapProps!=='undefined') for(const p of mapProps){
+    ctx.save(); ctx.translate(p.x,p.y);
+    ctx.fillStyle='rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(0,10,14,5,0,0,TAU); ctx.fill();
+    if(p.type==='breaker'){
+      const off=p.offUntil>performance.now();
+      ctx.fillStyle= off?'#3f1d1d':'#2a2410'; roundRect(-13,-15,26,30,4); ctx.fill();
+      ctx.strokeStyle= off?'#ff3b4e':'#ffb020'; ctx.lineWidth=1.8; roundRect(-13,-15,26,30,4); ctx.stroke();
+      ctx.fillStyle= off?'#ff3b4e':'#ffd27a'; ctx.font='900 15px Inter'; ctx.textAlign='center';
+      ctx.fillText('⚡',0,2);
+      ctx.font='700 7.5px "Chakra Petch"'; ctx.fillText(off?'APAGADO':'DISJUNTOR',0,26);
+      if(off){ ctx.strokeStyle='rgba(255,59,78,.35)'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.arc(0,0,430*.18,0,TAU); ctx.stroke(); }
+    } else {
+      const cooling=p.coolUntil>performance.now();
+      ctx.fillStyle= cooling?'#233043':'#3d2f16'; roundRect(-11,-13,22,26,5); ctx.fill();
+      ctx.strokeStyle= cooling?'#5b7ba5':'#ffb020'; ctx.lineWidth=1.7; roundRect(-11,-13,22,26,5); ctx.stroke();
+      ctx.fillStyle='#e8eef6'; ctx.font='900 12px Inter'; ctx.textAlign='center'; ctx.fillText('💨',0,1);
+      ctx.fillStyle= cooling?'#8fb6dd':'#ffd27a'; ctx.font='700 7.5px "Chakra Petch"'; ctx.fillText('VAPOR',0,23);
+    }
+    ctx.restore();
+  }
   // extração
   if(extract){ const pulse=1+Math.sin(performance.now()/300)*.06;
     ctx.strokeStyle='#2ee06f'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(extract.x,extract.y,extract.r*pulse,0,TAU); ctx.stroke();
@@ -143,7 +165,8 @@ function draw(){
       ctx.fillStyle='rgba(10,15,24,.92)'; roundRect(-27,-15,54,30,7); ctx.fill(); ctx.strokeStyle=rc; ctx.lineWidth=1.4; roundRect(-27,-15,54,30,7); ctx.stroke();
       ctx.save(); ctx.translate(0,-2); paintWeapon(ctx,p.weapon,.62); ctx.restore();
       ctx.fillStyle=rc; ctx.font='700 8.5px "Chakra Petch"'; ctx.textAlign='center'; ctx.fillText(WEAPONS[p.weapon].name.toUpperCase(),0,12);
-      if(p.rarity&&p.rarity!=='comum'){ ctx.font='700 8px "Chakra Petch"'; ctx.fillText('★ '+RARITIES[p.rarity].name.toUpperCase(),0,-20); } }
+      if(p.rarity&&p.rarity!=='comum'){ ctx.font='700 8px "Chakra Petch"'; ctx.fillText('★ '+RARITIES[p.rarity].name.toUpperCase(),0,-20); }
+      if(p.attachment&&p.attachment!=='none'&&ATTACHMENTS[p.attachment]){ ctx.fillStyle='#7dd7f5'; ctx.font='700 8px "Chakra Petch"'; ctx.fillText((ATTACHMENTS[p.attachment].icon+' '+ATTACHMENTS[p.attachment].name).toUpperCase(),0,23); } }
     ctx.restore(); }
   // terminal da defesa de ponto: base, anel pulsante e barra de vida
   if(defendPoint && gameMode==='campaign'){
@@ -215,6 +238,18 @@ function draw(){
   ctx.globalAlpha=1;
   for(const f of floaters){ ctx.globalAlpha=clamp(f.ttl/900,0,1); ctx.fillStyle=f.color; ctx.font='700 13px Inter'; ctx.textAlign='center'; ctx.fillText(f.txt,f.x,f.y); }
   ctx.globalAlpha=1;
+  // nuvens de vapor POR CIMA das entidades: nuvem densa esconde os dois
+  // lados — quem está dentro/s atrás dela some para o outro lado (a
+  // regra de visão losBlockedFull faz o bloqueio valer no combate).
+  if(typeof steamClouds!=='undefined') for(const c of steamClouds){
+    const fade=clamp(c.ttl/1400,0,1), a=.88*Math.min(1,fade+0.25);
+    const grd=ctx.createRadialGradient(c.x,c.y,6,c.x,c.y,c.r);
+    grd.addColorStop(0,'rgba(203,213,225,'+a+')'); grd.addColorStop(.62,'rgba(160,175,195,'+(a*.92)+')'); grd.addColorStop(1,'rgba(140,155,175,0)');
+    ctx.fillStyle=grd; ctx.beginPath(); ctx.arc(c.x,c.y,c.r,0,TAU); ctx.fill();
+    ctx.fillStyle='rgba(226,232,240,'+(a*.5)+')';
+    ctx.beginPath(); ctx.arc(c.x-22,c.y-10,c.r*.42,0,TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(c.x+24,c.y+8,c.r*.38,0,TAU); ctx.fill();
+  }
   ctx.restore();
   drawDarkness(shx,shy);
   drawMemoryOutlines(shx,shy);
@@ -437,7 +472,7 @@ function drawDarkness(shx,shy){
   for(const b of bots){ if(b.dead)continue;
     if(b.isBoss && b.cloakT>0){ cut(b.x+ox,b.y+oy,34,-Math.PI,Math.PI,.35); continue; } // Fantasma camuflada quase some no escuro
     cut(b.x+ox,b.y+oy,b.isBoss?74:58,-Math.PI,Math.PI,.85);
-    const bc=coneFor(b.weapon,false);
+    const bc=(typeof botCone==='function')?botCone(b):coneFor(b.weapon,false); // disjuntor desligado encolhe o cone visível do bot
     drawConeSprite(dctx, coneSprite(bc.range,bc.half,'0,0,0',.92), b.x+ox, b.y+oy, bc.range, b.angle);
   }
   // clarões e brilhos
@@ -448,6 +483,9 @@ function drawDarkness(shx,shy){
   if(defendPoint) cut(defendPoint.x+ox,defendPoint.y+oy,95,-Math.PI,Math.PI,.75);
   for(const ci of collectItems){ if(!ci.taken) cut(ci.x+ox,ci.y+oy,46,-Math.PI,Math.PI,.6); }
   for(const c of (typeof lootCrates!=='undefined'?lootCrates:[])){ if(!c.opened) cut(c.x+ox,c.y+oy,52,-Math.PI,Math.PI,.62); }
+  // painéis táticos têm uma luzinha própria: dá para achar o disjuntor e
+  // a tubulação no escuro sem revelar mais nada ao redor
+  for(const p of (typeof mapProps!=='undefined'?mapProps:[])){ cut(p.x+ox,p.y+oy,p.type==='breaker'?44:36,-Math.PI,Math.PI,.6); }
   // Rua à Noite: postes acesos criam bolsões de luz fixos no mapa
   if(currentMapId==='rua'){ for(let lx=420; lx<WORLD.w; lx+=760) for(let ly=300; ly<WORLD.h; ly+=620){ cut(lx+ox,ly+oy,120,-Math.PI,Math.PI,.5); } }
   // Laboratório: luz fria fraca no corredor central
