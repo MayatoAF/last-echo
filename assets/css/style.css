@@ -51,13 +51,36 @@
      joysticks e arma/munição embaixo). Translúcido para não atrapalhar
      o jogo e com pointer-events:none herdado do #hud: nunca intercepta
      toque nem cobre a arma/munição. O #hud some fora da partida, então
-     o mini-mapa some junto. Em telas estreitas a pílula do objetivo pode
-     passar por cima da borda inferior dele — ela pinta por cima (vem
-     depois no DOM) e continua legível. */
+     o mini-mapa some junto. A pílula do objetivo NUNCA cobre o mini-mapa:
+     em telas até 860px (onde a pílula centralizada cruzaria ele) ela desce
+     para abaixo do mini-mapa e a barra do boss desce junto (ver abaixo). */
   #minimap{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:12px;width:120px;height:120px;border:1px solid rgba(255,255,255,.14);border-radius:12px;background:rgba(5,8,13,.55);pointer-events:none}
   @media(max-width:640px){ #minimap{width:104px;height:104px} }
   #objective{position:absolute;top:64px;left:50%;transform:translateX(-50%);background:rgba(5,8,13,.78);border:1px solid rgba(46,224,111,.4);color:#c8f7da;border-radius:99px;padding:7px 16px;font-size:13px;font-weight:600;display:none;white-space:normal;text-align:center;max-width:min(92vw,560px);line-height:1.35}
   #objective.mod{border-color:rgba(255,176,32,.55);color:#ffe1a8}
+  /* Empilhamento do topo em telas até 860px: a pílula do objetivo é larga
+     e centralizada, então em qualquer largura abaixo de ~824px ela cruzaria
+     o mini-mapa (ex.: a 700px a pílula começa em x=70 e o mini-mapa vai
+     até x=132). Abaixo do mini-mapa ela fica (base 12px + altura dele +
+     8px de folga) e a barra do boss e o banner do mapa descem para
+     200px (≤640px) ou 215px (641–860px), sempre somando o safe-area,
+     abaixo do pior caso da pílula (3 linhas ≈ 67px de altura). O banner do
+     mapa só aparece na abertura da missão e a barra do boss só depois que
+     o boss nasce, então os dois nunca estão visíveis ao mesmo tempo apesar
+     de dividirem a mesma faixa. Acima de 860px a pílula cabe ao lado do
+     mini-mapa e o layout original é mantido. A escala de HUD
+     (--hud-scale) não afeta esse posicionamento: ela só escala a caixa de
+     arma/munição e os botões de ação, ancorados embaixo. */
+  @media(max-width:860px){
+    #objective{top:calc(12px + env(safe-area-inset-top,0px) + 120px + 8px)}
+    #bossHud{top:calc(215px + env(safe-area-inset-top,0px))}
+    #mapBanner{top:calc(215px + env(safe-area-inset-top,0px))}
+  }
+  @media(max-width:640px){
+    #objective{top:calc(12px + env(safe-area-inset-top,0px) + 104px + 8px)}
+    #bossHud{top:calc(200px + env(safe-area-inset-top,0px))}
+    #mapBanner{top:calc(200px + env(safe-area-inset-top,0px))}
+  }
   /* Modos e missões: tipos de objetivo, modificadores e sobrevivência */
   .obj-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0 2px}
   @media(max-width:560px){.obj-grid{grid-template-columns:1fr}}
