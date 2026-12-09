@@ -5,7 +5,8 @@
 const cv = document.getElementById('game'), ctx = cv.getContext('2d');
 const dark = document.createElement('canvas'), dctx = dark.getContext('2d');
 let W=0,H=0,DPR=1;
-function resize(){ DPR=Math.min(devicePixelRatio||1,2); W=innerWidth; H=innerHeight; cv.width=W*DPR; cv.height=H*DPR; dark.width=W; dark.height=H; ctx.setTransform(DPR,0,0,DPR,0,0); }
+/* Teto de resolução menor no celular (1.5x): menos overdraw, frame mais estável. */
+function resize(){ DPR=Math.min(devicePixelRatio||1, matchMedia('(pointer:coarse)').matches?1.5:2); W=innerWidth; H=innerHeight; cv.width=W*DPR; cv.height=H*DPR; dark.width=W; dark.height=H; ctx.setTransform(DPR,0,0,DPR,0,0); }
 addEventListener('resize',resize); resize();
 
 const TAU=Math.PI*2;
@@ -18,7 +19,7 @@ const randi=(a,b)=>Math.floor(rand(a,b+1));
 /* ============ CONFIGURAÇÕES + SAVES (neste aparelho) ============ */
 const SETTINGS_KEY='bulletEchoSolo_settings_v1';
 const SAVES_KEY='bulletEchoSolo_saves_v1';
-let settings={sound:true,shake:true,lightOn:true,difficulty:1};
+let settings={sound:true,shake:true,lightOn:true,difficulty:1,hudScale:1,coneOpacity:.55,stickScale:1,colorblind:false,vibration:true,tutorialDone:false};
 try{ const raw=localStorage.getItem(SETTINGS_KEY); if(raw){ const p=JSON.parse(raw); if(p&&typeof p==='object') settings=Object.assign(settings,p); } }catch(e){}
 function persistSettings(){ try{ localStorage.setItem(SETTINGS_KEY,JSON.stringify(settings)); }catch(e){} }
 function loadSaves(){ try{ const raw=localStorage.getItem(SAVES_KEY); const arr=raw?JSON.parse(raw):[]; return Array.isArray(arr)?arr:[]; }catch(e){ return []; } }

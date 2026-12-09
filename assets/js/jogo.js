@@ -9,6 +9,9 @@ let player=null, bots=[], bullets=[], parts=[], pickups=[], flashes=[], floaters
 let cam={x:0,y:0,shake:0};
 let mission=1, totalKills=0, score=0, extract=null, missionDone=false;
 let lastT=0, spawnProt=0;
+let conePulseT=0, prevAutoTarget=null, damageDirWorld=null, radiusFx=[];
+let tutStep=-1, tutT=0, tutStartAngle=0;
+let vitalsShownUntil=0, lastVitalsHp=null, lastVitalsAr=null;
 /* ============ ARMA CARREGADA ENTRE MISSÕES ============
    A arma que o jogador está segurando ao extrair VAI JUNTO para a
    próxima missão — com a raridade dela. Sem isso, o drop do boss
@@ -114,6 +117,9 @@ function spawnMission(n){
     }
   }
   spawnLootCrates(gameMode==='survival'?5:6);
+  radiusFx=[];
+  if(!settings.tutorialDone){ tutStep=0; tutT=0; tutStartAngle=player.angle; } else tutStep=-1;
+  const tt0=document.getElementById('tutorialTip'); if(tt0){ tt0.classList.remove('on'); tt0.textContent=''; }
   // Banner do mapa no topo (some junto com o refresh do objetivo)
   const mb=document.getElementById('mapBanner'); if(mb){ const th=mapTheme(); mb.textContent=th.icon+' '+th.name; mb.style.display='block'; }
   const hi=document.getElementById('hearIndicator'); if(hi) hi.classList.remove('on');
@@ -229,11 +235,12 @@ function spawnBoss(){
 }
 function explodeAt(x,y,radius,dmg,fromPlayer,source){
   flashes.push({x:x,y:y,r:radius*1.5,ttl:160,max:160,angle:0,cone:6});
-  spawnParts(x,y,26,'#ffb020',340,520); spawnParts(x,y,14,'#ff7a45',240,420);
+  radiusFx.push({x:x,y:y,r:radius,ttl:420,max:420});
+  spawnParts(x,y,14,'#ffb020',340,520); spawnParts(x,y,8,'#ff7a45',240,420);
   if(settings.shake!==false) cam.shake=Math.min(cam.shake+7,12);
   noise(.3,.45,700);
   if(fromPlayer){ for(const b of bots){ if(!b.dead && Math.hypot(b.x-x,b.y-y)<radius+b.r) damage(b,dmg,true,source); } }
-  else if(player && !player.dead && Math.hypot(player.x-x,player.y-y)<radius+player.r){ if(player.rollT<=0 && player.shieldT<=0) damage(player,dmg,false); }
+  else if(player && !player.dead && Math.hypot(player.x-x,player.y-y)<radius+player.r){ if(player.rollT<=0 && player.shieldT<=0){ damageDirWorld=Math.atan2(y-player.y,x-player.x); damage(player,dmg,false); } }
 }
 function doRoll(){
   if(!player||player.dead||state!=='play') return;
@@ -250,10 +257,12 @@ function useAbility(){
   const ab=ABILITIES[selectedAbility]; if(!ab) return;
   player.abilityCd=ab.cd;
   if(selectedAbility==='grenade'){
+    radiusFx.push({x:player.x+Math.cos(player.angle)*250,y:player.y+Math.sin(player.angle)*250,r:105,ttl:480,max:480});
     grenades.push({x:player.x+Math.cos(player.angle)*22,y:player.y+Math.sin(player.angle)*22,vx:Math.cos(player.angle)*640,vy:Math.sin(player.angle)*640,fuse:620,fromPlayer:true,r:7});
     beep(500,.07,.12);
   } else if(selectedAbility==='shield'){ player.shieldT=3000; feed('🛡️ Escudo Tático ativo — 3s invencível'); beep(720,.12,.13,'sine'); }
   else if(selectedAbility==='emp'){
+    radiusFx.push({x:player.x,y:player.y,r:280,ttl:520,max:520});
     flashes.push({x:player.x,y:player.y,r:300,ttl:220,max:220,angle:0,cone:6});
     let hit=0; for(const b of bots){ if(!b.dead && Math.hypot(b.x-player.x,b.y-player.y)<280){ b.stunT=2800; hit++; spawnParts(b.x,b.y,8,'#22d3ee',160,300); } }
     feed(hit?('⚡ EMP: '+hit+' inimigo(s) atordoado(s)'):'⚡ EMP lançado — ninguém no raio'); noise(.25,.3,2400,'highpass');
@@ -362,7 +371,7 @@ document.getElementById('btnAbility').addEventListener('pointerdown',e=>{ e.prev
 function startReload(e){
   const w=isPlayerWeapon(e)?getEffWeapon(e.weapon):WEAPONS[e.weapon];
   if(e.reloading>0||e.mag>=w.mag||e.reserve===0) return;
-  e.reloading=w.reload; if(e===player) sfx.reload();
+  e.reloading=w.reload; e.reloadTotal=w.reload; if(e===player) sfx.reload();
 }
 function isPlayerWeapon(e){ return e===player; }
 function shoot(e,isPlayer){
@@ -382,7 +391,7 @@ function shoot(e,isPlayer){
       expl:w.expl?{r:w.expl.radius,dmg:Math.round(w.expl.dmg*(isPlayer?1:DIFFS[diffIdx].eDmg*dmgMult))}:null});
   }
   flashes.push({x:e.x+Math.cos(e.angle)*26,y:e.y+Math.sin(e.angle)*26,r:w.pellets>1?130:95,ttl:55,max:55,angle:e.angle,cone:.5});
-  spawnParts(e.x+Math.cos(e.angle)*24,e.y+Math.sin(e.angle)*24,2,'#ffd27a',140,180);
+  spawnParts(e.x+Math.cos(e.angle)*24,e.y+Math.sin(e.angle)*24,1,'#ffd27a',140,180);
   if(isPlayer){ if(settings.shake!==false) cam.shake=Math.min(cam.shake+w.kick,9); sfx.shot(e.weapon); alertBots(e.x,e.y,620); if(e.mag===0) startReload(e); }
   else if(dist(e,player)<560) sfx.eshot();
 }
@@ -407,15 +416,16 @@ function damage(target,dmg,fromPlayer,source){
   let rest=dmg;
   if(target.armor>0){ const absorbed=Math.min(target.armor, dmg*.65); target.armor-=absorbed; rest=dmg-absorbed; }
   target.hp-=rest;
-  spawnParts(target.x,target.y,7,'#ff4658',190,300);
-  if(target===player){ sfx.hurt(); document.getElementById('dmgVin').style.boxShadow='inset 0 0 120px rgba(255,30,50,.55)';
+  spawnParts(target.x,target.y,4,'#ff4658',190,300);
+  if(target===player){ sfx.hurt(); document.getElementById('dmgVin').style.boxShadow='inset 0 0 120px rgba(255,30,50,.30)';
     setTimeout(()=>document.getElementById('dmgVin').style.boxShadow='inset 0 0 120px rgba(255,30,50,0)',130); if(settings.shake!==false) cam.shake=Math.min(cam.shake+4,10); }
   else { showHit(); if(fromPlayer) score+=5; }
+  if(target===player){ showDamageDirection(); if(settings.vibration!==false && navigator.vibrate){ try{ navigator.vibrate(25); }catch(e){} } }
   if(target.hp<=0) kill(target,fromPlayer);
 }
 function kill(t,fromPlayer){
   t.dead=true; t.hp=0;
-  spawnParts(t.x,t.y,26,'#ff4658',260,520); spawnParts(t.x,t.y,10,'#cbd5e1',200,400);
+  spawnParts(t.x,t.y,12,'#ff4658',260,520); spawnParts(t.x,t.y,5,'#cbd5e1',200,400);
   if(t===player){ gameOver(); return; }
   // Contadores vitalícios + conquistas ligadas a abates
   lifetime.kills++; if(fromPlayer && missionStats) missionStats.kills++;
@@ -490,9 +500,38 @@ function checkSurvivalWaveClear(){
   feed('🌊 Onda '+survivalWave+' limpa! Recorde: onda '+survivalRecord.wave);
   refreshObjective();
 }
+let dmgDirTimer=null;
+function showDamageDirection(){
+  if(damageDirWorld===null||!player) return;
+  const el=document.getElementById('dmgDir'); if(!el) return;
+  const rel=damageDirWorld-player.angle; // 0 = na frente (direção da mira)
+  el.style.transform='rotate('+rel+'rad)';
+  el.classList.add('on');
+  if(dmgDirTimer) clearTimeout(dmgDirTimer);
+  dmgDirTimer=setTimeout(()=>el.classList.remove('on'),650);
+}
+const TUT_STEPS=[
+  '🧭 Gire a mira — o cone da sua arma é a sua visão. Fora dele, só contornos fracos do cenário.',
+  '🎯 Inimigo dentro do cone = tiro automático. A iluminação clareia de leve e um tique seco confirma o engajamento.',
+  '⚠ Os cones dos bots revelam onde eles estão olhando. Não cruze um cone de frente — flanqueie pela cobertura.'
+];
+function tutorialUpdate(dt){
+  const el=document.getElementById('tutorialTip'); if(!el) return;
+  if(tutStep<0||!player){ el.classList.remove('on'); return; }
+  tutT+=dt;
+  el.textContent=TUT_STEPS[tutStep]; el.classList.add('on');
+  let advance=false;
+  if(tutStep===0 && (Math.abs(angDiff(player.angle,tutStartAngle))>0.7 || tutT>7)) advance=true;
+  else if(tutStep===1 && (player.autoTarget || tutT>8)) advance=true;
+  else if(tutStep===2 && tutT>7) advance=true;
+  if(advance){
+    tutStep++; tutT=0;
+    if(tutStep>=TUT_STEPS.length){ tutStep=-1; settings.tutorialDone=true; persistSettings(); el.classList.remove('on'); }
+  }
+}
 function showHit(){ const h=document.getElementById('hitmark'); h.style.opacity=1; h.style.transition='none'; requestAnimationFrame(()=>{ h.style.transition='opacity .25s'; h.style.opacity=0; }); sfx.hit(); }
 function feed(txt){ const f=document.getElementById('killfeed'); const d=document.createElement('div'); d.className='kf'; d.textContent=txt; f.appendChild(d); setTimeout(()=>d.remove(),2700); while(f.children.length>4)f.firstChild.remove(); }
-function spawnParts(x,y,n,color,spd,life){ for(let i=0;i<n;i++){ const a=rand(0,TAU),s=rand(spd*.3,spd); parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,ttl:rand(life*.5,life),max:life,color,size:rand(1.5,3.4)}); } }
+function spawnParts(x,y,n,color,spd,life){ if(parts.length>240) parts.splice(0,parts.length-240); for(let i=0;i<n;i++){ const a=rand(0,TAU),s=rand(spd*.3,spd); parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,ttl:rand(life*.5,life),max:life,color,size:rand(1.5,3.4)}); } }
 function showBanner(h,p){ const b=document.getElementById('banner'); document.getElementById('bannerH').textContent=h; document.getElementById('bannerP').textContent=p; b.style.display='block'; setTimeout(()=>b.style.display='none',2400); }
 
 /* ============ IA DOS BOTS — navegação anti-travamento ============
@@ -580,7 +619,7 @@ function botUpdate(b,dt){
     const dp=dist(b,player);
     if(b.abilityT>0){ // investida do Bruto em andamento
       b.abilityT-=dt*1000; b.x+=b.chargeDx*560*dt; b.y+=b.chargeDy*560*dt; collide(b); b.stepPhase+=dt*16;
-      if(player && !player.dead && dp<44 && player.rollT<=0 && player.shieldT<=0){ damage(player,22,false); b.abilityT=0; }
+      if(player && !player.dead && dp<44 && player.rollT<=0 && player.shieldT<=0){ damageDirWorld=Math.atan2(b.y-player.y,b.x-player.x); damage(player,22,false); b.abilityT=0; }
       return;
     }
     if(b.abilityCd<=0 && !player.dead){
@@ -719,6 +758,8 @@ function playerUpdate(dt){
   // de cada uma, checada dentro de shoot(). Clique do mouse e empurrar a
   // alavanca direita até o fim NÃO atiram mais — só apontam a mira/cone.
   player.autoTarget=player.rollT>0?null:findAutoTarget();
+  if(player.autoTarget && player.autoTarget!==prevAutoTarget){ conePulseT=300; sfx.dry(); }
+  prevAutoTarget=player.autoTarget;
   if(player.autoTarget){
     // Assistência de mira: com o alvo travado dentro do cone, o jogador
     // vira rápido na direção dele, para os disparos automáticos acertarem
@@ -800,6 +841,9 @@ function applyPickup(p){
 /* ============ LOOP ============ */
 function update(dt){
   if(missionStats) missionStats.time+=dt; // tempo da missão (pausa não conta: update só roda em play)
+  if(conePulseT>0) conePulseT-=dt*1000;
+  for(let i=radiusFx.length-1;i>=0;i--){ radiusFx[i].ttl-=dt*1000; if(radiusFx[i].ttl<=0) radiusFx.splice(i,1); }
+  tutorialUpdate(dt);
   playerUpdate(dt);
   for(const b of bots) botUpdate(b,dt);
   // === Passos audíveis + indicador de proximidade ===
@@ -867,7 +911,7 @@ function update(dt){
     let dead=bl.life<=0 || solidAt(bl.x,bl.y,2);
     if(!dead){
       if(bl.from==='p'){ for(const b of bots){ if(!b.dead && Math.hypot(b.x-bl.x,b.y-bl.y)<b.r+3){ if(missionStats) missionStats.hits++; damage(b,bl.dmg,true,bl.wk); dead=true; break; } } }
-      else if(!player.dead && Math.hypot(player.x-bl.x,player.y-bl.y)<player.r+3){ damage(player,bl.dmg,false); dead=true; }
+      else if(!player.dead && Math.hypot(player.x-bl.x,player.y-bl.y)<player.r+3){ damageDirWorld=Math.atan2(-bl.vy,-bl.vx); damage(player,bl.dmg,false); dead=true; }
     }
     if(dead){ if(bl.expl) explodeAt(bl.x,bl.y,bl.expl.r,bl.expl.dmg,bl.from==='p',bl.wk); else spawnParts(bl.x,bl.y,2,'#ffd27a',90,140); bullets.splice(i,1); }
   }
@@ -897,24 +941,22 @@ function draw(){
     ctx.fillStyle='rgba(255,200,60,.16)';
     for(let fx=400; fx<WORLD.w; fx+=800) for(let fy=30; fy<WORLD.h; fy+=90){ if(fx>=vx0-20&&fx<=vx1&&fy>=vy0-20&&fy<=vy1) ctx.fillRect(fx-3,fy,6,44); }
     // brilho de asfalto molhado
-    ctx.fillStyle='rgba(140,190,255,.045)';
+    ctx.fillStyle='rgba(140,190,255,.02)';
     for(let bx=Math.floor(vx0/260)*260; bx<vx1; bx+=260) for(let by=Math.floor(vy0/260)*260; by<vy1; by+=260){ ctx.beginPath(); ctx.ellipse(bx+90,by+60,86,22,0,0,TAU); ctx.fill(); }
   } else if(currentMapId==='lab'){
-    // piso claro de laboratório: rejunte fino + faixa de segurança
-    ctx.strokeStyle='rgba(160,255,220,.05)'; ctx.lineWidth=1; ctx.beginPath();
-    for(let lx=Math.floor(vx0/40)*40; lx<vx1; lx+=40){ ctx.moveTo(lx,vy0); ctx.lineTo(lx,vy1); }
-    for(let ly=Math.floor(vy0/40)*40; ly<vy1; ly+=40){ ctx.moveTo(vx0,ly); ctx.lineTo(vx1,ly); }
-    ctx.stroke();
-    ctx.fillStyle='rgba(46,224,111,.10)'; ctx.fillRect(0,WORLD.h/2-3,WORLD.w,6);
+    // laboratório: SEM grade fina de 40px — ela competia com a borda do
+    // cone e com os contornos dos bots. Fica só a grade principal de 80px
+    // (desenhada abaixo) e a faixa de segurança, bem mais fraca.
+    ctx.fillStyle='rgba(46,224,111,.05)'; ctx.fillRect(0,WORLD.h/2-3,WORLD.w,6);
   } else {
     // galpão: marcações amarelas de doca / corredores de empilhadeira
-    ctx.fillStyle='rgba(255,176,32,.10)';
+    ctx.fillStyle='rgba(255,176,32,.05)';
     for(let gy=320; gy<WORLD.h; gy+=520){ if(gy>=vy0-10&&gy<=vy1) ctx.fillRect(vx0,gy,vx1-vx0,5); }
-    ctx.strokeStyle='rgba(255,176,32,.13)'; ctx.lineWidth=3; ctx.setLineDash([26,18]);
+    ctx.strokeStyle='rgba(255,176,32,.07)'; ctx.lineWidth=3; ctx.setLineDash([26,18]);
     ctx.beginPath(); ctx.moveTo(vx0,WORLD.h-180); ctx.lineTo(vx1,WORLD.h-180); ctx.stroke(); ctx.setLineDash([]);
   }
   for(const d of decals){ if(d.x<vx0||d.x>vx1||d.y<vy0||d.y>vy1) continue;
-    ctx.fillStyle='rgba(0,0,0,'+d.a+')';
+    ctx.fillStyle='rgba(0,0,0,'+(d.a*.35)+')';
     if(d.k===0){ ctx.beginPath(); ctx.arc(d.x,d.y,d.r,0,TAU); ctx.fill(); }
     else if(d.k===1){ ctx.fillRect(d.x-d.r,d.y-1,d.r*2,2); }
     else { ctx.beginPath(); ctx.arc(d.x,d.y,d.r,0,TAU); ctx.strokeStyle='rgba(255,255,255,.05)'; ctx.stroke(); }
@@ -1048,7 +1090,7 @@ function draw(){
   // alvo travado pelo disparo automático: cantoneiras vermelhas no inimigo
   if(player && player.autoTarget && !player.autoTarget.dead){
     const t=player.autoTarget, rr=t.r+9, c=8, pulse=Math.sin(performance.now()/90)*1.5;
-    ctx.strokeStyle='rgba(255,59,78,.95)'; ctx.lineWidth=2.4; ctx.beginPath();
+    ctx.strokeStyle=settings.colorblind?'rgba(255,176,32,.95)':'rgba(255,59,78,.95)'; ctx.lineWidth=2.4; ctx.beginPath();
     for(const [sx,sy] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
       ctx.moveTo(t.x+sx*(rr+pulse), t.y+sy*(rr+pulse)-sy*c);
       ctx.lineTo(t.x+sx*(rr+pulse), t.y+sy*(rr+pulse));
@@ -1060,7 +1102,9 @@ function draw(){
   for(const g of grenades){ const blink=g.fuse<260?(Math.sin(performance.now()/40)>0?'#ff3b4e':'#ffb020'):'#ffb020'; ctx.fillStyle='#1f2937'; ctx.beginPath(); ctx.arc(g.x,g.y,7,0,TAU); ctx.fill(); ctx.fillStyle=blink; ctx.beginPath(); ctx.arc(g.x,g.y,3,0,TAU); ctx.fill(); ctx.strokeStyle='rgba(255,59,78,.5)'; ctx.beginPath(); ctx.arc(g.x,g.y,16+Math.sin(performance.now()/90)*3,0,TAU); ctx.stroke(); }
   // balas
   ctx.fillStyle='#ffe9a8';
-  for(const bl of bullets){ ctx.beginPath(); ctx.arc(bl.x,bl.y,2.4,0,TAU); ctx.fill(); ctx.strokeStyle='rgba(255,200,60,.5)'; ctx.beginPath(); ctx.moveTo(bl.x,bl.y); ctx.lineTo(bl.x-bl.vx*.016,bl.y-bl.vy*.016); ctx.stroke(); }
+  for(const bl of bullets){ ctx.beginPath(); ctx.arc(bl.x,bl.y,1.7,0,TAU); ctx.fill(); ctx.strokeStyle='rgba(255,200,60,.35)'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(bl.x,bl.y); ctx.lineTo(bl.x-bl.vx*.016,bl.y-bl.vy*.016); ctx.stroke(); }
+  // raios de habilidade/explosão marcados no chão: anel claro que esvazia
+  for(const rf of radiusFx){ const a=clamp(rf.ttl/rf.max,0,1); ctx.strokeStyle='rgba(255,209,102,'+(0.25+a*0.55)+')'; ctx.lineWidth=2; ctx.setLineDash([10,7]); ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r,0,TAU); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle='rgba(255,176,32,'+(a*0.05)+')'; ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r,0,TAU); ctx.fill(); }
   // partículas
   for(const p of parts){ ctx.globalAlpha=clamp(p.ttl/p.max,0,1); ctx.fillStyle=p.color; ctx.fillRect(p.x-p.size/2,p.y-p.size/2,p.size,p.size); }
   ctx.globalAlpha=1;
@@ -1068,6 +1112,28 @@ function draw(){
   ctx.globalAlpha=1;
   ctx.restore();
   drawDarkness(shx,shy);
+  drawMemoryOutlines(shx,shy);
+}
+/* Memória visual do cenário: FORA do cone o mapa continua escuro, mas
+   paredes e coberturas ganham um contorno fraco para o jogador navegar
+   sem tentativa e erro. Só geometria estática — inimigos, pickups e
+   qualquer coisa viva continuam invisíveis fora do cone. */
+function drawMemoryOutlines(shx,shy){
+  const ox=-cam.x+shx, oy=-cam.y+shy;
+  ctx.save(); ctx.translate(ox,oy);
+  // preenchimento fantasma + contorno NÍTIDO: fora do cone o cenário tem
+  // que ser legível de relance no celular, não um sussurro de 17% de alpha
+  ctx.fillStyle='rgba(120,165,215,.07)';
+  ctx.strokeStyle='rgba(165,200,235,.48)'; ctx.lineWidth=2;
+  ctx.beginPath();
+  for(const s of walls){ if(s.x>cam.x+W+60||s.x+s.w<cam.x-60||s.y>cam.y+H+60||s.y+s.h<cam.y-60) continue; ctx.rect(s.x,s.y,s.w,s.h); }
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle='rgba(255,190,80,.06)';
+  ctx.strokeStyle='rgba(255,205,105,.55)';
+  ctx.beginPath();
+  for(const c of crates){ if(c.x>cam.x+W+60||c.x+c.w<cam.x-60||c.y>cam.y+H+60||c.y+c.h<cam.y-60) continue; ctx.rect(c.x,c.y,c.w,c.h); }
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
 }
 function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
 const BOT_SKINS=[['#7c2d3e','#5b1f2c','#1f2937'],['#5b3a1e','#42300f','#23272f'],['#374151','#262c36','#111827']];
@@ -1095,6 +1161,12 @@ function drawAgent(b,dead){
     return;
   }
   const skin=BOT_SKINS[b.variant%BOT_SKINS.length];
+  // Tipo tático pela arma — lido pela SILHUETA antes da barra de vida:
+  // escopeta/lança-granadas = TANQUE (largo, placa quadrada), SMG/duplas
+  // = RUSH (enxuto, listras diagonais), DMR = ATIRADOR (estreito, cano
+  // longo, triângulo), resto = padrão (losango).
+  const bkind = (b.weapon==='shotgun'||b.weapon==='launcher') ? 'tank' : (b.weapon==='smg'||b.weapon==='dual') ? 'rush' : b.weapon==='dmr' ? 'sniper' : 'std';
+  const vr = b.r * (bkind==='tank'?1.3 : bkind==='rush'?.82 : bkind==='sniper'?.94 : 1);
   ctx.save(); ctx.translate(b.x,b.y);
   if(b.stunT>0){ ctx.strokeStyle='rgba(34,211,238,.8)'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,b.r+8,0,TAU); ctx.stroke(); }
   // sombra
@@ -1108,17 +1180,26 @@ function drawAgent(b,dead){
   ctx.fillStyle=dead?'#2b313c':skin[1]; roundRect(-15,-8,8,16,3); ctx.fill();
   // ombros / colete
   ctx.fillStyle=dead?'#4b5563':skin[0]; ctx.beginPath(); ctx.arc(0,-10.5,6.4,0,TAU); ctx.fill(); ctx.beginPath(); ctx.arc(0,10.5,6.4,0,TAU); ctx.fill();
-  // torso blindado com placas
-  ctx.beginPath(); ctx.arc(0,0,b.r,0,TAU); ctx.fill();
-  ctx.fillStyle=dead?'#374151':skin[1]; ctx.beginPath(); ctx.arc(-1,0,b.r-4.5,0,TAU); ctx.fill();
-  ctx.strokeStyle='rgba(255,255,255,.14)'; ctx.lineWidth=1.2; ctx.beginPath(); ctx.arc(-1,0,b.r-8,0,TAU); ctx.stroke();
+  // torso blindado com placas — a FORMA muda por tipo
+  if(bkind==='tank'){ ctx.fillRect(-vr*.62,-vr*1.02,vr*1.3,vr*2.04); }
+  else if(bkind==='sniper'){ ctx.beginPath(); ctx.ellipse(1,0,vr*1.12,vr*.72,0,0,TAU); ctx.fill(); }
+  ctx.beginPath(); ctx.arc(0,0,vr,0,TAU); ctx.fill();
+  ctx.fillStyle=dead?'#374151':skin[1];
+  if(bkind==='sniper'){ ctx.beginPath(); ctx.ellipse(0,0,Math.max(3,vr*1.02),Math.max(3,vr*.6),0,0,TAU); ctx.fill(); }
+  else { ctx.beginPath(); ctx.arc(-1,0,Math.max(3,vr-4.5),0,TAU); ctx.fill(); }
+  // contorno CLARO do inimigo: é o que separa o bot do cenário no cone
+  if(!dead){ ctx.strokeStyle=settings.colorblind?'rgba(251,191,36,1)':'rgba(255,160,170,1)'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(0,0,vr,0,TAU); ctx.stroke(); }
+  ctx.strokeStyle='rgba(255,255,255,.14)'; ctx.lineWidth=1.2; ctx.beginPath(); ctx.arc(-1,0,Math.max(2,vr-8),0,TAU); ctx.stroke();
+  if(!dead && bkind==='rush'){ ctx.strokeStyle='rgba(255,220,120,1)'; ctx.lineWidth=2.8; ctx.beginPath(); ctx.moveTo(-vr*.5,-vr*.45); ctx.lineTo(vr*.35,vr*.45); ctx.moveTo(-vr*.15,-vr*.6); ctx.lineTo(vr*.7,vr*.3); ctx.stroke(); } // listras do rush
+  if(!dead && bkind==='tank'){ ctx.strokeStyle='rgba(255,255,255,.65)'; ctx.lineWidth=2.2; ctx.strokeRect(-vr*.45,-vr*.8,vr*.9,vr*1.6); } // placa do tanque
   if(!dead){ ctx.fillStyle='rgba(255,59,78,.85)'; ctx.fillRect(3,-8.5,3.4,5); } // faixa de identificação
   // braços até a arma
   ctx.strokeStyle=dead?'#3a4150':skin[0]; ctx.lineWidth=5; ctx.lineCap='round';
   ctx.beginPath(); ctx.moveTo(4,-9); ctx.lineTo(13,-3.4); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(4,9); ctx.lineTo(16,3); ctx.stroke();
-  // arma (miniatura real do tipo que o bot carrega)
-  ctx.save(); ctx.translate(11,0); paintWeapon(ctx,b.weapon,.52); ctx.restore();
+  // arma (miniatura real do tipo que o bot carrega; DMR com cano maior)
+  ctx.save(); ctx.translate(11,0); paintWeapon(ctx,b.weapon,bkind==='sniper'?.72:bkind==='tank'?.6:.52); ctx.restore();
+  if(!dead && b.reloading>0){ ctx.rotate(-b.angle); ctx.fillStyle='#ffd27a'; ctx.font='900 12px Inter'; ctx.textAlign='center'; ctx.fillText('↻',0,-vr-6); ctx.rotate(b.angle); } // bot recarregando = janela aberta
   // mãos + cabeça com capacete e visor
   ctx.fillStyle='#e8b58c'; ctx.beginPath(); ctx.arc(13,-3.2,3.1,0,TAU); ctx.fill(); ctx.beginPath(); ctx.arc(16,2.8,3.1,0,TAU); ctx.fill();
   ctx.fillStyle='#e8b58c'; ctx.beginPath(); ctx.arc(3,0,7.6,0,TAU); ctx.fill();
@@ -1126,9 +1207,17 @@ function drawAgent(b,dead){
   ctx.fillStyle=dead?'#222':'#ff3b4e'; ctx.beginPath(); ctx.arc(6.8,0,3.1,0,TAU); ctx.fill(); // visor
   ctx.restore();
   if(!dead){ // mini barra de vida quando ferido
-    if(b.hp<b.maxhp){ ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillRect(b.x-16,b.y-26,32,4); ctx.fillStyle='#ff3b4e'; ctx.fillRect(b.x-16,b.y-26,32*clamp(b.hp/b.maxhp,0,1),4); }
-    if(b.state==='engage'){ ctx.fillStyle='#ff3b4e'; ctx.font='900 15px Inter'; ctx.textAlign='center'; ctx.fillText('!',b.x,b.y-32); }
-    else if(b.state==='alert'){ ctx.fillStyle='#ffb020'; ctx.font='900 15px Inter'; ctx.textAlign='center'; ctx.fillText('?',b.x,b.y-32); }
+    if(b.hp<b.maxhp){ ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillRect(b.x-16,b.y-26,32,4); ctx.fillStyle=settings.colorblind?'#fbbf24':'#ff3b4e'; ctx.fillRect(b.x-16,b.y-26,32*clamp(b.hp/b.maxhp,0,1),4); }
+    // marcador de FORMA por tipo, acima do bot: quadrado=tanque,
+    // triângulo=atirador, divisas=rush, losango=padrão (não depende de cor)
+    ctx.save(); ctx.translate(b.x,b.y-40); ctx.strokeStyle=settings.colorblind?'#fbbf24':'#ff8a96'; ctx.lineWidth=2.6; ctx.beginPath();
+    if(bkind==='tank'){ ctx.rect(-7,-7,14,14); }
+    else if(bkind==='sniper'){ ctx.moveTo(0,-8); ctx.lineTo(8,7); ctx.lineTo(-8,7); ctx.closePath(); }
+    else if(bkind==='rush'){ ctx.moveTo(-8,-5); ctx.lineTo(0,1); ctx.lineTo(8,-5); ctx.moveTo(-8,2); ctx.lineTo(0,8); ctx.lineTo(8,2); }
+    else { ctx.moveTo(0,-8); ctx.lineTo(7,0); ctx.lineTo(0,8); ctx.lineTo(-7,0); ctx.closePath(); }
+    ctx.stroke(); ctx.restore();
+    if(b.state==='engage'){ ctx.fillStyle=settings.colorblind?'#fbbf24':'#ff3b4e'; ctx.font='900 15px Inter'; ctx.textAlign='center'; ctx.fillText('!',b.x,b.y-52); }
+    else if(b.state==='alert'){ ctx.fillStyle='#ffb020'; ctx.font='900 15px Inter'; ctx.textAlign='center'; ctx.fillText('?',b.x,b.y-52); }
   }
 }
 function drawPlayer(){
@@ -1168,6 +1257,11 @@ function drawPlayer(){
   ctx.fillStyle=hpal.visor; ctx.beginPath(); ctx.arc(6.8,0,3.2,0,TAU); ctx.fill();
   if(p.reloading>0){ ctx.rotate(-p.angle); ctx.fillStyle='#ffb020'; ctx.font='700 11px Inter'; ctx.textAlign='center'; ctx.fillText('RECARREGANDO',0,-26); }
   ctx.restore();
+  if(p.reloading>0 && p.reloadTotal){ // arco de recarga em volta do personagem: a janela de vulnerabilidade, legível sem olhar o HUD
+    const rp=clamp(1-p.reloading/p.reloadTotal,0,1);
+    ctx.strokeStyle='rgba(0,0,0,.55)'; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(p.x,p.y,p.r+13,0,TAU); ctx.stroke();
+    ctx.strokeStyle='#ffb020'; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(p.x,p.y,p.r+13,-Math.PI/2,-Math.PI/2+rp*TAU); ctx.stroke();
+  }
   // retícula
   if(!isTouch){ const mx=mouse.x,my=mouse.y; ctx.strokeStyle=p.autoTarget?'rgba(255,59,78,.95)':'rgba(255,255,255,.85)'; ctx.lineWidth=1.6;
     ctx.beginPath(); ctx.arc(mx,my,player.aiming?7:11,0,TAU); ctx.stroke();
@@ -1184,17 +1278,45 @@ function drawDarkness(shx,shy){
     g.addColorStop(0,'rgba(0,0,0,'+strong+')'); g.addColorStop(.65,'rgba(0,0,0,'+(strong*.75)+')'); g.addColorStop(1,'rgba(0,0,0,0)');
     dctx.fillStyle=g; dctx.beginPath(); dctx.moveTo(sx,sy); dctx.arc(sx,sy,r,a0,a1); dctx.closePath(); dctx.fill();
   };
+  // ILUMINAÇÃO DO CONE SEM NENHUMA LINHA: o recorte antigo era uma fatia
+  // (setor) de bordas retas duras — mesmo sem stroke, a descontinuidade
+  // entre "dentro da fatia = iluminado" e "fora = escuro" aparecia na
+  // tela como uma linha branca em cada lateral e o arco no fim do
+  // alcance. Agora o cone é luz difusa de verdade: fatias finas com
+  // alpha que cai suavemente (smoothstep) ao se afastar do eixo do cone,
+  // somadas a uma queda radial longa — não existe borda definida em
+  // direção nenhuma, só o brilho que apaga aos poucos.
+  const cutCone=(sx,sy,r,center,half,strong,slices)=>{
+    const g=dctx.createRadialGradient(sx,sy,10,sx,sy,r);
+    g.addColorStop(0,'rgba(0,0,0,'+strong+')');
+    g.addColorStop(.45,'rgba(0,0,0,'+(strong*.66)+')');
+    g.addColorStop(.72,'rgba(0,0,0,'+(strong*.34)+')');
+    g.addColorStop(.9,'rgba(0,0,0,'+(strong*.12)+')');
+    g.addColorStop(1,'rgba(0,0,0,0)');
+    dctx.fillStyle=g;
+    const step=(half*2)/slices;
+    for(let i=0;i<slices;i++){
+      const aC=center-half+step*(i+.5);
+      const u=Math.abs(aC-center)/half; // 0 = eixo do cone → 1 = lateral
+      let f=1;
+      if(u>0.55){ const t=(u-0.55)/0.45; f=1-(t*t*(3-2*t)); } // smoothstep até 0 na lateral
+      if(f<=0.01) continue;
+      dctx.globalAlpha=f;
+      dctx.beginPath(); dctx.moveTo(sx,sy); dctx.arc(sx,sy,r,aC-step*0.6,aC+step*0.6); dctx.closePath(); dctx.fill();
+    }
+    dctx.globalAlpha=1;
+  };
   // visão ao redor do jogador (curta, em todas as direções)
   cut(player.x+ox,player.y+oy,hasModifier('dark')?62:86,-Math.PI,Math.PI,.96);
   // cone de tiro do jogador — forma e alcance da arma equipada
   const pc=playerCone();
-  cut(player.x+ox,player.y+oy,pc.range,player.angle-pc.half,player.angle+pc.half,1);
+  cutCone(player.x+ox,player.y+oy,pc.range,player.angle,pc.half,1,30);
   // cones de tiro dos bots — cada um com a forma da arma dele
   for(const b of bots){ if(b.dead)continue;
     if(b.isBoss && b.cloakT>0){ cut(b.x+ox,b.y+oy,34,-Math.PI,Math.PI,.35); continue; } // Fantasma camuflada quase some no escuro
     cut(b.x+ox,b.y+oy,b.isBoss?74:58,-Math.PI,Math.PI,.85);
     const bc=coneFor(b.weapon,false);
-    cut(b.x+ox,b.y+oy,bc.range,b.angle-bc.half,b.angle+bc.half,.92);
+    cutCone(b.x+ox,b.y+oy,bc.range,b.angle,bc.half,.92,18);
   }
   // clarões e brilhos
   for(const f of flashes){ const s=f.r*(f.ttl/f.max); cut(f.x+ox,f.y+oy,s,-Math.PI,Math.PI,.95); }
@@ -1210,25 +1332,37 @@ function drawDarkness(shx,shy){
   if(currentMapId==='lab'){ cut(WORLD.w/2+ox,WORLD.h/2+oy,170,-Math.PI,Math.PI,.28); }
   dctx.globalCompositeOperation='source-over';
   ctx.drawImage(dark,0,0,W,H);
-  // tingimento bem leve + bordas claras do cone do jogador: só uma
-  // sugestão de onde o campo de tiro começa e termina, sem pesar na tela.
-  // Preenchimento quase transparente; bordas num tom claro e suave.
-  // A cor muda (suave) com o alvo travado.
-  ctx.save(); ctx.translate(ox,oy); ctx.globalCompositeOperation='overlay';
-  const g=ctx.createRadialGradient(player.x,player.y,20,player.x,player.y,pc.range);
-  g.addColorStop(0,'rgba(255,214,140,.07)'); g.addColorStop(1,'rgba(255,214,140,0)');
-  ctx.fillStyle=g; ctx.beginPath(); ctx.moveTo(player.x,player.y); ctx.arc(player.x,player.y,pc.range,player.angle-pc.half,player.angle+pc.half); ctx.closePath(); ctx.fill(); ctx.restore();
-  ctx.save(); ctx.translate(ox,oy);
+  // Tingimento quente da luz do cone — também SEM fatia dura: o wedge
+  // único de antes tinha as mesmas laterais retas do recorte e reforçava
+  // a linha branca. Agora o tingimento usa as mesmas fatias difusas do
+  // cutCone (alpha cai nas laterais e no alcance), então o cone inteiro
+  // é só iluminação que apaga aos poucos, sem borda, sem arco e sem
+  // contorno em direção nenhuma. A intensidade vem das Configurações e
+  // a luz esquenta/clareia de leve por um instante quando um inimigo
+  // entra no cone — feedback sem nenhuma linha.
+  const coneOp=(typeof settings!=='undefined' && typeof settings.coneOpacity==='number')?settings.coneOpacity:.55;
+  const pulse=conePulseT>0?clamp(conePulseT/300,0,1):0; // pulso curto quando um inimigo ENTRA no cone
   const locked=!!(player.autoTarget && !player.autoTarget.dead);
-  ctx.strokeStyle=locked?'rgba(255,140,155,.42)':'rgba(255,232,185,.22)'; ctx.lineWidth=1.2;
-  ctx.beginPath();
-  ctx.moveTo(player.x+Math.cos(player.angle-pc.half)*30,player.y+Math.sin(player.angle-pc.half)*30);
-  ctx.lineTo(player.x+Math.cos(player.angle-pc.half)*pc.range,player.y+Math.sin(player.angle-pc.half)*pc.range);
-  ctx.moveTo(player.x+Math.cos(player.angle+pc.half)*30,player.y+Math.sin(player.angle+pc.half)*30);
-  ctx.lineTo(player.x+Math.cos(player.angle+pc.half)*pc.range,player.y+Math.sin(player.angle+pc.half)*pc.range);
-  ctx.stroke();
-  ctx.strokeStyle=locked?'rgba(255,140,155,.22)':'rgba(255,232,185,.12)';
-  ctx.beginPath(); ctx.arc(player.x,player.y,pc.range,player.angle-pc.half,player.angle+pc.half); ctx.stroke();
+  ctx.save(); ctx.translate(ox,oy); ctx.globalCompositeOperation='overlay';
+  const baseA=0.02+coneOp*0.07+pulse*0.05+(locked?0.02:0);
+  const g=ctx.createRadialGradient(player.x,player.y,20,player.x,player.y,pc.range);
+  const tintCol = locked ? '255,170,150' : '255,214,140';
+  g.addColorStop(0,'rgba('+tintCol+','+baseA+')');
+  g.addColorStop(.45,'rgba('+tintCol+','+(baseA*.66)+')');
+  g.addColorStop(.72,'rgba('+tintCol+','+(baseA*.34)+')');
+  g.addColorStop(.9,'rgba('+tintCol+','+(baseA*.12)+')');
+  g.addColorStop(1,'rgba('+tintCol+',0)');
+  ctx.fillStyle=g;
+  const tSlices=30, tStep=(pc.half*2)/tSlices;
+  for(let i=0;i<tSlices;i++){
+    const aC=player.angle-pc.half+tStep*(i+.5);
+    const u=Math.abs(aC-player.angle)/pc.half;
+    let f=1;
+    if(u>0.55){ const t=(u-0.55)/0.45; f=1-(t*t*(3-2*t)); }
+    if(f<=0.01) continue;
+    ctx.globalAlpha=f;
+    ctx.beginPath(); ctx.moveTo(player.x,player.y); ctx.arc(player.x,player.y,pc.range,aC-tStep*0.6,aC+tStep*0.6); ctx.closePath(); ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -1273,6 +1407,15 @@ function updateHUD(){
   if($('hpTxtPc')){ $('hpTxtPc').textContent=hpNow; $('hpTxtPc').classList.toggle('low',player.hp<30); }
   if($('arTxtPc')) $('arTxtPc').textContent=arNow;
   if($('hpPill')) $('hpPill').classList.toggle('low',player.hp<30);
+  // Números dos anéis: só surgem quando vida/colete mudam (e somem ~1,6s depois)
+  if(lastVitalsHp===null || hpNow!==lastVitalsHp || arNow!==lastVitalsAr){
+    lastVitalsHp=hpNow; lastVitalsAr=arNow; vitalsShownUntil=performance.now()+1600;
+    const vrEl=$('vitalsRing'); if(vrEl) vrEl.classList.add('show-nums');
+  } else if(performance.now()>vitalsShownUntil){
+    const vrEl=$('vitalsRing'); if(vrEl) vrEl.classList.remove('show-nums');
+  }
+  if(hpRing && settings.colorblind) hpRing.style.stroke = player.hp<30 ? '#f59e0b' : '#38bdf8';
+  if(arRing && settings.colorblind) arRing.style.stroke = '#e879f9';
   const bossAlive=bossRef && !bossRef.dead;
   if(bossAlive){ $('bossBar').style.width=clamp(bossRef.hp/bossRef.maxhp*100,0,100)+'%'; $('bossHpTxt').textContent=Math.max(0,Math.ceil(bossRef.hp))+' HP'; }
   refreshObjective();

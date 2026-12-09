@@ -109,9 +109,21 @@ function syncDiffUI(){
   document.querySelectorAll('#settingsDiffRow .diff').forEach(d=>d.classList.toggle('sel',+d.dataset.d===settings.difficulty));
   document.querySelectorAll('#survivalDiffRow .diff').forEach(d=>d.classList.toggle('sel',+d.dataset.d===diffIdx));
 }
+function applyA11ySettings(){
+  // Escalas e modo daltonismo das Configurações, aplicados via variáveis
+  // CSS e classe no body (o canvas lê settings.colorblind direto).
+  document.documentElement.style.setProperty('--hud-scale', settings.hudScale||1);
+  document.documentElement.style.setProperty('--stick-scale', settings.stickScale||1);
+  document.body.classList.toggle('colorblind', !!settings.colorblind);
+}
 function syncSettingsUI(){
   const setT=(id,on)=>{ const el=$(id); if(!el)return; el.classList.toggle('on',!!on); el.textContent=on?'Ligado':'Desligado'; };
   setT('setSound',settings.sound!==false); setT('setShake',settings.shake!==false);
+  setT('setVibration',settings.vibration!==false); setT('setColorblind',!!settings.colorblind);
+  document.querySelectorAll('#hudScaleRow .diff').forEach(d=>d.classList.toggle('sel',Math.abs(+d.dataset.hs-(settings.hudScale||1))<0.01));
+  document.querySelectorAll('#coneOpacityRow .diff').forEach(d=>d.classList.toggle('sel',Math.abs(+d.dataset.co-(typeof settings.coneOpacity==='number'?settings.coneOpacity:.55))<0.01));
+  document.querySelectorAll('#stickScaleRow .diff').forEach(d=>d.classList.toggle('sel',Math.abs(+d.dataset.ss-(settings.stickScale||1))<0.01));
+  applyA11ySettings();
   syncDiffUI();
 }
 /* As grades de herói/habilidade aparecem em dois lugares (abas do Novo
@@ -460,6 +472,10 @@ $('btnNextMission').addEventListener('click',goNextMission);
 $('btnCompleteMenu').addEventListener('click',toMenu);
 const bindToggle=(id,key)=>{ $(id).addEventListener('click',()=>{ settings[key]=!(settings[key]!==false); persistSettings(); syncSettingsUI(); if(key==='sound'&&settings.sound) audio(); }); };
 bindToggle('setSound','sound'); bindToggle('setShake','shake');
+bindToggle('setVibration','vibration'); bindToggle('setColorblind','colorblind');
+{ const tb=$('setTutorial'); if(tb) tb.addEventListener('click',()=>{ settings.tutorialDone=false; persistSettings(); tb.textContent='✓ Na próxima missão'; setTimeout(()=>{ tb.textContent='Rever'; },1800); }); }
+{ const bindScale=(rowId,attr,key)=>{ const row=$(rowId); if(!row) return; row.addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b) return; settings[key]=parseFloat(b.dataset[attr]); persistSettings(); syncSettingsUI(); }); };
+  bindScale('hudScaleRow','hs','hudScale'); bindScale('coneOpacityRow','co','coneOpacity'); bindScale('stickScaleRow','ss','stickScale'); }
 document.querySelectorAll('.wcanvas').forEach(c=>drawWeaponThumb(c,c.dataset.w));
 { const hp=$('heroPrevBtn'); if(hp) hp.addEventListener('click',()=>cycleHero(-1)); const hn=$('heroNextBtn'); if(hn) hn.addEventListener('click',()=>cycleHero(1)); const cp=$('compHeroPrevBtn'); if(cp) cp.addEventListener('click',()=>cycleHero(-1)); const cn=$('compHeroNextBtn'); if(cn) cn.addEventListener('click',()=>cycleHero(1)); }
 heroBrowseKey=selectedHero; syncAbilityToHero();

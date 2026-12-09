@@ -27,5 +27,6 @@ const sfx={
   reload(){ beep(300,.05,.1); setTimeout(()=>beep(420,.05,.1),160); },
   pickup(){ beep(660,.07,.12,'sine'); setTimeout(()=>beep(990,.09,.12,'sine'),60); },
   empty(){ beep(1400,.04,.07); },
+  dry(){ beep(1350,.035,.06,'square'); }, // tique seco: inimigo entrou no cone / tiro automático engajou
   extract(){ [523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.16,.13,'sine'),i*110)); }
 };

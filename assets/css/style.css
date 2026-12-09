@@ -4,6 +4,7 @@
     --ink:#e8eef6; --muted:#8b9bb0; --amber:#ffb020; --amber2:#ff8a00;
     --red:#ff3b4e; --green:#2ee06f; --teal:#22d3ee; --bottom:0px;
     --card-pad:clamp(14px,3vw,22px);
+    --stick-scale:1; --hud-scale:1;
   }
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;touch-action:none}
@@ -12,14 +13,18 @@
   /* HUD top */
   #hud{position:absolute;inset:0;pointer-events:none;z-index:5;display:none}
   #hud.on{display:block}
-  .hud-top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:flex-start;align-items:flex-start;padding:12px 14px;gap:10px}
+  /* Arma + munição COMPACTAS acima do arco de botões do joystick de mira:
+     é informação passiva (só leitura), então fica um degrau ACIMA dos
+     botões de ação — quem precisa estar no alcance do polegar direito
+     são ROLAR, HAB. e RECARGA, não a contagem de balas. */
+  .hud-top{position:absolute;top:auto;left:auto;right:12px;bottom:calc(326px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));display:flex;justify-content:flex-end;align-items:flex-end;padding:0;gap:10px}
   .hud-box{background:rgba(5,8,13,.72);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:8px 12px;backdrop-filter:blur(6px)}
   /* Topo enxuto: SÓ a miniatura da arma + contagem de balas.
      Sem missão, sem vida/colete (foram para o anel do joystick). */
-  .weapon-top{display:flex;align-items:center;gap:12px;padding:7px 14px 7px 8px;border-radius:14px}
-  #wThumb{width:86px;height:38px;flex:0 0 auto;background:linear-gradient(180deg,#141e2e,#0a0f18);border:1px solid rgba(255,176,32,.35);border-radius:9px}
+  .weapon-top{display:flex;align-items:center;gap:9px;padding:5px 11px 5px 6px;border-radius:12px;transform:scale(var(--hud-scale));transform-origin:bottom right}
+  #wThumb{width:64px;height:28px;flex:0 0 auto;background:linear-gradient(180deg,#141e2e,#0a0f18);border:1px solid rgba(255,176,32,.35);border-radius:8px}
   .ammo-top{text-align:left;line-height:1}
-  .ammo-top .mag{font-family:"Chakra Petch";font-weight:700;font-size:32px;line-height:.95}
+  .ammo-top .mag{font-family:"Chakra Petch";font-weight:700;font-size:24px;line-height:.95}
   .ammo-top .mag small{font-size:16px;color:var(--muted)}
   .ammo-top .res{font-size:10.5px;color:var(--muted);letter-spacing:.07em;text-transform:uppercase;margin-top:3px}
   #ammoBox.low .mag{color:var(--red)}
@@ -31,7 +36,7 @@
   .witem b{display:block;font-family:"Chakra Petch";font-size:11px;letter-spacing:.03em;margin-top:3px;text-transform:uppercase}
   .witem span{display:block;font-size:10.5px;color:var(--muted);margin-top:1px;line-height:1.3}
   #reloadHint{color:var(--amber);font-weight:700;font-size:12px;letter-spacing:.06em;text-transform:uppercase;display:none}
-  #objective{position:absolute;top:84px;left:50%;transform:translateX(-50%);background:rgba(5,8,13,.78);border:1px solid rgba(46,224,111,.4);color:#c8f7da;border-radius:99px;padding:7px 16px;font-size:13px;font-weight:600;display:none;white-space:normal;text-align:center;max-width:min(92vw,560px);line-height:1.35}
+  #objective{position:absolute;top:64px;left:50%;transform:translateX(-50%);background:rgba(5,8,13,.78);border:1px solid rgba(46,224,111,.4);color:#c8f7da;border-radius:99px;padding:7px 16px;font-size:13px;font-weight:600;display:none;white-space:normal;text-align:center;max-width:min(92vw,560px);line-height:1.35}
   #objective.mod{border-color:rgba(255,176,32,.55);color:#ffe1a8}
   /* Modos e missões: tipos de objetivo, modificadores e sobrevivência */
   .obj-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0 2px}
@@ -42,6 +47,16 @@
   #ovSurvivalInfo.on{display:block}
   #ovSurvivalInfo .newrec{color:var(--amber);font-weight:800}
   #hitmark{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:22px;color:#fff;opacity:0;font-weight:700;pointer-events:none;text-shadow:0 0 8px rgba(255,0,0,.8)}
+  body.colorblind #hitmark{color:#fbbf24;text-shadow:0 0 8px rgba(251,191,36,.8)}
+  /* Dano direcional: cunha curta na borda, apontando de onde veio o tiro
+     (relativo à mira). Discreta e some em menos de 1s. */
+  #dmgDir{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;opacity:0;transition:opacity .18s;z-index:6}
+  #dmgDir.on{opacity:.9}
+  #dmgDir i{position:absolute;left:-13px;top:calc(-1 * min(37vh,37vw));font-style:normal;font-size:24px;line-height:1;color:#ff4658;text-shadow:0 0 10px rgba(255,40,60,.75)}
+  body.colorblind #dmgDir i{color:#fbbf24;text-shadow:0 0 10px rgba(251,191,36,.75)}
+  /* Tutorial contextual: uma dica por vez, acima dos joysticks */
+  #tutorialTip{position:absolute;left:50%;bottom:calc(238px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));transform:translateX(-50%);max-width:min(92vw,520px);background:rgba(5,10,16,.88);border:1px solid rgba(34,211,238,.55);color:#d9f6fd;border-radius:12px;padding:9px 14px;font-size:13.5px;font-weight:600;line-height:1.4;text-align:center;display:none;pointer-events:none;z-index:6}
+  #tutorialTip.on{display:block}
   #dmgVin{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 120px rgba(255,30,50,0);transition:box-shadow .1s}
   #killfeed{position:absolute;right:14px;top:70px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
   .kf{background:rgba(5,8,13,.75);border:1px solid rgba(255,255,255,.08);border-right:3px solid var(--amber);padding:6px 10px;border-radius:8px;font-size:12px;font-weight:600;animation:kf 2.6s forwards}
@@ -160,14 +175,22 @@
   /* Touch controls */
   #touch{position:absolute;inset:0;z-index:6;pointer-events:none;display:none;touch-action:none}
   body.touch.playing #touch{display:block}
-  .stick{position:absolute;bottom:calc(92px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:124px;height:124px;border-radius:50%;border:2px solid rgba(255,255,255,.18);background:rgba(255,255,255,.05);pointer-events:auto;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  .stick{position:absolute;bottom:calc(92px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:calc(124px * var(--stick-scale));height:calc(124px * var(--stick-scale));border-radius:50%;border:2px solid rgba(255,255,255,.18);background:rgba(255,255,255,.05);pointer-events:auto;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   #stickL{left:18px} #stickR{right:18px;border-color:rgba(255,176,32,.35)}
   .nub{position:absolute;left:50%;top:50%;width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,.22);transform:translate(-50%,-50%);pointer-events:none}
   #stickR .nub{background:rgba(255,176,32,.35)}
   .tbtn{position:absolute;pointer-events:auto;width:52px;height:52px;border-radius:50%;border:1px solid rgba(255,255,255,.2);background:rgba(5,8,13,.7);color:#fff;font-size:19px;touch-action:none;-webkit-user-select:none;user-select:none}
-  #btnReload{right:152px;bottom:calc(100px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)))}
-  #btnRoll{right:18px;bottom:calc(228px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:64px;height:64px;border-color:rgba(34,211,238,.6);background:rgba(8,30,40,.82);font-size:12px;font-family:"Chakra Petch";font-weight:700;line-height:1.1;overflow:hidden}
-  #btnAbility{right:94px;bottom:calc(228px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:64px;height:64px;border-color:rgba(255,176,32,.65);background:rgba(40,28,4,.85);font-size:12px;font-family:"Chakra Petch";font-weight:700;line-height:1.1;overflow:hidden}
+  /* Arco de ação em volta do joystick de mira (direito): ROLAR logo acima,
+     HAB. na diagonal superior-esquerda e RECARGA à esquerda, na altura do
+     centro do stick. Os três centros ficam a ~100–115px do centro do
+     joystick — o polegar direito alcança qualquer um com um deslize curto,
+     sem soltar a mira nem esticar a mão. As alturas derivam de
+     --stick-scale para o arco abraçar o stick em qualquer escala.
+     (Antes os três ficavam numa fileira a 322px do rodapé — o dobro da
+     distância — e a recarga ainda mais longe, à esquerda.) */
+  #btnReload{right:calc(32px + 124px * var(--stick-scale));bottom:calc(65px + 62px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:54px;height:54px}
+  #btnRoll{right:20px;bottom:calc(92px + 138px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:calc(70px * var(--hud-scale));height:calc(70px * var(--hud-scale));border-color:rgba(34,211,238,.6);background:rgba(8,30,40,.82);font-size:12px;font-family:"Chakra Petch";font-weight:700;line-height:1.1;overflow:hidden}
+  #btnAbility{right:102px;bottom:calc(80px + 124px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:calc(66px * var(--hud-scale));height:calc(66px * var(--hud-scale));border-color:rgba(255,176,32,.65);background:rgba(40,28,4,.85);font-size:12px;font-family:"Chakra Petch";font-weight:700;line-height:1.1;overflow:hidden}
   /* Recarga dentro do próprio botão: preenchimento de baixo para cima.
      Enquanto enche, o botão fica esmaecido/desbotado; cheio, volta a
      cor viva com brilho na borda. A altura da .cd-fill é a % de recarga. */
@@ -210,7 +233,7 @@
   .up-btn{flex:0 0 auto;background:var(--amber);border:none;color:#1a1000;font-weight:800;border-radius:9px;padding:7px 9px;font-family:"Chakra Petch";font-size:12px;min-width:72px;min-height:36px}
   .up-btn:disabled{opacity:.4;cursor:not-allowed}
   .points-pill{display:inline-flex;background:rgba(255,176,32,.14);border:1px solid rgba(255,176,32,.4);color:#ffd27a;border-radius:99px;padding:3px 9px;font-weight:700;font-size:12px}
-  #bossHud{position:absolute;top:84px;left:50%;transform:translateX(-50%);width:min(520px,86vw);display:none;background:rgba(30,4,10,.82);border:1px solid rgba(255,59,78,.55);border-radius:12px;padding:8px 12px;backdrop-filter:blur(6px)}
+  #bossHud{position:absolute;top:108px;left:50%;transform:translateX(-50%);width:min(520px,86vw);display:none;background:rgba(30,4,10,.82);border:1px solid rgba(255,59,78,.55);border-radius:12px;padding:8px 12px;backdrop-filter:blur(6px)}
   #bossHud.on{display:block}
   #bossHud .bname{font-family:"Chakra Petch";font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:13px;color:#ffb3ba;display:flex;justify-content:space-between}
   #bossBarWrap{height:10px;background:#2a1218;border-radius:99px;overflow:hidden;margin-top:6px}
@@ -222,7 +245,15 @@
      interno (azul) é o COLETE. Eles esvaziam no sentido horário a partir
      do topo conforme o valor cai. No PC, sem joystick, o mesmo anel vira
      um medidor circular no canto inferior esquerdo. */
-  #vitalsRing{position:absolute;left:4px;bottom:calc(78px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:152px;height:152px;pointer-events:none}
+  #vitalsRing{position:absolute;left:calc(18px - 14px * var(--stick-scale));bottom:calc(92px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)) - 14px * var(--stick-scale));width:calc(152px * var(--stick-scale));height:calc(152px * var(--stick-scale));pointer-events:none}
+  /* Números de vida/colete: escondidos por padrão; surgem só quando o
+     valor muda (classe .show-nums, controlada pelo updateHUD). */
+  body.touch .vitals-pills{opacity:0;transition:opacity .3s}
+  body.touch #vitalsRing.show-nums .vitals-pills{opacity:1}
+  body:not(.touch) .vitals-center{opacity:.45;transition:opacity .3s}
+  body:not(.touch) #vitalsRing.show-nums .vitals-center{opacity:1}
+  body.colorblind .vp.hp{color:#7dd7f5}
+  body.colorblind .vp.ar{color:#f0abfc}
   #vitalsRing svg{width:100%;height:100%;display:block;overflow:visible}
   #vitalsRing circle{fill:none;transform:rotate(-90deg);transform-origin:76px 76px}
   .vr-track{stroke:rgba(255,255,255,.09)}
@@ -247,7 +278,7 @@
   .map-card small{font-weight:700;font-size:10px;letter-spacing:.06em;text-transform:uppercase}
   .map-card.sel{border-color:var(--amber);background:rgba(255,176,32,.12)}
   .map-card.sel small{color:var(--amber)}
-  #mapBanner{position:absolute;top:132px;left:50%;transform:translateX(-50%);background:rgba(5,8,13,.78);border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:5px 13px;font-size:12px;font-weight:700;letter-spacing:.04em;display:none;white-space:nowrap;pointer-events:none}
+  #mapBanner{position:absolute;top:180px;left:50%;transform:translateX(-50%);background:rgba(5,8,13,.78);border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:5px 13px;font-size:12px;font-weight:700;letter-spacing:.04em;display:none;white-space:nowrap;pointer-events:none}
   #hearIndicator{position:absolute;left:50%;bottom:calc(196px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));transform:translateX(-50%);display:none;align-items:center;gap:7px;background:rgba(5,8,13,.82);border:1px solid rgba(34,211,238,.45);color:#a5f3fc;border-radius:99px;padding:6px 12px;font-size:12px;font-weight:700;pointer-events:none;white-space:nowrap}
   #hearIndicator.on{display:flex}
   /* === Seletor de herói com setas + estatísticas ao lado === */
@@ -280,9 +311,9 @@
   .skin-swatches i{width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,.28);display:block}
   body.touch .vitals-center{display:none}
   body:not(.touch) .vitals-pills{display:none}
-  /* Sem a barra da arma embaixo, ROLAR/HAB. ficam logo acima do joystick
-     direito (posição padrão de 228px), sem cobrir informação nenhuma:
-     a arma e o pente agora moram no topo da tela. */
+  /* ROLAR/HAB./RECARGA formam um arco justo em volta do joystick direito
+     (ver #btnRoll/#btnAbility/#btnReload acima); a arma e o pente ficam
+     compactos um degrau acima desse arco, fora do caminho do polegar. */
   /* No PC (sem toque) não há joysticks, mas os botões ROLAR/HAB. aparecem
      como HUD clicável durante a missão — é neles que a recarga é mostrada. */
   body:not(.touch).playing #touch{display:block}
