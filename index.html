@@ -17,6 +17,7 @@
   <!-- HUD -->
   <div id="hud">
     <div id="dmgVin"></div>
+    <canvas id="minimap" width="132" height="132" aria-label="Mini-mapa da missão"></canvas>
     <div class="hud-top">
       <div class="hud-box weapon-top" id="ammoBox"><canvas id="wThumb" width="172" height="76" aria-label="Miniatura da arma atual"></canvas><div class="ammo-top"><div id="reloadHint">Recarregando…</div><div class="mag"><span id="magTxt">12</span><small> / <span id="resTxt">∞</span></small></div><div class="res">balas · reserva</div><div class="res" id="rarityTxt" style="text-transform:none;letter-spacing:.02em;font-weight:700;font-size:11px">Pistola P9 · Comum</div><div class="res" id="attachTxt" style="text-transform:none;letter-spacing:.02em;font-weight:700;font-size:11px;color:#7dd7f5"></div></div></div>
     </div>
@@ -179,6 +180,7 @@
     <div class="card">
       <div class="screen-head"><button class="back-btn" data-back="menu" aria-label="Voltar">←</button><div><h2>Configurações</h2><p>Valem na hora e ficam guardadas para a próxima vez que abrir o jogo.</p></div></div>
       <div class="settings-list">
+        <div class="setting-row"><div class="st"><b>🗺️ Mini-mapa ao vivo</b><span>Mini-mapa translúcido no canto superior esquerdo durante a missão: você, paredes, objetivo e a extração quando abrir. Inimigos só aparecem depois de você já tê-los enxergado — nunca revela patrulha.</span></div><button class="toggle-btn on" id="setMinimap">Ligado</button></div>
         <div class="setting-row"><div class="st"><b>🔊 Som</b><span>Tiros, impactos, recarga e avisos sonoros do jogo.</span></div><button class="toggle-btn on" id="setSound">Ligado</button></div>
         <div class="setting-row"><div class="st"><b>📳 Tremor de tela</b><span>Vibração visual da câmera ao atirar e ao levar dano.</span></div><button class="toggle-btn on" id="setShake">Ligado</button></div>
         <div class="setting-row"><div class="st"><b>📳 Vibração do aparelho</b><span>Um toque curto e leve quando você leva dano — sem exagero.</span></div><button class="toggle-btn on" id="setVibration">Ligado</button></div>
@@ -241,6 +243,7 @@
         <div class="feat"><div class="ic">📅</div><div><b>Contrato Diário</b><span>Uma missão única por dia, gerada da data: mesmo mapa, herói, arma inicial e modificador para todos. Seu melhor tempo e pontuação de cada dia ficam guardados neste aparelho. Funciona 100% offline.</span></div></div>
         <div class="feat"><div class="ic">🎯</div><div><b>Bosses com fases</b><span>Os bosses reagem ao cone de forma única. A Fantasma trava um laser fino de mira em você por ~1s antes do tiro de DMR — role no timing certo para desviar. O Juggernaut é blindado de frente (dano reduzido): ataque pelas costas ou após um Pulso EMP para dano crítico. Abaixo de 50% de vida, todo boss entra na Fase 2: mais rápido e com habilidades mais frequentes.</span></div></div>
         <div class="feat"><div class="ic">🗝️</div><div><b>Sala trancada e Keycard</b><span>Cada mapa procedural tem uma sala trancada (porta dourada com 🔒). Um dos bots carrega o Keycard — procure o brilho dourado 🔑 sobre ele. Ao abatê-lo, a porta destrava e dentro da sala há uma caixa de loot garantida com arma Rara ou Lendária e um colete pesado.</span></div></div>
+        <div class="feat"><div class="ic">🗺️</div><div><b>Mini-mapa ao vivo</b><span>Durante a missão, um mini-mapa translúcido no canto superior esquerdo mostra você, as paredes, o objetivo e a extração quando ela abre. Inimigos só aparecem depois de você já tê-los enxergado no cone — e o marcador some alguns segundos depois, sem revelar patrulha. Dá para desligar nas Configurações.</span></div></div>
         <div class="feat"><div class="ic">🗺️</div><div><b>Resumo tático pós-missão</b><span>Ao concluir a missão, a tela de Missão Cumprida mostra um mini-mapa da fase com a sua rota, onde aconteceram os abates, onde o boss caiu e onde foi a extração.</span></div></div>
       </div>
       <div class="controls">

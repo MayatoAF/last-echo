@@ -546,5 +546,78 @@ function drawDarkness(shx,shy){
 }
 
 
-export { buildWorldCache, blitWorldCache, draw, drawDarkness, drawMemoryOutlines, roundRect, drawAgent, drawPlayer, coneSprite, drawConeSprite };
-Object.assign(globalThis,{buildWorldCache,blitWorldCache,draw,drawDarkness,drawMemoryOutlines,roundRect,drawAgent,drawPlayer,coneSprite,drawConeSprite});
+/* ============ MINI-MAPA AO VIVO (HUD) ============
+   Canvas pequeno (#minimap) no canto superior esquerdo do HUD,
+   redesenhado no intervalo do HUD (200ms, em updateHUD) — não por
+   frame, para não custar performance. Translúcido (fundo .55 + paredes
+   e marcadores com alpha reduzido) e pointer-events:none (CSS): não
+   atrapalha o jogo nem os controles de toque.
+   Regra de visão — NADA de revelar patrulha: um inimigo só ganha
+   marcador depois que o jogador já o enxergou (enemyInView: dentro do
+   cone, sem parede/vapor no meio). O marcador tem memória curta (~6s
+   após a última vez visto, apagando aos poucos) e some sozinho. A
+   extração só aparece quando já existe (openExtraction, depois do
+   objetivo/boss). Mostra também o jogador (ponto verde + risca da
+   direção da mira), paredes/caixas simplificadas e o objetivo da
+   missão (refém, terminal, itens de coleta). Funciona em campanha,
+   Contrato Diário e Sobrevivência — em sobrevivência não há extração
+   nem objetivo, então só aparecem jogador, paredes e inimigos vistos. */
+let _mmCtx=null;
+function drawMinimap(){
+  const cv=document.getElementById('minimap'); if(!cv) return;
+  const show = settings.minimap!==false && state==='play' && player && !player.dead && WORLD && WORLD.w>0 && WORLD.h>0;
+  if(!show){
+    if(cv.style.display!=='none'){ cv.style.display='none'; if(_mmCtx) _mmCtx.clearRect(0,0,cv.width,cv.height); }
+    return;
+  }
+  if(cv.style.display!=='block') cv.style.display='block';
+  if(!_mmCtx) _mmCtx=cv.getContext('2d');
+  const g=_mmCtx, S=cv.width, pad=5, now=performance.now();
+  const sc=Math.min((S-pad*2)/WORLD.w,(S-pad*2)/WORLD.h);
+  const ox=(S-WORLD.w*sc)/2, oy=(S-WORLD.h*sc)/2;
+  const X=x=>ox+x*sc, Y=y=>oy+y*sc;
+  g.clearRect(0,0,S,S);
+  g.fillStyle='rgba(5,8,13,.55)'; g.fillRect(0,0,S,S);
+  // paredes simplificadas + caixas (só geometria estática, translúcida)
+  g.fillStyle='rgba(165,200,235,.5)';
+  for(const w of walls) g.fillRect(X(w.x),Y(w.y),Math.max(1,w.w*sc),Math.max(1,w.h*sc));
+  g.fillStyle='rgba(255,205,105,.28)';
+  for(const c of crates) g.fillRect(X(c.x),Y(c.y),Math.max(1,c.w*sc),Math.max(1,c.h*sc));
+  // objetivo da missão (só o que existe na missão atual)
+  if(hostage && !hostage.rescued){ g.fillStyle='#e07b39'; g.beginPath(); g.arc(X(hostage.x),Y(hostage.y),3.4,0,TAU); g.fill(); }
+  if(defendPoint && missionPhase!=='extract'){ g.strokeStyle='#ffb020'; g.lineWidth=1.6; g.beginPath(); g.arc(X(defendPoint.x),Y(defendPoint.y),4,0,TAU); g.stroke(); }
+  for(const ci of collectItems){ if(ci.taken) continue; g.fillStyle='#ffb020'; g.fillRect(X(ci.x)-2,Y(ci.y)-2,4,4); }
+  // extração — SÓ quando já existe (objetivo/boss cumprido)
+  if(extract){
+    const pulse=1+Math.sin(now/280)*.12;
+    g.strokeStyle='rgba(46,224,111,.95)'; g.lineWidth=2;
+    g.beginPath(); g.arc(X(extract.x),Y(extract.y),5*pulse,0,TAU); g.stroke();
+    g.fillStyle='#2ee06f'; g.beginPath(); g.arc(X(extract.x),Y(extract.y),2.2,0,TAU); g.fill();
+  }
+  // inimigos: só os JÁ VISTOS — marcador com memória curta (~6s)
+  const enemyCol = settings.colorblind ? '#fbbf24' : '#ff3b4e';
+  for(const b of bots){
+    if(b.dead) continue;
+    if(typeof enemyInView==='function' && enemyInView(b)) b._mmSeen=now;
+    const age=now-(b._mmSeen||0);
+    if(age>6000) continue;
+    g.globalAlpha = age<4000 ? .95 : Math.max(.15, .95*(1-(age-4000)/2000));
+    if(b.isBoss){
+      g.fillStyle='#ffb020'; g.beginPath(); g.arc(X(b.x),Y(b.y),5,0,TAU); g.fill();
+      g.strokeStyle=enemyCol; g.lineWidth=1.6; g.beginPath(); g.arc(X(b.x),Y(b.y),5,0,TAU); g.stroke();
+    } else {
+      g.fillStyle=enemyCol; g.beginPath(); g.arc(X(b.x),Y(b.y),3,0,TAU); g.fill();
+    }
+    g.globalAlpha=1;
+  }
+  // jogador: ponto verde + risca curta na direção da mira
+  const px=X(player.x), py=Y(player.y), pcol= settings.colorblind ? '#38bdf8' : '#2ee06f';
+  g.strokeStyle=pcol; g.lineWidth=1.8;
+  g.beginPath(); g.moveTo(px,py); g.lineTo(px+Math.cos(player.angle)*9, py+Math.sin(player.angle)*9); g.stroke();
+  g.fillStyle=pcol; g.beginPath(); g.arc(px,py,3.4,0,TAU); g.fill();
+  g.strokeStyle='rgba(255,255,255,.85)'; g.lineWidth=1; g.beginPath(); g.arc(px,py,3.4,0,TAU); g.stroke();
+}
+
+
+export { buildWorldCache, blitWorldCache, draw, drawDarkness, drawMemoryOutlines, roundRect, drawAgent, drawPlayer, coneSprite, drawConeSprite, drawMinimap };
+Object.assign(globalThis,{buildWorldCache,blitWorldCache,draw,drawDarkness,drawMemoryOutlines,roundRect,drawAgent,drawPlayer,coneSprite,drawConeSprite,drawMinimap});

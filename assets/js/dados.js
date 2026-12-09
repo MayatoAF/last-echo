@@ -36,7 +36,7 @@ const rand=(a,b)=>a+Math.random()*(b-a);
 const randi=(a,b)=>Math.floor(rand(a,b+1));
 
 /* ============ CONFIGURAÇÕES + SAVES (neste aparelho) ============ */
-globalThis.settings=loadSettings({sound:true,shake:true,lightOn:true,difficulty:1,hudScale:1,coneOpacity:.55,stickScale:1,colorblind:false,vibration:true,tutorialDone:false});
+globalThis.settings=loadSettings({sound:true,shake:true,lightOn:true,difficulty:1,hudScale:1,coneOpacity:.55,stickScale:1,colorblind:false,vibration:true,tutorialDone:false,minimap:true});
 globalThis.pendingNextMission=null; globalThis.pendingSaved=false;
 
 /* ============ DADOS ============ */

@@ -893,6 +893,8 @@ function updateHUD(){
   _hudText('resTxt',player.reserve===Infinity?'∞':player.reserve);
   _hudClass($('ammoBox'),'low', player.mag<=Math.ceil(getEffWeapon(player.weapon).mag*.25));
   _hudStyle($('reloadHint'),'display',player.reloading>0?'block':'none');
+  // Mini-mapa ao vivo: redesenho no intervalo do HUD (200ms), não por frame
+  if(typeof drawMinimap==='function') drawMinimap();
 }
 setInterval(()=>{ if(state==='play') updateHUD(); },200);
 
