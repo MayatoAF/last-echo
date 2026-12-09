@@ -35,6 +35,7 @@ const randi=(a,b)=>Math.floor(rand(a,b+1));
 /* ============ CONFIGURAÇÕES + SAVES (neste aparelho) ============ */
 const SETTINGS_KEY='bulletEchoSolo_settings_v1';
 const SAVES_KEY='bulletEchoSolo_saves_v1';
+const SAVE_SCHEMA_VERSION = 2;
 let settings={sound:true,shake:true,lightOn:true,difficulty:1,hudScale:1,coneOpacity:.55,stickScale:1,colorblind:false,vibration:true,tutorialDone:false};
 try{ const raw=localStorage.getItem(SETTINGS_KEY); if(raw){ const p=JSON.parse(raw); if(p&&typeof p==='object') settings=Object.assign(settings,p); } }catch(e){}
 function persistSettings(){ try{ localStorage.setItem(SETTINGS_KEY,JSON.stringify(settings)); }catch(e){} }

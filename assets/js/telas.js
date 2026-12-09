@@ -233,9 +233,11 @@ function renderUpgradeList(elId){
 }
 function renderAllUpgradeUI(){
   persistProgression();
-  renderUpgradeList('newGameUpgrades'); renderUpgradeList('compUpgrades');
+  renderUpgradeList('newGameUpgrades'); renderUpgradeList('compUpgrades'); renderUpgradeList('pauseUpgrades');
   const a=document.getElementById('newGamePoints'); if(a) a.textContent=upgradePoints+' ponto'+(upgradePoints===1?'':'s')+' disponível'+(upgradePoints===1?'':'is');
   const c=document.getElementById('compPoints'); if(c) c.textContent=upgradePoints+' ponto'+(upgradePoints===1?'':'s')+' disponível'+(upgradePoints===1?'':'is')+' — cada aprimoramento custa 1';
+  const p=document.getElementById('pausePoints'); if(p) p.textContent=upgradePoints+' ponto'+(upgradePoints===1?'':'s')+' disponível'+(upgradePoints===1?'':'is')+' — gaste agora';
+  const box=document.getElementById('pauseUpgradeBox'); if(box) box.classList.toggle('hidden', upgradePoints<1);
 }
 function openScreen(name){
   if(name==='menu'){ state='menu'; showOverlay('menuScreen'); refreshMenuMeta(); }
@@ -403,7 +405,7 @@ function saveCurrentProgress(){
   if(pendingSaved) return;
   const name=($('saveNameInput').value||'').trim() || ('Missão '+(pendingNextMission-1)+' concluída');
   const saves=loadSaves();
-  saves.push({id:Date.now()+'-'+Math.random().toString(36).slice(2,7), name:name, mission:pendingNextMission, totalKills:totalKills, score:Math.round(score), diffIdx:diffIdx, savedAt:Date.now(), ability:selectedAbility, upgrades:Object.assign({},upgrades), upgradePoints:upgradePoints, hero:selectedHero, level:playerLevel, xp:playerXp, carriedWeapon:carriedLoadout?{weapon:carriedLoadout.weapon,rarity:carriedLoadout.rarity||'comum'}:null, weapon:carriedLoadout?carriedLoadout.weapon:'pistol', weaponRarity:carriedLoadout?(carriedLoadout.rarity||'comum'):'comum'});
+  saves.push({v: SAVE_SCHEMA_VERSION, id:Date.now()+'-'+Math.random().toString(36).slice(2,7), name:name, mission:pendingNextMission, totalKills:totalKills, score:Math.round(score), diffIdx:diffIdx, savedAt:Date.now(), ability:selectedAbility, upgrades:Object.assign({},upgrades), upgradePoints:upgradePoints, hero:selectedHero, level:playerLevel, xp:playerXp, carriedWeapon:carriedLoadout?{weapon:carriedLoadout.weapon,rarity:carriedLoadout.rarity||'comum'}:null, weapon:carriedLoadout?carriedLoadout.weapon:'pistol', weaponRarity:carriedLoadout?(carriedLoadout.rarity||'comum'):'comum'});
   persistSaves(saves); pendingSaved=true;
   $('saveFeedback').classList.add('on');
   const sb=$('btnSaveProgress'); sb.disabled=true; sb.textContent='✓ Salvo';
@@ -441,7 +443,7 @@ function gameOver(){
   const rb=$('retryBtn'); if(rb) rb.textContent= surv?'🌊 Jogar a sobrevivência de novo':'↻ Tentar de novo';
   $('hud').classList.remove('on'); document.body.classList.remove('playing'); showOverlay('overScreen');
 }
-function pauseGame(){ if(state!=='play')return; state='pause'; showOverlay('pauseScreen'); }
+function pauseGame(){ if(state!=='play')return; state='pause'; renderAllUpgradeUI(); showOverlay('pauseScreen'); }
 function resumeGame(){ state='play'; hideAllOverlays(); }
 function toMenu(){ state='menu'; $('hud').classList.remove('on'); document.body.classList.remove('playing'); $('objective').style.display='none'; openScreen('menu'); }
 function drawMenuBg(){ /* fundo escuro simples atrás do menu */ ctx.fillStyle='#04060a'; ctx.fillRect(0,0,W,H); }

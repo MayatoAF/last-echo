@@ -62,7 +62,7 @@ function spawnBot(wk,hpMult,speedMult,minDist){
   const s=freeSpot(minDist||560);
   const b={x:s.x,y:s.y,r:15,hp:Math.round(rand(55,85)*D.eHp*(hpMult||1)),maxhp:85,angle:rand(0,TAU),
     weapon:wk, mag:WEAPONS[wk].mag, reloading:0, lastShot:rand(0,400), burst:0, burstWait:0,
-    state:'patrol', tx:s.x, ty:s.y, waitT:rand(0,1500), lastSeen:null, alertT:0, strafe:Math.random()<.5?1:-1, strafeT:0,
+    state:'patrol', tx:s.x, ty:s.y, waitT:rand(0,1500), lastSeen:null, alertT:0, react:0, strafe:Math.random()<.5?1:-1, strafeT:0,
     speed:rand(105,130)*D.eSpeed*(speedMult||1)*modifierSpeedMult(), dead:false, stepPhase:rand(0,TAU),
     variant:randi(0,2), stuckT:0, targetT:0, lastPX:s.x, lastPY:s.y, sampleT:0, avoidT:0, avoidAng:0};
   bots.push(b); return b;
@@ -149,7 +149,7 @@ function spawnSurvivalWave(){
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.remove('on');
   const wpool=['pistol','smg','smg','rifle','shotgun','rifle','dmr','dual','launcher'];
   const count=Math.min(3+survivalWave*2, 20);
-  const hpMult=1+survivalWave*.09;
+  const hpMult = survivalWave<=10 ? (1+survivalWave*0.09) : (1.9 + Math.log2(survivalWave-9)*0.32);
   for(let i=0;i<count;i++) spawnBot(wpool[randi(0, Math.min(wpool.length-1, 2+survivalWave))], hpMult, 1+Math.min(.25,survivalWave*.015), 520);
   if(survivalWave%5===0) spawnBoss(); // boss da onda: usa o ciclo de bosses da campanha
   player.hp=Math.min(player.maxhp, player.hp+30);
@@ -228,7 +228,7 @@ function spawnBoss(){
   const s=freeSpot(620);
   const hp=Math.round(def.hp*(0.85+bn*0.14)* (diffIdx===0?0.8:diffIdx===2?1.25:1));
   const b={x:s.x,y:s.y,r:23,hp:hp,maxhp:hp,angle:rand(0,TAU),weapon:def.weapon,mag:WEAPONS[def.weapon].mag,reloading:0,lastShot:0,burst:0,burstWait:0,
-    state:'engage',tx:s.x,ty:s.y,waitT:0,lastSeen:{x:player.x,y:player.y},alertT:99999,strafe:1,strafeT:0,speed:def.speed*D.eSpeed,dead:false,stepPhase:0,variant:0,
+    state:'engage',tx:s.x,ty:s.y,waitT:0,lastSeen:{x:player.x,y:player.y},alertT:99999,react:0,strafe:1,strafeT:0,speed:def.speed*D.eSpeed,dead:false,stepPhase:0,variant:0,
     stuckT:0,targetT:0,lastPX:s.x,lastPY:s.y,sampleT:0,avoidT:0,avoidAng:0,isBoss:true,bossDef:def,abilityCd:2600,abilityT:0,cloakT:0,shieldT:0,stunT:0,chargeDx:0,chargeDy:0};
   bots.push(b); bossRef=b; missionPhase='boss';
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.add('on');
@@ -574,9 +574,16 @@ function freeNear(x,y,r){
 function steerAround(b,mx,my){
   const base=Math.atan2(my,mx), mag=Math.hypot(mx,my);
   if(b.avoidT>0){ const a=b.avoidAng; return {x:Math.cos(a)*mag,y:Math.sin(a)*mag}; }
-  for(const off of [0,.6,-.6,1.2,-1.2,1.9,-1.9,Math.PI]){
-    const a=base+off, px=b.x+Math.cos(a)*40, py=b.y+Math.sin(a)*40;
-    if(!solidAt(px,py,b.r)) return {x:Math.cos(a)*mag,y:Math.sin(a)*mag};
+  const probe=b.r+34;
+  const freeAt=(ang)=>!solidAt(b.x+Math.cos(ang)*probe, b.y+Math.sin(ang)*probe, b.r+2)
+                    && !solidAt(b.x+Math.cos(ang)*(probe*0.55), b.y+Math.sin(ang)*(probe*0.55), b.r);
+  if(freeAt(base)) return {x:Math.cos(base)*mag,y:Math.sin(base)*mag};
+  // Escolhe primeiro o lado (esquerda ou direita) com mais espaço livre
+  const sidePref = (b.strafe||1) >= 0 ? 1 : -1;
+  const offsets=[0.55*sidePref, -0.55*sidePref, 1.05*sidePref, -1.05*sidePref, 1.65*sidePref, -1.65*sidePref, Math.PI];
+  for(const off of offsets){
+    const a=base+off;
+    if(freeAt(a)) return {x:Math.cos(a)*mag,y:Math.sin(a)*mag};
   }
   return {x:0,y:0};
 }
@@ -652,8 +659,16 @@ function botUpdate(b,dt){
     if(b.state==='patrol'||b.state==='alert'){ b.tx=defendPoint.x; b.ty=defendPoint.y; b.waitT=0; b.targetT=0; }
   }
   if(b.isBoss){ b.state='engage'; b.lastSeen={x:player.x,y:player.y}; b.alertT=99999; b.react=(b.react||0)+dt*1000; }
-  if(sees){ b.state='engage'; b.lastSeen={x:player.x,y:player.y}; b.alertT=3500; b.react=(b.react||0)+dt*1000; }
-  else if(b.state==='engage'){ b.alertT-=dt*1000; if(b.alertT<=0){ b.state='alert'; } }
+  else if(sees){
+    if(b.state!=='engage') b.react=0; // reseta o tempo de reação a cada novo contato visual
+    b.state='engage'; b.lastSeen={x:player.x,y:player.y}; b.alertT=3500; b.react=(b.react||0)+dt*1000;
+  } else if(b.state==='engage'){
+    b.alertT-=dt*1000;
+    b.react=Math.max(0,(b.react||0)-dt*600); // decai gradualmente ao perder visão
+    if(b.alertT<=0){ b.state='alert'; b.react=0; }
+  } else {
+    b.react=0;
+  }
 
   let mx=0,my=0,desired=null;
   if(b.state==='engage' && b.lastSeen){

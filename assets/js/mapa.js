@@ -173,7 +173,7 @@ function genMap(themeId){
   }
   // Estrutura central procedural: cruz, anel ou bloco — sorteada por mapa
   if(procStyle===0){ tryWall(cx-160,cy-320,320,T,40); tryWall(cx-T/2,cy-320,T,300,40); }
-  else if(procStyle===1){ tryWall(cx-220,cy-260,440,T,40); tryWall(cx-220,cy+40,440,T,40); tryWall(cx-220,cy-260,T,300,40); tryWall(cx+220-T,cy-260,T,300,40); }
+  else if(procStyle===1){ tryWall(cx-220,cy-260,440,T,40); tryWall(cx-220,cy+40,150,T,40); tryWall(cx+70,cy+40,150,T,40); tryWall(cx-220,cy-260,T,300,40); tryWall(cx+220-T,cy-260,T,300,40); }
   // Obstáculos / cobertura por tema (são os `crates` sólidos de sempre,
   // com tamanho e desenho próprios de cada mapa no render)
   tries=0;
@@ -187,6 +187,61 @@ function genMap(themeId){
     if(!rectFree(x,y,w2,h2,26)) continue;
     crates.push({x:x,y:y,w:w2,h:h2,hp:60,kind:themeId});
   }
+  // Validação de conectividade (grade 80x80 a partir do spawn, cx/cy):
+  // remove paredes internas que isolam setores inteiros do mapa.
+  // Nunca remove paredes de borda; se a BFS já alcança >90% das células
+  // livres, não remove nada. No máximo 2 passes, 1 parede por passe,
+  // revalidando com BFS a cada remoção. solidsCache já é null desde o
+  // início de genMap, então a remoção aqui não deixa cache velho.
+  // Limite conhecido: a grade considera só `walls` (crates não entram).
+  (function(){
+    const CELL=80, cols=Math.ceil(WORLD.w/CELL), rows=Math.ceil(WORLD.h/CELL);
+    const scx=Math.floor(cx/CELL), scy=Math.floor(cy/CELL);
+    const isBorder=(w)=> w.x<=0||w.y<=0||w.x+w.w>=WORLD.w||w.y+w.h>=WORLD.h;
+    const cellBlocked=(gx,gy)=>{ const px=gx*CELL+CELL/2, py=gy*CELL+CELL/2;
+      return walls.some(w=> px>w.x&&px<w.x+w.w&&py>w.y&&py<w.y+w.h); };
+    const bfs=()=>{
+      const seen=new Set([scy*cols+scx]), q=[[scx,scy]];
+      let free=0, reach=0;
+      for(let gy=0;gy<rows;gy++) for(let gx=0;gx<cols;gx++) if(!cellBlocked(gx,gy)) free++;
+      while(q.length){ const cur=q.shift(); reach++;
+        for(const d of [[1,0],[-1,0],[0,1],[0,-1]]){
+          const nx=cur[0]+d[0], ny=cur[1]+d[1];
+          if(nx<0||ny<0||nx>=cols||ny>=rows) continue;
+          const k=ny*cols+nx;
+          if(seen.has(k)||cellBlocked(nx,ny)) continue;
+          seen.add(k); q.push([nx,ny]);
+        }
+      }
+      return {seen:seen, free:free, reach:reach};
+    };
+    for(let pass=0;pass<2;pass++){
+      const res=bfs();
+      if(res.free===0||res.reach/res.free>0.9) return;
+      let removed=false;
+      for(let i=0;i<walls.length;i++){
+        const w=walls[i];
+        if(isBorder(w)) continue;
+        const gx0=Math.floor(w.x/CELL), gx1=Math.floor((w.x+w.w-1)/CELL);
+        const gy0=Math.floor(w.y/CELL), gy1=Math.floor((w.y+w.h-1)/CELL);
+        let allUnreached=true;
+        for(let gy=gy0;gy<=gy1&&allUnreached;gy++)
+          for(let gx=gx0;gx<=gx1;gx++)
+            if(res.seen.has(gy*cols+gx)){ allUnreached=false; break; }
+        if(!allUnreached) continue;
+        let touchesReached=false;
+        for(let gy=gy0-1;gy<=gy1+1&&!touchesReached;gy++)
+          for(let gx=gx0-1;gx<=gx1+1;gx++){
+            if(gx<0||gy<0||gx>=cols||gy>=rows) continue;
+            if(gx>=gx0&&gx<=gx1&&gy>=gy0&&gy<=gy1) continue;
+            if(res.seen.has(gy*cols+gx)){ touchesReached=true; break; }
+          }
+        if(!touchesReached) continue;
+        walls.splice(i,1); removed=true; break; // 1 parede por passe
+      }
+      if(!removed) return;
+    }
+  })();
 }
 function solidAt(x,y,r){
   const all=solids();
