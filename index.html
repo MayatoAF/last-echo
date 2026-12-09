@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>Last Echo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<div id="app">
+  <div id="stage"><canvas id="game"></canvas></div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div id="dmgVin"></div>
+    <div class="hud-top">
+      <div class="hud-box weapon-top" id="ammoBox"><canvas id="wThumb" width="172" height="76" aria-label="Miniatura da arma atual"></canvas><div class="ammo-top"><div id="reloadHint">Recarregando…</div><div class="mag"><span id="magTxt">12</span><small> / <span id="resTxt">∞</span></small></div><div class="res">balas · reserva</div><div class="res" id="rarityTxt" style="text-transform:none;letter-spacing:.02em;font-weight:700;font-size:11px">Pistola P9 · Comum</div></div></div>
+    </div>
+    <button id="pauseBtn" aria-label="Pausar">⏸</button>
+    <div id="bossHud"><div class="bname"><span id="bossName">BOSS</span><span id="bossHpTxt"></span></div><div id="bossBarWrap"><div id="bossBar" style="width:100%"></div></div><div class="bsub" id="bossSub"></div></div>
+    <div id="objective">🟢 Vá para a zona de extração!</div>
+    <div id="mapBanner">🏭 Galpão Industrial</div>
+    <div id="hearIndicator">👣 <span id="hearTxt">Passos próximos</span></div>
+    <div id="killfeed"></div>
+    <div id="hitmark">✕</div>
+    <div id="banner"><h2 id="bannerH"></h2><p id="bannerP"></p></div>
+  </div>
+
+  <!-- Touch -->
+  <div id="touch">
+    <div id="vitalsRing" aria-label="Vida e colete em volta do joystick de movimento">
+      <svg viewBox="0 0 152 152" aria-hidden="true">
+        <circle class="vr-track" cx="76" cy="76" r="71" stroke-width="7"></circle>
+        <circle id="hpRing" cx="76" cy="76" r="71" stroke-width="7" stroke-dasharray="446.1" stroke-dashoffset="0"></circle>
+        <circle class="vr-track" cx="76" cy="76" r="61" stroke-width="6"></circle>
+        <circle id="arRing" cx="76" cy="76" r="61" stroke-width="6" stroke-dasharray="383.3" stroke-dashoffset="383.3"></circle>
+      </svg>
+      <div class="vitals-center"><b id="hpTxtPc">100</b><span>VIDA</span><small>🛡 <span id="arTxtPc">0</span></small></div>
+      <div class="vitals-pills"><span class="vp hp" id="hpPill">♥ <b id="hpTxt">100</b></span><span class="vp ar">🛡 <b id="arTxt">0</b></span></div>
+    </div>
+    <div class="stick" id="stickL"><div class="nub"></div></div>
+    <div class="stick" id="stickR"><div class="nub"></div></div>
+    <button class="tbtn" id="btnReload" aria-label="Recarregar">↻</button>
+    <button class="tbtn is-ready" id="btnRoll" aria-label="Rolar — esquiva"><span class="cd-fill" id="rollFill"></span><span class="tbtn-label" id="rollLabel">⟲<br>ROLAR</span></button>
+    <button class="tbtn is-ready" id="btnAbility" aria-label="Habilidade especial"><span class="cd-fill" id="abilityFill"></span><span class="tbtn-label" id="abilityLabel">💣<br>HAB.</span></button>
+  </div>
+
+  <!-- MENU PRINCIPAL -->
+  <div class="overlay" id="menuScreen">
+    <div class="card">
+      <span class="tag">● Operação solo — sem PvP</span>
+      <h1>Last<br><em>Echo</em></h1>
+      <p class="sub" style="margin-bottom:4px">Shooter tático top-down no escuro, só contra bots. Sem lanterna: o cone da sua arma é a sua visão — e o gatilho. Cada arma tem um cone próprio; inimigo dentro dele, disparo automático.</p>
+      <div class="menu-actions">
+        <button class="menu-btn primary" id="btnNewGame"><span class="mi">▶</span><span style="flex:1"><b>Novo jogo</b><span>Começar do zero na Missão 1</span></span></button>
+        <button class="menu-btn" id="btnSurvivalMenu"><span class="mi">🌊</span><span style="flex:1"><b>Sobrevivência</b><span id="survivalSub">Ondas infinitas de bots — quanto você aguenta?</span></span><span class="badge hidden" id="survivalBadge">0</span></button>
+        <button class="menu-btn" id="btnRewards"><span class="mi">🏆</span><span style="flex:1"><b>Recompensas</b><span id="rewardsSub">Skins por missões e conquistas</span></span><span class="badge hidden" id="rewardsBadge">0</span></button>
+        <button class="menu-btn" id="btnContinue"><span class="mi">⏩</span><span style="flex:1"><b>Continuar</b><span id="continueSub">Carregar um progresso salvo</span></span><span class="badge hidden" id="savesBadge">0</span></button>
+        <button class="menu-btn" id="btnSettings"><span class="mi">⚙️</span><span style="flex:1"><b>Configurações</b><span>Som, dificuldade e tela</span></span></button>
+        <button class="menu-btn" id="btnAbout"><span class="mi">ℹ️</span><span style="flex:1"><b>Sobre</b><span>Como jogar, arsenal e controles</span></span></button>
+      </div>
+      <p class="version">Last Echo · Missões em sequência · Salve ao fim de cada missão</p>
+    </div>
+  </div>
+
+  <!-- NOVO JOGO — só seleção de personagem + iniciar direto.
+       Dificuldade é a das Configurações; aprimoramentos só existem
+       depois de ganhar pontos na campanha (tela de Missão Cumprida). -->
+  <div class="overlay hidden" id="newGameScreen" style="display:none">
+    <div class="card">
+      <div class="screen-head">
+        <button class="back-btn" data-back="menu" aria-label="Voltar">←</button>
+        <div>
+          <h2>Novo jogo</h2>
+          <p>Escolha o operador e entre direto na Missão 1. A dificuldade é a ajustada em Configurações — um jogo novo não apaga os saves em Continuar.</p>
+        </div>
+      </div>
+
+      <!-- Herói: seletor com setas, miniatura + estatísticas ao lado, habilidade FIXA -->
+      <section class="tab-panel" data-ngpanel="hero">
+        <h3 class="step-title">Herói</h3>
+        <p class="step-hint">Use as <strong>setas ◀ ▶</strong> para trocar de operador. As estatísticas mudam junto — e cada herói tem uma <strong>habilidade fixa</strong>, que é só dele.</p>
+        <div class="hero-layout">
+          <div class="hero-carousel">
+            <button class="hero-arrow" id="heroPrevBtn" aria-label="Herói anterior">◀</button>
+            <div class="hero-stage">
+              <canvas id="heroThumb" width="296" height="296" aria-label="Miniatura do personagem"></canvas>
+              <div class="hero-dots" id="heroDots"></div>
+            </div>
+            <button class="hero-arrow" id="heroNextBtn" aria-label="Próximo herói">▶</button>
+          </div>
+          <div class="hero-detail" id="heroDetail"></div>
+        </div>
+        <div id="heroGrid" style="display:none"></div>
+        <div id="abilityGrid" style="display:none"></div>
+      </section>
+
+      <button class="cta" id="startBtn">▶ Iniciar — Missão 1</button>
+
+      <!-- Contêineres usados pelo restante do jogo (dificuldade, pontos,
+           resumo): ficam ocultos aqui — nada disso aparece nesta tela. -->
+      <div style="display:none">
+        <div id="ngTabs"></div>
+        <div id="diffRow"></div>
+        <div id="mapGrid"></div>
+        <span id="newGamePoints"></span>
+        <div id="newGameUpgrades"></div>
+        <div id="summaryList"></div>
+      </div>
+
+      <button class="ghost" data-back="menu" style="margin-top:10px">Voltar ao menu</button>
+    </div>
+  </div>
+
+  <!-- SOBREVIVÊNCIA -->
+  <div class="overlay hidden" id="survivalScreen" style="display:none">
+    <div class="card">
+      <div class="screen-head"><button class="back-btn" data-back="menu" aria-label="Voltar">←</button><div><h2>Sobrevivência</h2><p>Ondas infinitas de bots, cada vez mais fortes. Sem extração: o jogo só termina quando você cair.</p></div></div>
+      <div class="record-row">
+        <div class="stat"><b id="survRecWave">0</b><span>recorde · onda</span></div>
+        <div class="stat"><b id="survRecKills">0</b><span>recorde · abates</span></div>
+        <div class="stat"><b id="survRecScore">0</b><span>recorde · pontos</span></div>
+      </div>
+      <div class="grid" style="margin-top:4px">
+        <div class="feat"><div class="ic">🌊</div><div><b>Ondas sem fim</b><span>Cada onda traz mais bots, com mais vida. Limpe a onda para ganhar fôlego, um pouco de vida e munição antes da próxima.</span></div></div>
+        <div class="feat"><div class="ic">👑</div><div><b>Boss a cada 5 ondas</b><span>Na onda 5, 10, 15… um boss entra junto. Derrotar ele rende XP e suprimentos, como na campanha.</span></div></div>
+        <div class="feat"><div class="ic">🎲</div><div><b>Modificador por onda</b><span>A partir da onda 2, cada onda sorteia um modificador: Apagão, bots acelerados ou sem colete. Ele vale só naquela onda.</span></div></div>
+        <div class="feat"><div class="ic">🏆</div><div><b>Recorde neste aparelho</b><span>Sua melhor onda, abates e pontos ficam guardados aqui e no menu. Herói, habilidade e aprimoramentos da campanha valem também na sobrevivência.</span></div></div>
+      </div>
+      <div class="field" style="margin-top:6px"><label>Dificuldade da sobrevivência</label></div>
+      <div class="diffrow" id="survivalDiffRow" style="margin-top:0">
+        <button class="diff" data-d="0">Recruta<small>Bots mais lentos e imprecisos</small></button>
+        <button class="diff sel" data-d="1">Operador<small>O desafio equilibrado</small></button>
+        <button class="diff" data-d="2">Fantasma<small>Bots rápidos, precisos e agressivos</small></button>
+      </div>
+      <div class="proc-note" style="margin-top:8px"><b>🗺️ Mapa procedural</b><br>Cada partida de Sobrevivência gera um mapa novo — tema, corredores e coberturas diferentes a cada vez.</div>
+      <div id="survMapGrid" style="display:none"></div>
+      <p class="sub" style="font-size:13px;margin:8px 0 0">Herói atual: <strong id="survHeroName">Operador</strong> · Habilidade fixa dele: <strong id="survAbilityName">Granada Frag</strong> — troque o herói na tela de Novo Jogo ou ao cumprir uma missão da campanha (a habilidade muda junto).</p>
+      <button class="cta" id="btnStartSurvival">🌊 Começar a onda 1</button>
+      <button class="ghost" data-back="menu">Voltar ao menu</button>
+    </div>
+  </div>
+
+  <!-- CONTINUAR / SAVES -->
+  <div class="overlay hidden" id="savesScreen" style="display:none">
+    <div class="card">
+      <div class="screen-head"><button class="back-btn" data-back="menu" aria-label="Voltar">←</button><div><h2>Continuar</h2><p>Seus progressos salvos neste aparelho. Carregue para retomar ou apague o que não usa mais.</p></div></div>
+      <div class="save-list" id="savesList"></div>
+      <button class="ghost" data-back="menu">Voltar ao menu</button>
+    </div>
+  </div>
+
+  <!-- CONFIGURAÇÕES -->
+  <div class="overlay hidden" id="settingsScreen" style="display:none">
+    <div class="card">
+      <div class="screen-head"><button class="back-btn" data-back="menu" aria-label="Voltar">←</button><div><h2>Configurações</h2><p>Valem na hora e ficam guardadas para a próxima vez que abrir o jogo.</p></div></div>
+      <div class="settings-list">
+        <div class="setting-row"><div class="st"><b>🔊 Som</b><span>Tiros, impactos, recarga e avisos sonoros do jogo.</span></div><button class="toggle-btn on" id="setSound">Ligado</button></div>
+        <div class="setting-row"><div class="st"><b>📳 Tremor de tela</b><span>Vibração visual da câmera ao atirar e ao levar dano.</span></div><button class="toggle-btn on" id="setShake">Ligado</button></div>
+      </div>
+      <div class="field" style="margin-top:6px"><label>Dificuldade padrão (novo jogo)</label></div>
+      <div class="diffrow" id="settingsDiffRow" style="margin-top:0">
+        <button class="diff" data-d="0">Recruta<small>Mais tranquilo</small></button>
+        <button class="diff sel" data-d="1">Operador<small>Equilibrado</small></button>
+        <button class="diff" data-d="2">Fantasma<small>Mais difícil</small></button>
+      </div>
+      <button class="ghost" data-back="menu">Voltar ao menu</button>
+    </div>
+  </div>
+
+  <!-- SOBRE -->
+  <div class="overlay hidden" id="aboutScreen" style="display:none">
+    <div class="card">
+      <div class="screen-head"><button class="back-btn" data-back="menu" aria-label="Voltar">←</button><div><h2>Sobre</h2><p>Last Echo — recriação para um jogador, sem PvP.</p></div></div>
+      <p class="sub">Você só enxerga dentro do <strong>cone de tiro</strong> da sua arma — e os bots também só enxergam (e só atiram) dentro do cone das armas deles, então o cone deles entrega a posição de cada um. Trocar de arma muda o seu campo de visão: a escopeta abre um cone curto e largo, a DMR fecha num cone estreito e comprido. Limpe o mapa, pegue as armas dropadas pelos inimigos (e as das caixas de loot) e os suprimentos no chão, e chegue à extração. Ao fim de cada missão você pode <strong>salvar o progresso</strong> e retomar depois em <strong>Continuar</strong>.</p>
+      <div class="grid">
+        <div class="feat"><div class="ic">🎯</div><div><b>O cone é a visão — e o gatilho</b><span>Não há lanterna: cada arma projeta o seu cone de tiro, e ele é o seu campo de visão. Inimigo dentro do cone, disparo automático; fora dele, ninguém atira — nem você, nem os bots. Escopeta: cone curto e largo. DMR: estreito e comprido. Mirar fechado (Shift) alonga e fecha o cone.</span></div></div>
+        <div class="feat"><div class="ic">🤖</div><div><b>Bots que caçam</b><span>Patrulham, investigam tiros, flanqueiam e recarregam. Se travarem numa parede, se soltam e voltam a patrulhar.</span></div></div>
+        <div class="feat"><div class="ic">🔫</div><div><b>Armas só de drops e loot</b><span>Não há armas soltas pelo mapa: arma nova só vem de inimigo eliminado — o bot pode dropar a arma que estava usando (e o boss sempre dropa a dele, Rara ou Lendária) — ou de uma caixa de loot aberta. Cada arma obtida rola uma raridade (Comum, Rara ou Lendária) que muda dano, pente, cadência e recarga. Coletes, kits e munição continuam espalhados como suprimentos.</span></div></div>
+        <div class="feat"><div class="ic">💾</div><div><b>Saves por missão</b><span>Termine e extraia: na tela de missão cumprida, salve com o nome que quiser. Em Continuar, carregue ou apague cada save.</span></div></div>
+        <div class="feat"><div class="ic">⟲</div><div><b>Rolamento de esquiva</b><span>Botão ROLAR no celular ou Espaço no PC: dash rápido na direção do movimento, invencível durante o giro. Recarga de 2,2s — perfeito para fugir da investida do boss.</span></div></div>
+        <div class="feat"><div class="ic">✦</div><div><b>Habilidade fixa de cada herói</b><span>Cada herói tem a sua e não se escolhe: Operador leva Granada Frag, Flecha leva Adrenalina, Muralha leva Escudo Tático e Lince leva Pulso EMP. Trocar o herói troca a habilidade junto. Ative com Q no PC ou no botão HAB. no celular.</span></div></div>
+        <div class="feat"><div class="ic">⬆</div><div><b>Aprimoramentos</b><span>Derrotar o boss rende Pontos de Aprimoramento: dano, cadência, pente maior e recarga mais rápida para todas as armas.</span></div></div>
+        <div class="feat"><div class="ic">⭐</div><div><b>Heróis e níveis</b><span>Abates, bosses e missões rendem XP. Subir de nível libera heróis com passivas (mais vida, mais velocidade, cone maior), habilidades novas e trilhas de aprimoramento — e cada nível dá +4 de vida máxima.</span></div></div>
+        <div class="feat"><div class="ic">👑</div><div><b>Boss em toda missão de eliminação</b><span>Ele só aparece DEPOIS que você elimina todos os bots comuns. Cada missão tem um boss diferente, com arma especial e habilidade única — só depois de derrotá-lo a extração abre.</span></div></div>
+        <div class="feat"><div class="ic">🧭</div><div><b>Objetivos variados</b><span>A campanha alterna Eliminação, Resgate de refém (liberte e escolte até a extração), Defesa de ponto (proteja o terminal até o tempo acabar) e Coleta de itens de inteligência. O objetivo fica sempre no topo da tela.</span></div></div>
+        <div class="feat"><div class="ic">🎲</div><div><b>Modificadores</b><span>Da Missão 2 em diante cada missão tem um: Apagão (mapa mais escuro, cone menor), Bots acelerados ou Sem colete. Na sobrevivência o modificador muda a cada onda.</span></div></div>
+        <div class="feat"><div class="ic">🌊</div><div><b>Sobrevivência infinita</b><span>Modo separado no menu: ondas de bots cada vez mais fortes, boss a cada 5 ondas e recorde de onda, abates e pontos guardado no aparelho.</span></div></div>
+        <div class="feat"><div class="ic">🗺️</div><div><b>Mapas procedurais</b><span>Cada missão gera um mapa novo na hora, a partir de um dos 3 temas — Galpão Industrial, Rua à Noite e Laboratório — com tamanho, corredores, salas e coberturas sorteados. Não há mapa para escolher: cada missão é num mapa diferente, e rejogar gera outro.</span></div></div>
+        <div class="feat"><div class="ic">👣</div><div><b>Passos audíveis</b><span>Bots perto fazem barulho mesmo fora do seu cone: o som fica mais forte conforme eles se aproximam e um indicador 👣 no HUD mostra a direção geral (esquerda/direita/perto). Use fone para caçar pelo ouvido.</span></div></div>
+        <div class="feat"><div class="ic">📦</div><div><b>Caixas de loot</b><span>Caixas militares douradas espalhadas pelo mapa. Encoste para abrir: pode sair arma (com raridade), kit médico, colete, munição ou um baú de pontos. Elas brilham no escuro — vale explorar antes de extrair.</span></div></div>
+        <div class="feat"><div class="ic">🎨</div><div><b>Skins por missão</b><span>Concluir missões desbloqueia skins de personagem (cores do operador) e de arma (acabamento: Carbono, Dourada, Selva, Neon…). Equipe na tela Recompensas, no menu — elas ficam suas para sempre, mesmo começando uma campanha nova.</span></div></div>
+        <div class="feat"><div class="ic">🏆</div><div><b>Conquistas e estatísticas</b><span>No fim de cada missão você vê precisão, dano causado e tempo. E há conquistas para feitos especiais: terminar sem tomar dano (Intocável), derrotar o boss só de escopeta, precisão acima de 70%, missão em menos de 90s e mais — a lista completa fica em Recompensas.</span></div></div>
+      </div>
+      <div class="controls">
+        <div><span>Mover</span><kbd>W A S D</kbd></div>
+        <div><span>Mirar (tiro automático)</span><kbd>Mouse</kbd></div>
+        <div><span>Rolar / esquivar</span><kbd>Espaço</kbd></div>
+        <div><span>Habilidade especial</span><kbd>Q</kbd></div>
+        <div><span>Mirar fechado</span><kbd>Shift</kbd></div>
+        <div><span>Recarregar</span><kbd>R</kbd></div>
+        <div><span>Pausar</span><kbd>P / Esc</kbd></div>
+      </div>
+      <p class="sub" style="margin:10px 0 0;font-size:13px">📱 No celular: alavanca esquerda move, alavanca direita mira, botões ROLAR e HAB. ficam do lado direito, acima do joystick de mira. No topo da tela ficam só a miniatura da arma e a contagem de balas — e a vida e o colete viraram anéis em volta do joystick de movimento: verde por fora (vida), azul por dentro (colete). Não há botão de tiro — a arma atira sozinha quando o inimigo entra na visão.</p>
+      <button class="ghost" data-back="menu" style="margin-top:8px">Voltar ao menu</button>
+    </div>
+  </div>
+
+  <!-- RECOMPENSAS: SKINS + CONQUISTAS -->
+  <div class="overlay hidden" id="rewardsScreen" style="display:none">
+    <div class="card">
+      <div class="screen-head"><button class="back-btn" data-back="menu" aria-label="Voltar">←</button><div><h2>Recompensas</h2><p>Skins desbloqueadas ao concluir missões e as suas conquistas. Tudo fica guardado neste aparelho, mesmo entre campanhas.</p></div></div>
+      <p class="sub" style="font-size:13.5px;margin-bottom:4px">Progresso: <strong id="rwBestMission">nenhuma missão concluída ainda</strong></p>
+      <div class="tabs-bar" role="tablist" aria-label="Recompensas">
+        <button class="tab-btn sel" data-rtab="skins">🎨 Skins</button>
+        <button class="tab-btn" data-rtab="achievements">🏆 Conquistas</button>
+      </div>
+      <div class="tab-panel" data-rpanel="skins">
+        <div class="arsenal-title" style="margin-top:4px">🧍 Skin do personagem</div>
+        <div class="ability-grid" id="heroSkinGrid"></div>
+        <div class="arsenal-title">🔫 Skin das armas</div>
+        <div class="ability-grid" id="weaponSkinGrid"></div>
+        <p class="step-hint" style="margin-top:10px">A skin do personagem muda as cores do uniforme em campo — o capacete e o visor mantêm as cores do herói escolhido, igual à miniatura da seleção de personagem. A das armas muda o acabamento da arma na sua mão e da miniatura no topo da tela — as armas no chão mantêm o acabamento de fábrica até você pegá-las.</p>
+      </div>
+      <div class="tab-panel hidden" data-rpanel="achievements">
+        <p class="step-hint" id="achSummary" style="margin-bottom:6px"></p>
+        <div id="achList" style="display:flex;flex-direction:column;gap:6px"></div>
+      </div>
+      <button class="ghost" data-back="menu">Voltar ao menu</button>
+    </div>
+  </div>
+
+  <!-- MISSÃO CUMPRIDA / SALVAR -->
+  <div class="overlay hidden" id="completeScreen" style="display:none">
+    <div class="card" style="text-align:center">
+      <span class="tag" style="border-color:rgba(46,224,111,.45);background:rgba(46,224,111,.1);color:#8bf5b6">✓ Extração completa</span>
+      <h1 style="font-size:clamp(26px,6vw,38px)">Missão <em style="color:var(--green)" id="compMisTitle">1</em><br>cumprida!</h1>
+      <div class="stats">
+        <div class="stat"><b id="compKills">0</b><span>abates totais</span></div>
+        <div class="stat"><b id="compScore">0</b><span>pontos</span></div>
+        <div class="stat"><b id="compNext">2</b><span>próx. missão</span></div>
+      </div>
+      <div class="stats" style="margin-top:-4px">
+        <div class="stat"><b id="compAcc">0%</b><span>precisão</span></div>
+        <div class="stat"><b id="compDmg">0</b><span>dano causado</span></div>
+        <div class="stat"><b id="compTime">0:00</b><span>tempo da missão</span></div>
+      </div>
+      <p class="sub" id="compMissionLine" style="font-size:13px;margin:0 0 8px"></p>
+      <div id="compRewards" style="display:none;text-align:left;background:rgba(255,176,32,.08);border:1px solid rgba(255,176,32,.35);border-radius:11px;padding:9px 11px;margin:0 0 7px;font-size:12.5px;line-height:1.5"></div>
+      <p class="sub" id="compObjective" style="font-size:12.5px;margin:2px 0 7px"></p>
+      <div style="text-align:left;background:#0d1320;border:1px solid var(--line);border-radius:11px;padding:9px 11px;margin:0 0 2px"><b style="font-size:12.5px">🔫 Arma levada para a próxima missão</b><div id="compWeapon" style="font-size:12px;color:var(--muted);margin-top:2px;line-height:1.4">—</div></div>
+      <div style="text-align:left;margin-top:8px"><span class="points-pill" id="compLevel">⭐ Nível 1</span><div class="xpbar"><i id="compXpFill" style="width:0%"></i></div><p class="sub" style="font-size:11.5px;margin:5px 0 0" id="compXpTxt"></p></div>
+      <p class="sub" id="compRewardTxt" style="font-size:12.5px;margin:6px 0 0">👑 Boss derrotado! Você ganhou <strong style="color:var(--amber)">+2 Pontos de Aprimoramento</strong>. Gaste agora — o efeito vale já na próxima missão e fica no save.</p>
+      <div class="tabs-bar" role="tablist" aria-label="Preparar a próxima missão" style="text-align:left">
+        <button class="tab-btn sel" data-ctab="upgrades">⬆ Aprimoramentos</button>
+        <button class="tab-btn" data-ctab="hero">🦸 Herói</button>
+      </div>
+      <div class="tab-panel" data-cpanel="upgrades">
+        <div style="text-align:left"><span class="points-pill" id="compPoints">0 pontos disponíveis</span></div>
+        <div class="up-list" id="compUpgrades" style="text-align:left"></div>
+      </div>
+      <div class="tab-panel hidden" data-cpanel="hero">
+        <p class="step-hint" style="text-align:left">Use as setas para trocar o herói da próxima missão — estatísticas e habilidade fixa mudam junto.</p>
+        <div class="hero-layout">
+          <div class="hero-carousel">
+            <button class="hero-arrow" id="compHeroPrevBtn" aria-label="Herói anterior">◀</button>
+            <div class="hero-stage">
+              <canvas id="compHeroThumb" width="296" height="296" aria-label="Miniatura do personagem"></canvas>
+              <div class="hero-dots" id="compHeroDots"></div>
+            </div>
+            <button class="hero-arrow" id="compHeroNextBtn" aria-label="Próximo herói">▶</button>
+          </div>
+          <div class="hero-detail" id="compHeroDetail"></div>
+        </div>
+        <div id="compHeroGrid" style="display:none"></div>
+        <div id="compAbilityGrid" style="display:none"></div>
+      </div>
+      <div class="field" style="text-align:left"><label for="saveNameInput">Salvar progresso — nome do save</label><input id="saveNameInput" type="text" maxlength="42" autocomplete="off" placeholder="Ex.: Operação Noturna"></div>
+      <button class="cta" id="btnSaveProgress" style="background:linear-gradient(180deg,#2ee06f,#1db954);color:#04150a;box-shadow:0 12px 30px rgba(46,224,111,.22)">💾 Salvar progresso</button>
+      <div class="save-feedback" id="saveFeedback">✓ Progresso salvo! Ele já aparece em Continuar, no menu.</div>
+      <button class="cta" id="btnNextMission">▶ Próxima missão</button>
+      <button class="ghost" id="btnCompleteMenu">Voltar ao menu</button>
+      <p class="sub" style="font-size:11.5px;margin:8px 0 0">Salvar é opcional: você pode ir direto para a próxima missão e salvar no fim dela.</p>
+    </div>
+  </div>
+
+  <!-- GAME OVER -->
+  <div class="overlay hidden" id="overScreen" style="display:none">
+    <div class="card" style="text-align:center">
+      <span class="tag" style="border-color:rgba(255,59,78,.4);background:rgba(255,59,78,.1);color:#ff9aa5">■ Operador abatido</span>
+      <h1 style="font-size:clamp(26px,6vw,40px)">Você caiu<br>na <em style="color:var(--red)">escuridão</em></h1>
+      <div class="stats">
+        <div class="stat"><b id="ovMis">1</b><span id="ovMisLabel">missão</span></div>
+        <div class="stat"><b id="ovKills">0</b><span>abates</span></div>
+        <div class="stat"><b id="ovScore">0</b><span>pontos</span></div>
+      </div>
+      <div id="ovSurvivalInfo"></div>
+      <button class="cta" id="retryBtn">↻ Tentar de novo</button>
+      <button class="ghost" id="menuBtn1">Voltar ao menu</button>
+    </div>
+  </div>
+
+  <!-- PAUSE -->
+  <div class="overlay hidden" id="pauseScreen" style="display:none">
+    <div class="card" style="text-align:center;max-width:420px">
+      <h1 style="font-size:28px">Pausado</h1>
+      <button class="cta" id="resumeBtn">▶ Continuar</button>
+      <button class="ghost" id="restartBtn">↻ Recomeçar missão</button>
+      <button class="ghost" id="menuBtn2">Sair para o menu</button>
+    </div>
+  </div>
+</div>
+
+
+<script src="assets/js/dados.js"></script>
+<script src="assets/js/audio.js"></script>
+<script src="assets/js/mapa.js"></script>
+<script src="assets/js/jogo.js"></script>
+<script src="assets/js/telas.js"></script>
+</body>
+</html>
