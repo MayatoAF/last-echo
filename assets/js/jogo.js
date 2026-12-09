@@ -10,6 +10,7 @@ let cam={x:0,y:0,shake:0};
 let mission=1, totalKills=0, score=0, extract=null, missionDone=false;
 let lastT=0, spawnProt=0;
 let conePulseT=0, prevAutoTarget=null, damageDirWorld=null, radiusFx=[];
+let mapBannerUntil=0; // banner do mapa: só nos primeiros segundos da missão
 let tutStep=-1, tutT=0, tutStartAngle=0;
 let vitalsShownUntil=0, lastVitalsHp=null, lastVitalsAr=null;
 /* ============ ARMA CARREGADA ENTRE MISSÕES ============
@@ -120,8 +121,9 @@ function spawnMission(n){
   radiusFx=[];
   if(!settings.tutorialDone){ tutStep=0; tutT=0; tutStartAngle=player.angle; } else tutStep=-1;
   const tt0=document.getElementById('tutorialTip'); if(tt0){ tt0.classList.remove('on'); tt0.textContent=''; }
-  // Banner do mapa no topo (some junto com o refresh do objetivo)
-  const mb=document.getElementById('mapBanner'); if(mb){ const th=mapTheme(); mb.textContent=th.icon+' '+th.name; mb.style.display='block'; }
+  // Banner do mapa: aparece só na abertura da missão e some em ~3s —
+  // ele NÃO pode ficar flutuando no meio da tela durante o jogo.
+  const mb=document.getElementById('mapBanner'); if(mb){ const th=mapTheme(); mb.textContent=th.icon+' '+th.name; mb.style.display='block'; mapBannerUntil=performance.now()+3000; }
   const hi=document.getElementById('hearIndicator'); if(hi) hi.classList.remove('on');
   updateHUD(); refreshObjective();
   const typeDef=MISSION_TYPES[missionType];
@@ -192,7 +194,11 @@ function refreshObjective(){
   }
   const unopened=(typeof lootCrates!=='undefined')?lootCrates.filter(c=>!c.opened).length:0;
   el.textContent=txt+(unopened?(' · 📦 '+unopened+' loot'):'');
-  const mb2=document.getElementById('mapBanner'); if(mb2 && state==='play'){ const th2=mapTheme(); mb2.textContent=th2.icon+' '+th2.name; mb2.style.display='block'; }
+  // BUG DO HUD: refreshObjective é chamado a cada 200ms e FORÇAVA o banner
+  // do mapa de volta a display:block — a pílula "🏭 Galpão / 🌃 Rua" ficava
+  // flutuando pra sempre no meio da tela (top:180px), por cima do cone.
+  // Agora ele só fica visível dentro da janela de abertura da missão.
+  const mb2=document.getElementById('mapBanner'); if(mb2 && performance.now()>mapBannerUntil) mb2.style.display='none';
   el.classList.toggle('mod', !!activeModifier && gameMode==='campaign' && missionType!=='elim' || !!activeModifier && missionPhase!=='extract');
   el.style.display='block';
 }
@@ -961,9 +967,10 @@ function draw(){
     else if(d.k===1){ ctx.fillRect(d.x-d.r,d.y-1,d.r*2,2); }
     else { ctx.beginPath(); ctx.arc(d.x,d.y,d.r,0,TAU); ctx.strokeStyle='rgba(255,255,255,.05)'; ctx.stroke(); }
   }
+  // grade SÓ no retângulo visível (antes: o mundo inteiro, 2600×1900, toda frame)
   ctx.strokeStyle=th.grid; ctx.lineWidth=1; ctx.beginPath();
-  for(let x=0;x<=WORLD.w;x+=80){ ctx.moveTo(x,0); ctx.lineTo(x,WORLD.h); }
-  for(let y=0;y<=WORLD.h;y+=80){ ctx.moveTo(0,y); ctx.lineTo(WORLD.w,y); }
+  for(let x=Math.floor(vx0/80)*80;x<=vx1;x+=80){ ctx.moveTo(x,vy0); ctx.lineTo(x,vy1); }
+  for(let y=Math.floor(vy0/80)*80;y<=vy1;y+=80){ ctx.moveTo(vx0,y); ctx.lineTo(vx1,y); }
   ctx.stroke();
   // ondas dos passos: anéis fracos na posição de quem anda por perto
   for(const r of footstepRipples){ const a=clamp(r.ttl/r.max,0,1)*.4; ctx.strokeStyle='rgba(125,215,245,'+a+')'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(r.x,r.y,r.r,0,TAU); ctx.stroke(); }
@@ -1043,10 +1050,12 @@ function draw(){
     ctx.fillText(hg.rescued?'REFÉM LIVRE':'🧑 REFÉM',0,-hg.r-9);
     ctx.restore();
   }
-  // paredes e caixas — com sombra projetada, topo iluminado e relevo
-  for(const s of walls){ ctx.fillStyle='rgba(0,0,0,.4)'; ctx.fillRect(s.x+5,s.y+7,s.w,s.h); }
-  for(const c of crates){ ctx.fillStyle='rgba(0,0,0,.38)'; ctx.fillRect(c.x+4,c.y+6,c.w,c.h); }
-  for(const s of walls){
+  // paredes e caixas — com sombra projetada, topo iluminado e relevo.
+  // Culling pela viewport: fora da tela não desenha (antes desenhava o mapa todo).
+  const offView=o=>(o.x>vx1||o.x+o.w<vx0||o.y>vy1||o.y+o.h<vy0);
+  for(const s of walls){ if(offView(s)) continue; ctx.fillStyle='rgba(0,0,0,.4)'; ctx.fillRect(s.x+5,s.y+7,s.w,s.h); }
+  for(const c of crates){ if(offView(c)) continue; ctx.fillStyle='rgba(0,0,0,.38)'; ctx.fillRect(c.x+4,c.y+6,c.w,c.h); }
+  for(const s of walls){ if(offView(s)) continue;
     const horiz=s.w>=s.h;
     ctx.fillStyle=th.wall; ctx.fillRect(s.x,s.y,s.w,s.h);
     ctx.fillStyle=th.wallTop; if(horiz) ctx.fillRect(s.x,s.y,s.w,7); else ctx.fillRect(s.x,s.y,7,s.h);
@@ -1060,7 +1069,7 @@ function draw(){
     const n=Math.floor((horiz?s.w:s.h)/64);
     for(let i=1;i<=n;i++){ const px=horiz?s.x+i*64:s.x+s.w/2, py=horiz?s.y+s.h/2:s.y+i*64; ctx.beginPath(); ctx.arc(px,py,1.6,0,TAU); ctx.fill(); }
   }
-  for(const c of crates){
+  for(const c of crates){ if(offView(c)) continue;
     if(currentMapId==='rua'){
       // Carro abandonado visto de cima: corpo, teto, vidros e rodas
       ctx.fillStyle=th.crate; ctx.fillRect(c.x,c.y,c.w,c.h); ctx.fillStyle='#222b1e'; ctx.fillRect(c.x,c.y,c.w,6);
@@ -1267,6 +1276,52 @@ function drawPlayer(){
     ctx.beginPath(); ctx.arc(mx,my,player.aiming?7:11,0,TAU); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(mx,my-16); ctx.lineTo(mx,my-6); ctx.moveTo(mx,my+6); ctx.lineTo(mx,my+16); ctx.moveTo(mx-16,my); ctx.lineTo(mx-6,my); ctx.moveTo(mx+6,my); ctx.lineTo(mx+16,my); ctx.stroke(); }
 }
+/* ============ SPRITES DE LUZ DO CONE (performance) ============
+   A luz difusa do cone era rasterizada TODA FRAME em fatias com gradiente
+   radial: 30 fatias do jogador + 18 por bot (com ~16-20 bots, ~360
+   preenchimentos de gradiente por frame) + outras 30 fatias de tingimento
+   em composite 'overlay'. Em celular intermediário isso derrubava o FPS —
+   era o "jogo todo travado" ao jogar pelo navegador (Pages).
+   Agora a forma difusa — as MESMAS fatias com smoothstep, sem nenhuma
+   linha — é rasterizada UMA VEZ num sprite fora de tela, cacheado por
+   (alcance, abertura, cor, intensidade). Por frame, cada cone custa um
+   único drawImage girado, que a GPU faz de graça. */
+const CONE_SPR_SCALE=0.5; // sprite em meia resolução: a luz é difusa, o upscale não aparece
+const coneSpriteCache={};
+function coneSprite(range,half,rgb,peak){
+  const key=Math.round(range)+'|'+Math.round(half*200)+'|'+rgb+'|'+Math.round(peak*100);
+  let spr=coneSpriteCache[key];
+  if(spr) return spr;
+  const keys=Object.keys(coneSpriteCache); if(keys.length>28) delete coneSpriteCache[keys[0]];
+  const R=Math.max(24,range*CONE_SPR_SCALE), S=Math.ceil(R*2);
+  spr=document.createElement('canvas'); spr.width=S; spr.height=S;
+  const g2=spr.getContext('2d'), c=S/2;
+  const grad=g2.createRadialGradient(c,c,4,c,c,R);
+  grad.addColorStop(0,'rgba('+rgb+','+peak+')');
+  grad.addColorStop(.45,'rgba('+rgb+','+(peak*.66)+')');
+  grad.addColorStop(.72,'rgba('+rgb+','+(peak*.34)+')');
+  grad.addColorStop(.9,'rgba('+rgb+','+(peak*.12)+')');
+  grad.addColorStop(1,'rgba('+rgb+',0)');
+  g2.fillStyle=grad;
+  const slices=44, step=(half*2)/slices;
+  for(let i=0;i<slices;i++){
+    const aC=-half+step*(i+.5);
+    const u=Math.abs(aC)/half; // 0 = eixo do cone → 1 = lateral
+    let f=1;
+    if(u>0.55){ const t=(u-0.55)/0.45; f=1-(t*t*(3-2*t)); } // smoothstep até 0 na lateral
+    if(f<=0.01) continue;
+    g2.globalAlpha=f;
+    g2.beginPath(); g2.moveTo(c,c); g2.arc(c,c,R,aC-step*0.6,aC+step*0.6); g2.closePath(); g2.fill();
+  }
+  g2.globalAlpha=1;
+  coneSpriteCache[key]=spr;
+  return spr;
+}
+function drawConeSprite(g2,spr,sx,sy,range,angle){
+  g2.save(); g2.translate(sx,sy); g2.rotate(angle);
+  g2.drawImage(spr,-range,-range,range*2,range*2);
+  g2.restore();
+}
 /* Escuridão + cones de tiro (visão = cone da arma, sem lanterna) */
 function drawDarkness(shx,shy){
   const ox=-cam.x+shx, oy=-cam.y+shy;
@@ -1278,45 +1333,23 @@ function drawDarkness(shx,shy){
     g.addColorStop(0,'rgba(0,0,0,'+strong+')'); g.addColorStop(.65,'rgba(0,0,0,'+(strong*.75)+')'); g.addColorStop(1,'rgba(0,0,0,0)');
     dctx.fillStyle=g; dctx.beginPath(); dctx.moveTo(sx,sy); dctx.arc(sx,sy,r,a0,a1); dctx.closePath(); dctx.fill();
   };
-  // ILUMINAÇÃO DO CONE SEM NENHUMA LINHA: o recorte antigo era uma fatia
-  // (setor) de bordas retas duras — mesmo sem stroke, a descontinuidade
-  // entre "dentro da fatia = iluminado" e "fora = escuro" aparecia na
-  // tela como uma linha branca em cada lateral e o arco no fim do
-  // alcance. Agora o cone é luz difusa de verdade: fatias finas com
-  // alpha que cai suavemente (smoothstep) ao se afastar do eixo do cone,
-  // somadas a uma queda radial longa — não existe borda definida em
-  // direção nenhuma, só o brilho que apaga aos poucos.
-  const cutCone=(sx,sy,r,center,half,strong,slices)=>{
-    const g=dctx.createRadialGradient(sx,sy,10,sx,sy,r);
-    g.addColorStop(0,'rgba(0,0,0,'+strong+')');
-    g.addColorStop(.45,'rgba(0,0,0,'+(strong*.66)+')');
-    g.addColorStop(.72,'rgba(0,0,0,'+(strong*.34)+')');
-    g.addColorStop(.9,'rgba(0,0,0,'+(strong*.12)+')');
-    g.addColorStop(1,'rgba(0,0,0,0)');
-    dctx.fillStyle=g;
-    const step=(half*2)/slices;
-    for(let i=0;i<slices;i++){
-      const aC=center-half+step*(i+.5);
-      const u=Math.abs(aC-center)/half; // 0 = eixo do cone → 1 = lateral
-      let f=1;
-      if(u>0.55){ const t=(u-0.55)/0.45; f=1-(t*t*(3-2*t)); } // smoothstep até 0 na lateral
-      if(f<=0.01) continue;
-      dctx.globalAlpha=f;
-      dctx.beginPath(); dctx.moveTo(sx,sy); dctx.arc(sx,sy,r,aC-step*0.6,aC+step*0.6); dctx.closePath(); dctx.fill();
-    }
-    dctx.globalAlpha=1;
-  };
+  // ILUMINAÇÃO DO CONE SEM NENHUMA LINHA: luz difusa de verdade — o alpha
+  // cai suavemente (smoothstep) ao se afastar do eixo do cone, somado a
+  // uma queda radial longa; não existe borda definida em direção nenhuma,
+  // só o brilho que apaga aos poucos. A forma vem do sprite cacheado
+  // (coneSprite): um drawImage girado por cone, em vez das fatias com
+  // gradiente recalculadas a cada frame.
   // visão ao redor do jogador (curta, em todas as direções)
   cut(player.x+ox,player.y+oy,hasModifier('dark')?62:86,-Math.PI,Math.PI,.96);
   // cone de tiro do jogador — forma e alcance da arma equipada
   const pc=playerCone();
-  cutCone(player.x+ox,player.y+oy,pc.range,player.angle,pc.half,1,30);
+  drawConeSprite(dctx, coneSprite(pc.range,pc.half,'0,0,0',1), player.x+ox, player.y+oy, pc.range, player.angle);
   // cones de tiro dos bots — cada um com a forma da arma dele
   for(const b of bots){ if(b.dead)continue;
     if(b.isBoss && b.cloakT>0){ cut(b.x+ox,b.y+oy,34,-Math.PI,Math.PI,.35); continue; } // Fantasma camuflada quase some no escuro
     cut(b.x+ox,b.y+oy,b.isBoss?74:58,-Math.PI,Math.PI,.85);
     const bc=coneFor(b.weapon,false);
-    cutCone(b.x+ox,b.y+oy,bc.range,b.angle,bc.half,.92,18);
+    drawConeSprite(dctx, coneSprite(bc.range,bc.half,'0,0,0',.92), b.x+ox, b.y+oy, bc.range, b.angle);
   }
   // clarões e brilhos
   for(const f of flashes){ const s=f.r*(f.ttl/f.max); cut(f.x+ox,f.y+oy,s,-Math.PI,Math.PI,.95); }
@@ -1332,37 +1365,21 @@ function drawDarkness(shx,shy){
   if(currentMapId==='lab'){ cut(WORLD.w/2+ox,WORLD.h/2+oy,170,-Math.PI,Math.PI,.28); }
   dctx.globalCompositeOperation='source-over';
   ctx.drawImage(dark,0,0,W,H);
-  // Tingimento quente da luz do cone — também SEM fatia dura: o wedge
-  // único de antes tinha as mesmas laterais retas do recorte e reforçava
-  // a linha branca. Agora o tingimento usa as mesmas fatias difusas do
-  // cutCone (alpha cai nas laterais e no alcance), então o cone inteiro
-  // é só iluminação que apaga aos poucos, sem borda, sem arco e sem
-  // contorno em direção nenhuma. A intensidade vem das Configurações e
-  // a luz esquenta/clareia de leve por um instante quando um inimigo
-  // entra no cone — feedback sem nenhuma linha.
+  // Tingimento quente da luz do cone — também SEM fatia dura e também via
+  // sprite cacheado (antes: mais 30 fatias com gradiente em composite
+  // 'overlay' por frame). O cone inteiro continua sendo só iluminação
+  // que apaga aos poucos, sem borda, sem arco e sem contorno. A
+  // intensidade vem das Configurações e a luz esquenta/clareia de leve
+  // por um instante quando um inimigo entra no cone.
   const coneOp=(typeof settings!=='undefined' && typeof settings.coneOpacity==='number')?settings.coneOpacity:.55;
   const pulse=conePulseT>0?clamp(conePulseT/300,0,1):0; // pulso curto quando um inimigo ENTRA no cone
   const locked=!!(player.autoTarget && !player.autoTarget.dead);
-  ctx.save(); ctx.translate(ox,oy); ctx.globalCompositeOperation='overlay';
   const baseA=0.02+coneOp*0.07+pulse*0.05+(locked?0.02:0);
-  const g=ctx.createRadialGradient(player.x,player.y,20,player.x,player.y,pc.range);
-  const tintCol = locked ? '255,170,150' : '255,214,140';
-  g.addColorStop(0,'rgba('+tintCol+','+baseA+')');
-  g.addColorStop(.45,'rgba('+tintCol+','+(baseA*.66)+')');
-  g.addColorStop(.72,'rgba('+tintCol+','+(baseA*.34)+')');
-  g.addColorStop(.9,'rgba('+tintCol+','+(baseA*.12)+')');
-  g.addColorStop(1,'rgba('+tintCol+',0)');
-  ctx.fillStyle=g;
-  const tSlices=30, tStep=(pc.half*2)/tSlices;
-  for(let i=0;i<tSlices;i++){
-    const aC=player.angle-pc.half+tStep*(i+.5);
-    const u=Math.abs(aC-player.angle)/pc.half;
-    let f=1;
-    if(u>0.55){ const t=(u-0.55)/0.45; f=1-(t*t*(3-2*t)); }
-    if(f<=0.01) continue;
-    ctx.globalAlpha=f;
-    ctx.beginPath(); ctx.moveTo(player.x,player.y); ctx.arc(player.x,player.y,pc.range,aC-tStep*0.6,aC+tStep*0.6); ctx.closePath(); ctx.fill();
-  }
+  ctx.save(); ctx.translate(ox,oy); ctx.globalCompositeOperation='overlay';
+  ctx.globalAlpha=clamp(baseA*1.35,0,.22);
+  const tintSpr=coneSprite(pc.range,pc.half, locked?'255,170,150':'255,205,130', .55);
+  ctx.translate(player.x,player.y); ctx.rotate(player.angle);
+  ctx.drawImage(tintSpr,-pc.range,-pc.range,pc.range*2,pc.range*2);
   ctx.restore();
 }
 

@@ -132,7 +132,14 @@ function drawWeaponThumb(canvas,key,pal){
   paintWeapon(g,key,sc,pal||weaponSkinPalette()); g.restore();
 }
 
+/* Cache da lista de sólidos (paredes + caixas): solidAt/collide/losBlocked
+   são chamados centenas de vezes por frame (IA, balas, patrulha) e faziam
+   walls.concat(crates) — uma alocação nova por chamada — gerando coleta de
+   lixo constante e microtravamentos. O mapa só muda no genMap: cacheia lá. */
+let solidsCache=null;
+function solids(){ if(!solidsCache) solidsCache=walls.concat(crates); return solidsCache; }
 function genMap(themeId){
+  solidsCache=null;
   const theme=MAP_THEMES[themeId]||MAP_THEMES.galpao;
   // Tamanho procedural: cada mapa nasce com dimensões um pouco diferentes
   WORLD.w=randi(23,28)*100; WORLD.h=randi(17,20)*100;
@@ -182,12 +189,12 @@ function genMap(themeId){
   }
 }
 function solidAt(x,y,r){
-  const all=walls.concat(crates);
+  const all=solids();
   for(const s of all){ if(x+r>s.x && x-r<s.x+s.w && y+r>s.y && y-r<s.y+s.h) return s; }
   return null;
 }
 function collide(e){
-  const all=walls.concat(crates);
+  const all=solids();
   for(const s of all){
     const nx=clamp(e.x,s.x,s.x+s.w), ny=clamp(e.y,s.y,s.y+s.h);
     const dx=e.x-nx, dy=e.y-ny, d2=dx*dx+dy*dy;
@@ -199,7 +206,7 @@ function collide(e){
   e.x=clamp(e.x,e.r,WORLD.w-e.r); e.y=clamp(e.y,e.r,WORLD.h-e.r);
 }
 function losBlocked(x1,y1,x2,y2){
-  const all=walls.concat(crates);
+  const all=solids();
   for(const s of all){
     // segmento vs retângulo (amostragem fina é suficiente p/ paredes grossas + teste de interseção)
     if(segRect(x1,y1,x2,y2,s)) return true;

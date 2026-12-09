@@ -9,7 +9,10 @@
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;touch-action:none}
   button{font-family:inherit;cursor:pointer;min-height:44px}
-  #app{position:fixed;inset:0;display:flex;flex-direction:column}
+  /* --app-h = altura REAL visível (visualViewport, via resize() em dados.js):
+     no navegador do celular a barra de endereço muda a altura do layout e o
+     HUD ancorado em bottom ficava fora do lugar em relação ao canvas. */
+  #app{position:fixed;inset:0;height:var(--app-h,100%);display:flex;flex-direction:column}
   /* HUD top */
   #hud{position:absolute;inset:0;pointer-events:none;z-index:5;display:none}
   #hud.on{display:block}
@@ -17,8 +20,15 @@
      é informação passiva (só leitura), então fica um degrau ACIMA dos
      botões de ação — quem precisa estar no alcance do polegar direito
      são ROLAR, HAB. e RECARGA, não a contagem de balas. */
-  .hud-top{position:absolute;top:auto;left:auto;right:12px;bottom:calc(326px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));display:flex;justify-content:flex-end;align-items:flex-end;padding:0;gap:10px}
-  .hud-box{background:rgba(5,8,13,.72);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:8px 12px;backdrop-filter:blur(6px)}
+  /* A altura deriva da MESMA fórmula do arco de botões (topo do ROLAR =
+     92 + 138*escala do stick + altura dele): antes era um 326px fixo, que
+     descolava da posição dos botões quando a escala do joystick mudava
+     nas Configurações — a caixa flutuava no meio da tela. */
+  .hud-top{position:absolute;top:auto;left:auto;right:12px;bottom:calc(92px + 138px * var(--stick-scale) + 84px * var(--hud-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));display:flex;justify-content:flex-end;align-items:flex-end;padding:0;gap:10px}
+  /* SEM backdrop-filter: blur sobre o canvas animado em tela cheia obriga
+     a GPU a reprocessar o fundo a cada frame — custo alto no celular. O
+     fundo rgba(.72) sozinho já dá a mesma leitura. */
+  .hud-box{background:rgba(5,8,13,.78);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:8px 12px}
   /* Topo enxuto: SÓ a miniatura da arma + contagem de balas.
      Sem missão, sem vida/colete (foram para o anel do joystick). */
   .weapon-top{display:flex;align-items:center;gap:9px;padding:5px 11px 5px 6px;border-radius:12px;transform:scale(var(--hud-scale));transform-origin:bottom right}
@@ -55,7 +65,7 @@
   #dmgDir i{position:absolute;left:-13px;top:calc(-1 * min(37vh,37vw));font-style:normal;font-size:24px;line-height:1;color:#ff4658;text-shadow:0 0 10px rgba(255,40,60,.75)}
   body.colorblind #dmgDir i{color:#fbbf24;text-shadow:0 0 10px rgba(251,191,36,.75)}
   /* Tutorial contextual: uma dica por vez, acima dos joysticks */
-  #tutorialTip{position:absolute;left:50%;bottom:calc(238px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));transform:translateX(-50%);max-width:min(92vw,520px);background:rgba(5,10,16,.88);border:1px solid rgba(34,211,238,.55);color:#d9f6fd;border-radius:12px;padding:9px 14px;font-size:13.5px;font-weight:600;line-height:1.4;text-align:center;display:none;pointer-events:none;z-index:6}
+  #tutorialTip{position:absolute;left:50%;bottom:calc(150px + 88px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));transform:translateX(-50%);max-width:min(92vw,520px);background:rgba(5,10,16,.88);border:1px solid rgba(34,211,238,.55);color:#d9f6fd;border-radius:12px;padding:9px 14px;font-size:13.5px;font-weight:600;line-height:1.4;text-align:center;display:none;pointer-events:none;z-index:6}
   #tutorialTip.on{display:block}
   #dmgVin{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 120px rgba(255,30,50,0);transition:box-shadow .1s}
   #killfeed{position:absolute;right:14px;top:70px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
@@ -233,7 +243,7 @@
   .up-btn{flex:0 0 auto;background:var(--amber);border:none;color:#1a1000;font-weight:800;border-radius:9px;padding:7px 9px;font-family:"Chakra Petch";font-size:12px;min-width:72px;min-height:36px}
   .up-btn:disabled{opacity:.4;cursor:not-allowed}
   .points-pill{display:inline-flex;background:rgba(255,176,32,.14);border:1px solid rgba(255,176,32,.4);color:#ffd27a;border-radius:99px;padding:3px 9px;font-weight:700;font-size:12px}
-  #bossHud{position:absolute;top:108px;left:50%;transform:translateX(-50%);width:min(520px,86vw);display:none;background:rgba(30,4,10,.82);border:1px solid rgba(255,59,78,.55);border-radius:12px;padding:8px 12px;backdrop-filter:blur(6px)}
+  #bossHud{position:absolute;top:108px;left:50%;transform:translateX(-50%);width:min(520px,86vw);display:none;background:rgba(30,4,10,.88);border:1px solid rgba(255,59,78,.55);border-radius:12px;padding:8px 12px}
   #bossHud.on{display:block}
   #bossHud .bname{font-family:"Chakra Petch";font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:13px;color:#ffb3ba;display:flex;justify-content:space-between}
   #bossBarWrap{height:10px;background:#2a1218;border-radius:99px;overflow:hidden;margin-top:6px}
@@ -279,7 +289,7 @@
   .map-card.sel{border-color:var(--amber);background:rgba(255,176,32,.12)}
   .map-card.sel small{color:var(--amber)}
   #mapBanner{position:absolute;top:180px;left:50%;transform:translateX(-50%);background:rgba(5,8,13,.78);border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:5px 13px;font-size:12px;font-weight:700;letter-spacing:.04em;display:none;white-space:nowrap;pointer-events:none}
-  #hearIndicator{position:absolute;left:50%;bottom:calc(196px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));transform:translateX(-50%);display:none;align-items:center;gap:7px;background:rgba(5,8,13,.82);border:1px solid rgba(34,211,238,.45);color:#a5f3fc;border-radius:99px;padding:6px 12px;font-size:12px;font-weight:700;pointer-events:none;white-space:nowrap}
+  #hearIndicator{position:absolute;left:50%;bottom:calc(108px + 88px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));transform:translateX(-50%);display:none;align-items:center;gap:7px;background:rgba(5,8,13,.82);border:1px solid rgba(34,211,238,.45);color:#a5f3fc;border-radius:99px;padding:6px 12px;font-size:12px;font-weight:700;pointer-events:none;white-space:nowrap}
   #hearIndicator.on{display:flex}
   /* === Seletor de herói com setas + estatísticas ao lado === */
   .hero-layout{display:flex;gap:16px;align-items:flex-start}

@@ -6,8 +6,24 @@ const cv = document.getElementById('game'), ctx = cv.getContext('2d');
 const dark = document.createElement('canvas'), dctx = dark.getContext('2d');
 let W=0,H=0,DPR=1;
 /* Teto de resolução menor no celular (1.5x): menos overdraw, frame mais estável. */
-function resize(){ DPR=Math.min(devicePixelRatio||1, matchMedia('(pointer:coarse)').matches?1.5:2); W=innerWidth; H=innerHeight; cv.width=W*DPR; cv.height=H*DPR; dark.width=W; dark.height=H; ctx.setTransform(DPR,0,0,DPR,0,0); }
-addEventListener('resize',resize); resize();
+function resize(){
+  DPR=Math.min(devicePixelRatio||1, matchMedia('(pointer:coarse)').matches?1.5:2);
+  // No navegador do celular (ex.: GitHub Pages no Chrome/Safari) a barra de
+  // endereço aparece/some e MUDA a altura visível SEM mudar o layout: usar
+  // só innerHeight dessincronizava canvas e HUD (HUD ancorado no rodapé do
+  // layout, jogo na área visível). visualViewport é a área REALMENTE
+  // visível — canvas, #app (via --app-h) e os dois joysticks passam a
+  // medir a mesma tela.
+  const vv=window.visualViewport;
+  W=Math.round(vv?vv.width:innerWidth); H=Math.round(vv?vv.height:innerHeight);
+  if(W<50||H<50){ W=innerWidth; H=innerHeight; }
+  cv.width=W*DPR; cv.height=H*DPR; dark.width=W; dark.height=H; ctx.setTransform(DPR,0,0,DPR,0,0);
+  document.documentElement.style.setProperty('--app-h',H+'px');
+}
+addEventListener('resize',resize);
+if(window.visualViewport) window.visualViewport.addEventListener('resize',resize);
+addEventListener('orientationchange',()=>setTimeout(resize,80));
+resize();
 
 const TAU=Math.PI*2;
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
