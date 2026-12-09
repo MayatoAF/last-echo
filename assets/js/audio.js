@@ -1,5 +1,6 @@
-"use strict";
-/* Last Echo — ÁUDIO: sons sintetizados via WebAudio (tiros, passos usam noise/beep daqui). */
+/* Last Echo — ÁUDIO (módulo): sons sintetizados via WebAudio (tiros, passos
+   usam noise/beep daqui). Compressor master, buffer de ruído único e
+   throttle por tipo de som — Fase 1 de performance, sem mudança de timbre. */
 /* ============ AUDIO (sintetizado) ============ */
 let AC=null;
 function audio(){ if(settings && settings.sound===false) return null; if(!AC){ try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){} } if(AC&&AC.state==='suspended')AC.resume(); return AC; }
@@ -62,3 +63,6 @@ const sfx={
   dry(){ beep(1350,.035,.06,'square'); }, // tique seco: inimigo entrou no cone / tiro automático engajou
   extract(){ [523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.16,.13,'sine'),i*110)); }
 };
+
+Object.assign(globalThis,{audio,masterOut,getNoiseBuf,sfxThrottle,noise,beep,sfx});
+export { audio, masterOut, getNoiseBuf, noise, beep, sfx };

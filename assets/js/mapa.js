@@ -1,6 +1,6 @@
-"use strict";
-/* Last Echo — MAPA: temas, geração procedural do mapa, caixas de loot, passos dos bots,
-   colisão/LOS e miniaturas das armas. */
+/* Last Echo — MAPA (módulo): temas, geração procedural do mapa, caixas de
+   loot, passos dos bots e miniaturas das armas. A física (colisão contra o
+   grid espacial e raycasting de visão/tiro) vive em engine/physics.js. */
 /* ============ MUNDO E IMERSÃO: MAPAS, PASSOS E LOOT ============
    3 temas de mapa, cada um com paleta, piso, paredes e obstáculos
    próprios. O jogador escolhe o mapa inicial; as missões seguintes
@@ -11,9 +11,9 @@ const MAP_THEMES={
   lab:{id:'lab',name:'Laboratório',icon:'🧪',desc:'Salas pequenas, bancadas e divisórias de vidro. Muitos cantos, emboscada em toda porta.',floor:'#0c1210',floorAlt:'rgba(80,255,200,.026)',grid:'rgba(120,255,210,.04)',wall:'#234038',wallTop:'#356557',wallBot:'#14251f',crate:'#2e4a44',crateLine:'#4a7a6e',ambient:'lab'},
 };
 const MAP_ORDER=['galpao','rua','lab'];
-let selectedMapId='galpao'; // legado: não é mais usado para escolher mapa
-let currentMapId='galpao';
-let campaignMapSeed=Math.floor(Math.random()*99991);
+globalThis.selectedMapId='galpao'; // legado: não é mais usado para escolher mapa
+globalThis.currentMapId='galpao';
+globalThis.campaignMapSeed=Math.floor(Math.random()*99991);
 function mapTheme(){ return MAP_THEMES[currentMapId]||MAP_THEMES.galpao; }
 /* Mapa PROCEDURAL: não se escolhe. Cada missão sorteia um tema diferente
    da anterior (ordem embaralhada pela semente da campanha) e o genMap
@@ -26,8 +26,8 @@ function mapForMission(n){
   return order[Math.max(0,(n||1)-1)%order.length];
 }
 function proceduralTheme(){ return MAP_ORDER[randi(0,MAP_ORDER.length-1)]; }
-let lootCrates=[]; // {x,y,r,opened,kind,weapon,rarity,bob}
-let footstepRipples=[]; // {x,y,r,ttl,max}
+globalThis.lootCrates=[]; // {x,y,r,opened,kind,weapon,rarity,bob}
+globalThis.footstepRipples=[]; // {x,y,r,ttl,max}
 let lastStepSfxT=0;
 function rollLootKind(){
   const r=Math.random();
@@ -131,12 +131,6 @@ function drawWeaponThumb(canvas,key,pal){
   paintWeapon(g,key,sc,pal||weaponSkinPalette()); g.restore();
 }
 
-/* Cache da lista de sólidos (paredes + caixas): solidAt/collide/losBlocked
-   são chamados centenas de vezes por frame (IA, balas, patrulha) e faziam
-   walls.concat(crates) — uma alocação nova por chamada — gerando coleta de
-   lixo constante e microtravamentos. O mapa só muda no genMap: cacheia lá. */
-let solidsCache=null;
-function solids(){ if(!solidsCache) solidsCache=walls.concat(crates); return solidsCache; }
 function genMap(themeId){
   solidsCache=null;
   const theme=MAP_THEMES[themeId]||MAP_THEMES.galpao;
@@ -243,85 +237,5 @@ function genMap(themeId){
   })();
   buildWallGrid();
 }
-/* ============ GRID ESPACIAL DE PAREDES (performance) ============
-   Grade de células de 100px sobre os sólidos (paredes + caixas),
-   construída junto com o mapa em genMap. losBlocked, solidAt, collide
-   e a colisão contínua de projéteis consultam SÓ as células que
-   intersectam o retângulo da consulta, em vez de varrer todas as
-   paredes do mapa a cada teste (centenas de testes por frame). */
-const GRID_CELL=100;
-let wallGrid=null, wallGridCols=0, wallGridRows=0;
-const _gridSeen=[]; let _gridStamp=0;
-const _gridOut=[]; // array de trabalho reutilizado (não aninhar consultas)
-function buildWallGrid(){
-  solidsCache=null;
-  const all=solids();
-  wallGridCols=Math.max(1,Math.ceil(WORLD.w/GRID_CELL)); wallGridRows=Math.max(1,Math.ceil(WORLD.h/GRID_CELL));
-  wallGrid=new Map();
-  for(let i=0;i<all.length;i++){
-    const s=all[i];
-    const gx0=clamp(Math.floor(s.x/GRID_CELL),0,wallGridCols-1), gx1=clamp(Math.floor((s.x+s.w-1)/GRID_CELL),0,wallGridCols-1);
-    const gy0=clamp(Math.floor(s.y/GRID_CELL),0,wallGridRows-1), gy1=clamp(Math.floor((s.y+s.h-1)/GRID_CELL),0,wallGridRows-1);
-    for(let gy=gy0;gy<=gy1;gy++) for(let gx=gx0;gx<=gx1;gx++){
-      const k=gy*wallGridCols+gx; let arr=wallGrid.get(k); if(!arr){ arr=[]; wallGrid.set(k,arr); }
-      arr.push(i);
-    }
-  }
-  _gridSeen.length=all.length;
-}
-/* Preenche `out` (reutilizado) com os sólidos únicos das células que
-   intersectam o retângulo (x0,y0)-(x1,y1). Sem grid (mapa ainda não
-   gerado), cai para a lista completa — comportamento idêntico ao antigo. */
-function solidsInRect(x0,y0,x1,y1,out){
-  out.length=0;
-  const all=solids();
-  if(!wallGrid){ for(const s of all) out.push(s); return out; }
-  _gridStamp++;
-  const gx0=clamp(Math.floor(Math.min(x0,x1)/GRID_CELL),0,wallGridCols-1), gx1=clamp(Math.floor(Math.max(x0,x1)/GRID_CELL),0,wallGridCols-1);
-  const gy0=clamp(Math.floor(Math.min(y0,y1)/GRID_CELL),0,wallGridRows-1), gy1=clamp(Math.floor(Math.max(y0,y1)/GRID_CELL),0,wallGridRows-1);
-  for(let gy=gy0;gy<=gy1;gy++) for(let gx=gx0;gx<=gx1;gx++){
-    const arr=wallGrid.get(gy*wallGridCols+gx); if(!arr) continue;
-    for(const i of arr){ if(_gridSeen[i]!==_gridStamp){ _gridSeen[i]=_gridStamp; out.push(all[i]); } }
-  }
-  return out;
-}
-function solidAt(x,y,r){
-  const near=solidsInRect(x-r,y-r,x+r,y+r,_gridOut);
-  for(const s of near){ if(x+r>s.x && x-r<s.x+s.w && y+r>s.y && y-r<s.y+s.h) return s; }
-  return null;
-}
-function collide(e){
-  // Margem de 1 raio extra na consulta: o empurrão de um sólido pode
-  // encostar a entidade num vizinho — ele precisa estar na lista.
-  const m=e.r+2;
-  const near=solidsInRect(e.x-m-e.r,e.y-m-e.r,e.x+m+e.r,e.y+m+e.r,_gridOut).slice();
-  for(const s of near){
-    const nx=clamp(e.x,s.x,s.x+s.w), ny=clamp(e.y,s.y,s.y+s.h);
-    const dx=e.x-nx, dy=e.y-ny, d2=dx*dx+dy*dy;
-    if(d2 < e.r*e.r){
-      if(d2===0){ e.y=s.y-e.r-0.1; continue; }
-      const d=Math.sqrt(d2); e.x=nx+dx/d*e.r; e.y=ny+dy/d*e.r;
-    }
-  }
-  e.x=clamp(e.x,e.r,WORLD.w-e.r); e.y=clamp(e.y,e.r,WORLD.h-e.r);
-}
-function losBlocked(x1,y1,x2,y2){
-  // Só os sólidos das células sob a caixa do segmento podem cruzá-lo.
-  const near=solidsInRect(x1,y1,x2,y2,_gridOut);
-  for(const s of near){
-    // segmento vs retângulo (amostragem fina é suficiente p/ paredes grossas + teste de interseção)
-    if(segRect(x1,y1,x2,y2,s)) return true;
-  }
-  return false;
-}
-function segRect(x1,y1,x2,y2,r){
-  if(x1>r.x&&x1<r.x+r.w&&y1>r.y&&y1<r.y+r.h) return true;
-  if(x2>r.x&&x2<r.x+r.w&&y2>r.y&&y2<r.y+r.h) return true;
-  return segSeg(x1,y1,x2,y2,r.x,r.y,r.x+r.w,r.y)||segSeg(x1,y1,x2,y2,r.x+r.w,r.y,r.x+r.w,r.y+r.h)||
-         segSeg(x1,y1,x2,y2,r.x+r.w,r.y+r.h,r.x,r.y+r.h)||segSeg(x1,y1,x2,y2,r.x,r.y+r.h,r.x,r.y);
-}
-function segSeg(x1,y1,x2,y2,x3,y3,x4,y4){
-  const d=(x2-x1)*(y4-y3)-(y2-y1)*(x4-x3); if(d===0)return false;
-  const t=((x3-x1)*(y4-y3)-(y3-y1)*(x4-x3))/d, u=((x3-x1)*(y2-y1)-(y3-y1)*(x2-x1))/d;
-  return t>=0&&t<=1&&u>=0&&u<=1;
-}
+
+Object.assign(globalThis,{MAP_THEMES,MAP_ORDER,mapTheme,mapForMission,proceduralTheme,rollLootKind,spawnLootCrates,openLootCrate,playFootstep,rectFree,paintWeapon,drawWeaponThumb,genMap});

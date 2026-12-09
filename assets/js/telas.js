@@ -1,6 +1,7 @@
-"use strict";
-/* Last Echo — TELAS: navegação entre telas, recompensas, seleção de herói, novo jogo
-   em abas, ligações dos botões e inicialização. */
+/* Last Echo — TELAS (módulo): navegação entre telas, recompensas, seleção
+   de herói, novo jogo, ligações dos botões e inicialização. A gravação dos
+   saves passa por systems/save.js (createSaveRecord: schema v: 2 +
+   validação) e a leitura por loadSaves/persistSaves do mesmo módulo. */
 /* ============ NAVEGAÇÃO ENTRE TELAS ============ */
 const OVERLAY_IDS=['menuScreen','newGameScreen','survivalScreen','savesScreen','settingsScreen','aboutScreen','rewardsScreen','completeScreen','overScreen','pauseScreen'];
 function hideAllOverlays(){ for(const id of OVERLAY_IDS){ const el=$(id); if(el){ el.style.display='none'; el.classList.add('hidden'); } } }
@@ -405,7 +406,7 @@ function saveCurrentProgress(){
   if(pendingSaved) return;
   const name=($('saveNameInput').value||'').trim() || ('Missão '+(pendingNextMission-1)+' concluída');
   const saves=loadSaves();
-  saves.push({v: SAVE_SCHEMA_VERSION, id:Date.now()+'-'+Math.random().toString(36).slice(2,7), name:name, mission:pendingNextMission, totalKills:totalKills, score:Math.round(score), diffIdx:diffIdx, savedAt:Date.now(), ability:selectedAbility, upgrades:Object.assign({},upgrades), upgradePoints:upgradePoints, hero:selectedHero, level:playerLevel, xp:playerXp, carriedWeapon:carriedLoadout?{weapon:carriedLoadout.weapon,rarity:carriedLoadout.rarity||'comum'}:null, weapon:carriedLoadout?carriedLoadout.weapon:'pistol', weaponRarity:carriedLoadout?(carriedLoadout.rarity||'comum'):'comum'});
+  saves.push(createSaveRecord({id:Date.now()+'-'+Math.random().toString(36).slice(2,7), name:name, mission:pendingNextMission, totalKills:totalKills, score:Math.round(score), diffIdx:diffIdx, savedAt:Date.now(), ability:selectedAbility, upgrades:Object.assign({},upgrades), upgradePoints:upgradePoints, hero:selectedHero, level:playerLevel, xp:playerXp, carriedWeapon:carriedLoadout?{weapon:carriedLoadout.weapon,rarity:carriedLoadout.rarity||'comum'}:null, weapon:carriedLoadout?carriedLoadout.weapon:'pistol', weaponRarity:carriedLoadout?(carriedLoadout.rarity||'comum'):'comum'}));
   persistSaves(saves); pendingSaved=true;
   $('saveFeedback').classList.add('on');
   const sb=$('btnSaveProgress'); sb.disabled=true; sb.textContent='✓ Salvo';
@@ -590,3 +591,5 @@ drawMenuBg();
   /* Estado inicial consistente */
   applyGroup('hero');
 })();
+
+Object.assign(globalThis,{hideAllOverlays,showOverlay,refreshMenuMeta,renderRewards,renderHeroSkinGrid,renderWeaponSkinGrid,renderAchievementsList,refreshSurvivalScreen,fmtDate,renderSaves,syncDiffUI,applyA11ySettings,syncSettingsUI,renderMapGrid,renderAllMapGrids,renderAllHeroGrids,renderAllAbilityGrids,renderAbilityGrid,renderHeroGrid,drawHeroThumb,heroStatsHTML,renderHeroDetailInto,selectHero,cycleHero,renderHeroCarousels,renderUpgradeList,renderAllUpgradeUI,openScreen,buildNgSummary,showNgTab,bindTabBar,startGame,loadSave,missionComplete,saveCurrentProgress,goNextMission,gameOver,pauseGame,resumeGame,toMenu,drawMenuBg});
