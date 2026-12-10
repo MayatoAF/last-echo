@@ -116,20 +116,13 @@
         <div class="stat"><b id="survRecKills">0</b><span>recorde · abates</span></div>
         <div class="stat"><b id="survRecScore">0</b><span>recorde · pontos</span></div>
       </div>
-      <div class="grid" style="margin-top:4px">
-        <div class="feat"><div class="ic">🌊</div><div><b>Ondas sem fim</b><span>Cada onda traz mais bots, com mais vida. Limpe a onda para ganhar fôlego, um pouco de vida e munição antes da próxima.</span></div></div>
-        <div class="feat"><div class="ic">👑</div><div><b>Boss a cada 5 ondas</b><span>Na onda 5, 10, 15… um boss entra junto. Derrotar ele rende XP e suprimentos, como na campanha.</span></div></div>
-        <div class="feat"><div class="ic">🎲</div><div><b>Modificador por onda</b><span>A partir da onda 2, cada onda sorteia um modificador: Apagão, bots acelerados ou sem colete. Ele vale só naquela onda.</span></div></div>
-        <div class="feat"><div class="ic">🏆</div><div><b>Recorde neste aparelho</b><span>Sua melhor onda, abates e pontos ficam guardados aqui e no menu. Herói, habilidade e aprimoramentos da campanha valem também na sobrevivência.</span></div></div>
-      </div>
       <div class="field" style="margin-top:6px"><label>Dificuldade da sobrevivência</label></div>
       <div class="diffrow" id="survivalDiffRow" style="margin-top:0">
         <button class="diff" data-d="0">Recruta<small>Bots mais lentos e imprecisos</small></button>
         <button class="diff sel" data-d="1">Operador<small>O desafio equilibrado</small></button>
         <button class="diff" data-d="2">Fantasma<small>Bots rápidos, precisos e agressivos</small></button>
       </div>
-      <div class="proc-note" style="margin-top:8px"><b>🗺️ Mapa procedural</b><br>Cada partida de Sobrevivência gera um mapa novo — tema, corredores e coberturas diferentes a cada vez.</div>
-      <p class="sub" style="font-size:13px;margin:8px 0 0">Herói atual: <strong id="survHeroName">Operador</strong> · Habilidade fixa dele: <strong id="survAbilityName">Granada Frag</strong> — troque o herói na tela de Novo Jogo ou ao cumprir uma missão da campanha (a habilidade muda junto).</p>
+      <p class="sub" style="font-size:13px;margin:8px 0 0">Herói: <strong id="survHeroName">Operador</strong> · <strong id="survAbilityName">Granada Frag</strong></p>
       <button class="cta" id="btnStartSurvival">🌊 Começar a onda 1</button>
       <button class="ghost" data-back="menu">Voltar ao menu</button>
     </div>
@@ -145,8 +138,6 @@
         <div class="stat"><b id="dailyBestScore">—</b><span>melhor pontuação · hoje</span></div>
       </div>
       <div id="dailyConfigBox" style="display:flex;flex-direction:column;gap:6px;margin:6px 0"></div>
-      <div class="proc-note" style="margin-top:8px"><b>🗺️ Seed do dia</b><br><span id="dailySeedTxt">—</span> O mapa nasce sempre igual hoje: mesmo tema, corredores e coberturas. Amanhã é outro contrato.</div>
-      <div id="dailyHistoryBox" style="margin-top:10px"></div>
       <button class="cta" id="btnStartDaily">📅 Iniciar o Contrato de hoje</button>
       <button class="ghost" data-back="menu">Voltar ao menu</button>
     </div>

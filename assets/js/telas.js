@@ -76,40 +76,22 @@ function refreshDailyScreen(){
   if($('dailyDate')) $('dailyDate').textContent=cfg.date.split('-').reverse().join('/');
   if($('dailyBestTime')) $('dailyBestTime').textContent=(rec && rec.bestTime>0)?fmtMissionTime(rec.bestTime):'—';
   if($('dailyBestScore')) $('dailyBestScore').textContent=(rec && rec.bestScore>0)?rec.bestScore:'—';
-  if($('dailySeedTxt')) $('dailySeedTxt').textContent='Seed: '+cfg.seed+' · Tema: '+(MAP_THEMES[cfg.theme]?MAP_THEMES[cfg.theme].name:cfg.theme)+'.';
   const box=$('dailyConfigBox');
   if(box){
     box.innerHTML='';
     const hero=HEROES[cfg.hero]||HEROES.operador, ab=ABILITIES[heroAbilityKey(cfg.hero)]||ABILITIES.grenade;
     const rows=[
-      {icon:hero.icon,label:'Herói travado',title:hero.name+' · '+ab.icon+' '+ab.name,desc:hero.desc},
-      {icon:'🔫',label:'Arma inicial travada',title:WEAPONS[cfg.weapon].name+' · Comum',desc:WEAPONS[cfg.weapon].coneDesc+'. Drops e acessórios durante a missão continuam valendo.'},
-      {icon:'🗺️',label:'Mapa travado',title:(MAP_THEMES[cfg.theme]?MAP_THEMES[cfg.theme].icon+' ':'')+(MAP_THEMES[cfg.theme]?MAP_THEMES[cfg.theme].name:cfg.theme),desc:'Gerado da seed do dia — o mesmo para todos hoje.'},
-      {icon:cfg.modifier?cfg.modifier.icon:'🎲',label:'Modificador travado',title:cfg.modifier?cfg.modifier.name:'Sem modificador',desc:cfg.modifier?cfg.modifier.desc:'Contrato limpo hoje: sem modificador ativo.'},
-      {icon:'🎯',label:'Objetivo',title:'Eliminação + Boss',desc:'Elimine os bots, derrote o boss e extraia. Tempo e pontuação entram no histórico do dia.'}
+      {icon:hero.icon,title:'Herói — '+hero.name+' · '+ab.icon+' '+ab.name},
+      {icon:'🔫',title:'Arma inicial — '+WEAPONS[cfg.weapon].name+' · Comum'},
+      {icon:'🗺️',title:'Mapa — '+(MAP_THEMES[cfg.theme]?MAP_THEMES[cfg.theme].icon+' ':'')+(MAP_THEMES[cfg.theme]?MAP_THEMES[cfg.theme].name:cfg.theme)},
+      {icon:cfg.modifier?cfg.modifier.icon:'🎲',title:'Modificador — '+(cfg.modifier?cfg.modifier.name:'Sem modificador')}
     ];
     for(const r of rows){
       const row=document.createElement('div'); row.className='sum-row';
       const sic=document.createElement('div'); sic.className='sic'; sic.textContent=r.icon;
       const stx=document.createElement('div'); stx.className='stxt';
-      const b=document.createElement('b'); b.textContent=r.label+' — '+r.title;
-      const sp=document.createElement('span'); sp.textContent=r.desc;
-      stx.appendChild(b); stx.appendChild(sp); row.appendChild(sic); row.appendChild(stx); box.appendChild(row);
-    }
-  }
-  const hist=$('dailyHistoryBox');
-  if(hist){
-    hist.innerHTML='';
-    const days=Object.keys(dailyHistory||{}).sort().reverse().slice(0,7);
-    const title=document.createElement('div'); title.className='arsenal-title'; title.textContent='🗓️ Histórico neste aparelho'; hist.appendChild(title);
-    if(!days.length){ const p=document.createElement('p'); p.className='step-hint'; p.textContent='Nenhum contrato jogado ainda — o de hoje é o primeiro.'; hist.appendChild(p); }
-    for(const d of days){
-      const r=dailyHistory[d]; const row=document.createElement('div'); row.className='sum-row';
-      const sic=document.createElement('div'); sic.className='sic'; sic.textContent=r.completed?'✓':'·';
-      const stx=document.createElement('div'); stx.className='stxt';
-      const b=document.createElement('b'); b.textContent=d.split('-').reverse().join('/')+(r.completed?' — cumprido':' — não cumprido');
-      const sp=document.createElement('span'); sp.textContent=(r.bestTime>0?('Melhor tempo: '+fmtMissionTime(r.bestTime)+' · '):'')+'Melhor pontuação: '+(r.bestScore||0)+' · '+(r.attempts||0)+' tentativa(s)';
-      stx.appendChild(b); stx.appendChild(sp); row.appendChild(sic); row.appendChild(stx); hist.appendChild(row);
+      const b=document.createElement('b'); b.textContent=r.title;
+      stx.appendChild(b); row.appendChild(sic); row.appendChild(stx); box.appendChild(row);
     }
   }
 }
