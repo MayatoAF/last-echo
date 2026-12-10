@@ -56,26 +56,23 @@
      para abaixo do mini-mapa e a barra do boss desce junto (ver abaixo). */
   #minimap{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:12px;width:120px;height:120px;border:1px solid rgba(255,255,255,.14);border-radius:12px;background:rgba(5,8,13,.55);pointer-events:none}
   @media(max-width:640px){ #minimap{width:104px;height:104px} }
-  #objective{position:absolute;top:64px;left:50%;transform:translateX(-50%);background:rgba(5,8,13,.78);border:1px solid rgba(46,224,111,.4);color:#c8f7da;border-radius:99px;padding:7px 16px;font-size:13px;font-weight:600;display:none;white-space:normal;text-align:center;max-width:min(92vw,560px);line-height:1.35}
+  /* Pílula do objetivo: canto esquerdo, ABAIXO do mini-mapa, em todas
+     as larguras — nunca centralizada, nunca por cima de outra informação.
+     Alinhada à esquerda com o mini-mapa (left:12px) e com o mesmo estilo
+     de fundo/borda de antes; o texto pode quebrar em até 3 linhas sem
+     cobrir nada, porque a barra do boss e o banner do mapa ficam abaixo
+     do pior caso da pílula (3 linhas ≈ 67px de altura). */
+  #objective{position:absolute;top:calc(12px + env(safe-area-inset-top,0px) + 120px + 8px);left:12px;transform:none;background:rgba(5,8,13,.78);border:1px solid rgba(46,224,111,.4);color:#c8f7da;border-radius:99px;padding:7px 16px;font-size:13px;font-weight:600;display:none;white-space:normal;text-align:left;max-width:min(92vw,560px);line-height:1.35}
   #objective.mod{border-color:rgba(255,176,32,.55);color:#ffe1a8}
-  /* Empilhamento do topo em telas até 860px: a pílula do objetivo é larga
-     e centralizada, então em qualquer largura abaixo de ~824px ela cruzaria
-     o mini-mapa (ex.: a 700px a pílula começa em x=70 e o mini-mapa vai
-     até x=132). Abaixo do mini-mapa ela fica (base 12px + altura dele +
-     8px de folga) e a barra do boss e o banner do mapa descem para
-     200px (≤640px) ou 215px (641–860px), sempre somando o safe-area,
-     abaixo do pior caso da pílula (3 linhas ≈ 67px de altura). O banner do
-     mapa só aparece na abertura da missão e a barra do boss só depois que
-     o boss nasce, então os dois nunca estão visíveis ao mesmo tempo apesar
-     de dividirem a mesma faixa. Acima de 860px a pílula cabe ao lado do
-     mini-mapa e o layout original é mantido. A escala de HUD
-     (--hud-scale) não afeta esse posicionamento: ela só escala a caixa de
-     arma/munição e os botões de ação, ancorados embaixo. */
-  @media(max-width:860px){
-    #objective{top:calc(12px + env(safe-area-inset-top,0px) + 120px + 8px)}
-    #bossHud{top:calc(215px + env(safe-area-inset-top,0px))}
-    #mapBanner{top:calc(215px + env(safe-area-inset-top,0px))}
-  }
+  /* Empilhamento do topo (todas as larguras): mini-mapa → pílula do
+     objetivo → barra do boss / banner do mapa. A barra do boss e o banner
+     dividem a mesma faixa (215px no desktop, 200px em ≤640px), mas nunca
+     estão visíveis ao mesmo tempo: o banner só aparece na abertura da
+     missão e a barra do boss só depois que o boss nasce. O safe-area é
+     somado em todos os tops, então as folgas não mudam com notch. A
+     escala de HUD (--hud-scale) não afeta esse posicionamento: ela só
+     escala a caixa de arma/munição e os botões de ação, ancorados
+     embaixo. */
   @media(max-width:640px){
     #objective{top:calc(12px + env(safe-area-inset-top,0px) + 104px + 8px)}
     #bossHud{top:calc(200px + env(safe-area-inset-top,0px))}
@@ -276,7 +273,7 @@
   .up-btn{flex:0 0 auto;background:var(--amber);border:none;color:#1a1000;font-weight:800;border-radius:9px;padding:7px 9px;font-family:"Chakra Petch";font-size:12px;min-width:72px;min-height:36px}
   .up-btn:disabled{opacity:.4;cursor:not-allowed}
   .points-pill{display:inline-flex;background:rgba(255,176,32,.14);border:1px solid rgba(255,176,32,.4);color:#ffd27a;border-radius:99px;padding:3px 9px;font-weight:700;font-size:12px}
-  #bossHud{position:absolute;top:108px;left:50%;transform:translateX(-50%);width:min(520px,86vw);display:none;background:rgba(30,4,10,.88);border:1px solid rgba(255,59,78,.55);border-radius:12px;padding:8px 12px}
+  #bossHud{position:absolute;top:calc(215px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:min(520px,86vw);display:none;background:rgba(30,4,10,.88);border:1px solid rgba(255,59,78,.55);border-radius:12px;padding:8px 12px}
   #bossHud.on{display:block}
   #bossHud .bname{font-family:"Chakra Petch";font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:13px;color:#ffb3ba;display:flex;justify-content:space-between}
   #bossBarWrap{height:10px;background:#2a1218;border-radius:99px;overflow:hidden;margin-top:6px}
@@ -321,7 +318,7 @@
   .map-card small{font-weight:700;font-size:10px;letter-spacing:.06em;text-transform:uppercase}
   .map-card.sel{border-color:var(--amber);background:rgba(255,176,32,.12)}
   .map-card.sel small{color:var(--amber)}
-  #mapBanner{position:absolute;top:180px;left:50%;transform:translateX(-50%);background:rgba(5,8,13,.78);border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:5px 13px;font-size:12px;font-weight:700;letter-spacing:.04em;display:none;white-space:nowrap;pointer-events:none}
+  #mapBanner{position:absolute;top:calc(215px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);background:rgba(5,8,13,.78);border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:5px 13px;font-size:12px;font-weight:700;letter-spacing:.04em;display:none;white-space:nowrap;pointer-events:none}
   #hearIndicator{position:absolute;left:50%;bottom:calc(108px + 88px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));transform:translateX(-50%);display:none;align-items:center;gap:7px;background:rgba(5,8,13,.82);border:1px solid rgba(34,211,238,.45);color:#a5f3fc;border-radius:99px;padding:6px 12px;font-size:12px;font-weight:700;pointer-events:none;white-space:nowrap}
   #hearIndicator.on{display:flex}
   /* === Seletor de herói com setas + estatísticas ao lado === */
