@@ -296,7 +296,7 @@ function openScreen(name){
   else if(name==='saves'){ renderSaves(); showOverlay('savesScreen'); }
   else if(name==='rewards'){ renderRewards(); showOverlay('rewardsScreen'); }
   else if(name==='settings'){ syncSettingsUI(); showOverlay('settingsScreen'); }
-  else if(name==='about'){ showOverlay('aboutScreen'); }
+  else if(name==='about'){ bindPixButton(); showOverlay('aboutScreen'); }
   drawMenuBg();
 }
 /* ============ NOVO JOGO EM ABAS ============
@@ -574,25 +574,65 @@ $('btnAbout').addEventListener('click',()=>openScreen('about'));
    para a área de transferência, com fallback para o método antigo
    (textarea + execCommand) quando o clipboard não está disponível. */
 const PIX_COPIA_COLA='00020126580014BR.GOV.BCB.PIX0136c987ee7c-cc2c-4f00-8e5e-0c286c2c21e75204000053039865802BR5924Mayato Antunes Francisco6009SAO PAULO62140510Q1gxq5Xuzs6304BB26';
+/* Feedback do botão: mostra a mensagem e restaura o botão após ~3,5s. */
+function pixFeedbackUI(ok,msg){
+  const btn=$('btnCopyPix'), fb=$('pixFeedback'), box=$('pixCodeBox');
+  if(btn){ btn.textContent=ok?'✓ Código Pix copiado!':'☕ Copiar código Pix'; btn.disabled=!!ok; }
+  if(fb){ fb.textContent=msg||'✓ Código Pix copiado! Cole no app do seu banco. Valeu demais!'; fb.style.display='block'; }
+  if(box && !ok){ box.value=PIX_COPIA_COLA; box.style.display='block'; }
+  clearTimeout(pixFeedbackUI._t);
+  pixFeedbackUI._t=setTimeout(()=>{ if(btn){ btn.textContent='☕ Copiar código Pix'; btn.disabled=false; } if(fb) fb.style.display='none'; },3500);
+}
+function pixCopyDone(ok){
+  if(ok) pixFeedbackUI(true);
+  else pixFeedbackUI(false,'Não consegui copiar automaticamente — toque e segure no código abaixo para copiar manualmente.');
+}
+/* Fallback com textarea: precisa de focus() + setSelectionRange para o
+   execCommand('copy') funcionar no Chrome Android / WebView, onde um
+   textarea invisível e sem foco falha silenciosamente. Retorna true/false. */
+function copyPixFallback(){
+  try{
+    const ta=document.createElement('textarea');
+    ta.value=PIX_COPIA_COLA;
+    ta.setAttribute('readonly','');
+    ta.style.position='fixed'; ta.style.top='0'; ta.style.left='0';
+    ta.style.width='2em'; ta.style.height='2em'; ta.style.padding='0';
+    ta.style.border='none'; ta.style.outline='none'; ta.style.boxShadow='none';
+    ta.style.background='transparent'; ta.style.opacity='0.01';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.setSelectionRange(0,ta.value.length);
+    let ok=false;
+    try{ ok=document.execCommand('copy'); }catch(e){ ok=false; }
+    // Alguns navegadores só copiam com a seleção ativa no elemento focado.
+    if(!ok && window.getSelection){ try{ const r=document.createRange(); r.selectNodeContents(ta); const sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(r); ok=document.execCommand('copy'); }catch(e){} }
+    document.body.removeChild(ta);
+    return !!ok;
+  }catch(e){ return false; }
+}
 function copyPixCode(){
-  const done=()=>{
-    const btn=$('btnCopyPix'), fb=$('pixFeedback');
-    if(btn){ btn.textContent='✓ Código Pix copiado!'; btn.disabled=true; }
-    if(fb) fb.style.display='block';
-    setTimeout(()=>{ if(btn){ btn.textContent='☕ Copiar código Pix'; btn.disabled=false; } if(fb) fb.style.display='none'; },3500);
-  };
-  if(navigator.clipboard && navigator.clipboard.writeText){
-    navigator.clipboard.writeText(PIX_COPIA_COLA).then(done).catch(()=>copyPixFallback(done));
-  } else copyPixFallback(done);
+  // Feedback imediato: o usuário vê que o toque foi registrado mesmo
+  // que a cópia assíncrona demore ou falhe.
+  const btn=$('btnCopyPix');
+  if(btn){ btn.textContent='⏳ Copiando…'; btn.disabled=true; }
+  const finish=()=>pixCopyDone(true);
+  const fail=()=>{ try{ pixCopyDone(copyPixFallback()); }catch(e){ pixCopyDone(false); } };
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      let p=null;
+      try{ p=navigator.clipboard.writeText(PIX_COPIA_COLA); }catch(e){ p=null; }
+      if(p && p.then) p.then(finish).catch(fail);
+      else fail();
+    } else fail();
+  }catch(e){ fail(); }
 }
-function copyPixFallback(done){
-  const ta=document.createElement('textarea');
-  ta.value=PIX_COPIA_COLA; ta.style.position='fixed'; ta.style.opacity='0';
-  document.body.appendChild(ta); ta.select();
-  try{ document.execCommand('copy'); }catch(e){}
-  document.body.removeChild(ta); done();
+/* Binding robusto: atribuição direta (sem duplicar listener) + rebinding
+   toda vez que a tela Sobre abre, caso o botão seja recriado. */
+function bindPixButton(){
+  const b=$('btnCopyPix');
+  if(b) b.onclick=copyPixCode;
 }
-{ const b=$('btnCopyPix'); if(b) b.addEventListener('click',copyPixCode); }
+bindPixButton();
 document.querySelectorAll('[data-back="menu"]').forEach(b=>b.addEventListener('click',()=>openScreen('menu')));
 $('btnSaveProgress').addEventListener('click',saveCurrentProgress);
 $('btnNextMission').addEventListener('click',goNextMission);
