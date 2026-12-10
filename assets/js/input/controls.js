@@ -1,10 +1,10 @@
 /* Last Echo — INPUT (input/controls.js): abstração unificada de entrada —
    teclado/mouse e os dois joysticks touch — exposta como uma intenção
-   normalizada: getIntent() devolve { moveVec, aimAngle, aiming, actions }.
+   normalizada: getIntent() devolve { moveVec, aimAngle, aiming }.
    Os listeners discretos (rolar, habilidade, recarregar, pausar, Enter)
    continuam aqui, como sempre estiveram no bloco de input do jogo. */
 /* ============ INPUT ============ */
-globalThis.keys={}; globalThis.mouse={x:W/2,y:H/3,down:false};
+globalThis.keys={}; globalThis.mouse={x:W/2,y:H/3};
 addEventListener('keydown',e=>{
   const k=(e.key||'').toLowerCase(), code=(e.code||'').toLowerCase();
   const typing = document.activeElement && document.activeElement.tagName==='INPUT';
@@ -23,11 +23,11 @@ addEventListener('keydown',e=>{
   } else if(state==='pause' && (k==='p'||e.key==='Escape')) resumeGame();
 });
 addEventListener('keyup',e=>{ const k=(e.key||'').toLowerCase(), code=(e.code||'').toLowerCase(); keys[k]=false; if(code) keys[code]=false; });
-addEventListener('blur',()=>{ for(const k in keys) keys[k]=false; mouse.down=false; });
+addEventListener('blur',()=>{ for(const k in keys) keys[k]=false; });
 addEventListener('pointermove',e=>{ if(e.pointerType==='mouse'||!e.pointerType){ mouse.x=e.clientX; mouse.y=e.clientY; } });
-cv.addEventListener('pointerdown',e=>{ if(e.pointerType==='mouse'){ mouse.down=true; mouse.x=e.clientX; mouse.y=e.clientY; audio(); } });
-document.getElementById('stage').addEventListener('pointerdown',e=>{ if(e.pointerType==='mouse'){ mouse.down=true; mouse.x=e.clientX; mouse.y=e.clientY; audio(); } });
-addEventListener('pointerup',e=>{ if(e.pointerType==='mouse') mouse.down=false; });
+// Um só listener de clique do mouse: #stage é o pai direto do canvas e o
+// canvas ocupa 100% dele — o evento borbulha e chegava duas vezes.
+document.getElementById('stage').addEventListener('pointerdown',e=>{ if(e.pointerType==='mouse'){ mouse.x=e.clientX; mouse.y=e.clientY; audio(); } });
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 
 /* Touch joysticks */
@@ -122,9 +122,7 @@ export function getIntent(origin, camPos){
     if(rMag>.2) aimAngle=Math.atan2(joy.R.y,joy.R.x);
     else if(!isTouch && camPos) aimAngle=Math.atan2(mouse.y-(origin.y-camPos.y), mouse.x-(origin.x-camPos.x));
   }
-  return { moveVec:moveVec, aimAngle:aimAngle, aiming:aiming,
-    actions:{ roll:!!(keys[' ']||keys['space']), ability:!!(keys['q']||keys['keyq']), reload:!!keys['r'], pause:!!(keys['p']||keys['escape']),
-      moveTouch:{x:joy.L.x,y:joy.L.y}, aimTouch:{x:joy.R.x,y:joy.R.y} } };
+  return { moveVec:moveVec, aimAngle:aimAngle, aiming:aiming };
 }
 export { inputVec };
 Object.assign(globalThis,{inputVec,getIntent});

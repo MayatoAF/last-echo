@@ -25,6 +25,12 @@ globalThis.mapBannerUntil=0; // banner do mapa: só nos primeiros segundos da mi
    cada spawnMission; a extração é anotada em missionComplete(). */
 globalThis.missionReplay=null; // {route:[],kills:[],bossDeath,extract,t,world:{w,h},walls:[]}
 globalThis.tutStep=-1; globalThis.tutT=0; globalThis.tutStartAngle=0;
+/* Referências DOM cacheadas uma vez (módulos ES são diferidos: o DOM já
+   existe quando este módulo avalia) — tutorialUpdate/refreshObjective
+   não fazem mais getElementById a cada chamada. */
+const elTutorialTip=document.getElementById('tutorialTip');
+const elObjective=document.getElementById('objective');
+const elMapBanner=document.getElementById('mapBanner');
 globalThis.vitalsShownUntil=0; globalThis.lastVitalsHp=null; globalThis.lastVitalsAr=null;
 /* ============ POOLS DE OBJETOS (performance) ============
    Projéteis e partículas nascem e morrem toda hora; em vez de criar um
@@ -200,7 +206,7 @@ function spawnSurvivalWave(){
   const ew=getEffWeapon(player.weapon); player.mag=ew.mag; if(player.reserve!==Infinity) player.reserve+=ew.mag;
   const s=freeSpot(280); pickups.push(makePickup(Math.random()<.5?'medkit':'ammo',s.x,s.y));
   // 2 caixas de loot novas por onda, sem apagar as fechadas que sobraram
-  { const before=lootCrates.length; for(let li=0;li<2;li++){ const ls=freeSpot(300); if(!solidAt(ls.x,ls.y,22)){ const kind=rollLootKind(); const c={x:ls.x,y:ls.y,r:17,opened:false,kind:kind,bob:rand(0,TAU),weapon:null,rarity:'comum',attachment:'none'}; if(kind==='weapon'){ const pool=['smg','rifle','shotgun','dmr','dual','launcher']; c.weapon=pool[randi(0,pool.length-1)]; c.rarity=rollRarity(); c.attachment=rollAttachment(); } lootCrates.push(c); } } if(lootCrates.length===before){} }
+  { for(let li=0;li<2;li++){ const ls=freeSpot(300); if(!solidAt(ls.x,ls.y,22)){ const kind=rollLootKind(); const c={x:ls.x,y:ls.y,r:17,opened:false,kind:kind,bob:rand(0,TAU),weapon:null,rarity:'comum',attachment:'none'}; if(kind==='weapon'){ const pool=['smg','rifle','shotgun','dmr','dual','launcher']; c.weapon=pool[randi(0,pool.length-1)]; c.rarity=rollRarity(); c.attachment=rollAttachment(); } lootCrates.push(c); } } }
   spawnProt=1.2;
   showBanner('🌊 Onda '+survivalWave, activeModifier?('Modificador: '+activeModifier.icon+' '+activeModifier.name+' — '+activeModifier.desc):'Elimine todos os bots da onda');
   feed('🌊 Onda '+survivalWave+' — '+count+' bot(s)'+(survivalWave%5===0?' + BOSS':''));
@@ -233,7 +239,7 @@ function startDailyRun(){
    defesa, onda da sobrevivência e o modificador ativo. */
 let _lastObjKey=null; // dirty checking do objetivo: último texto renderizado
 function refreshObjective(){
-  const el=document.getElementById('objective'); if(!el) return;
+  const el=elObjective; if(!el) return;
   if(state!=='play'||!player){ if(el.style.display!=='none') el.style.display='none'; return; }
   let txt='';
   const modTag=activeModifier?(' · '+activeModifier.icon+' '+activeModifier.name):'';
@@ -260,7 +266,7 @@ function refreshObjective(){
   // do mapa de volta a display:block — a pílula "🏭 Galpão / 🌃 Rua" ficava
   // flutuando pra sempre no meio da tela (top:180px), por cima do cone.
   // Agora ele só fica visível dentro da janela de abertura da missão.
-  const mb2=document.getElementById('mapBanner'); if(mb2 && performance.now()>mapBannerUntil && mb2.style.display!=='none') mb2.style.display='none';
+  const mb2=elMapBanner; if(mb2 && performance.now()>mapBannerUntil && mb2.style.display!=='none') mb2.style.display='none';
   const modOn = !!activeModifier && gameMode==='campaign' && missionType!=='elim' || !!activeModifier && missionPhase!=='extract';
   if(el._modOn!==modOn){ el._modOn=modOn; el.classList.toggle('mod', modOn); }
   if(el.style.display!=='block') el.style.display='block';
@@ -328,11 +334,10 @@ function useAbility(){
 
 /* ============ COMBATE ============ */
 function startReload(e){
-  const w=isPlayerWeapon(e)?getEffWeapon(e.weapon):WEAPONS[e.weapon];
+  const w=e===player?getEffWeapon(e.weapon):WEAPONS[e.weapon];
   if(e.reloading>0||e.mag>=w.mag||e.reserve===0) return;
   e.reloading=w.reload; e.reloadTotal=w.reload; if(e===player) sfx.reload();
 }
-function isPlayerWeapon(e){ return e===player; }
 /* ============ BOSS SNIPER — TIRO DO LASER ============
    Disparado por bot-ai.js quando o laser da Fantasma termina de
    mirar (~1s). Um único projétil de DMR rápido, com dano de boss,
@@ -557,7 +562,7 @@ const TUT_STEPS=[
   '⚠ Os cones dos bots revelam onde eles estão olhando. Não cruze um cone de frente — flanqueie pela cobertura.'
 ];
 function tutorialUpdate(dt){
-  const el=document.getElementById('tutorialTip'); if(!el) return;
+  const el=elTutorialTip; if(!el) return;
   if(tutStep<0||!player){ el.classList.remove('on'); return; }
   tutT+=dt;
   el.textContent=TUT_STEPS[tutStep]; el.classList.add('on');
@@ -584,8 +589,6 @@ function showBanner(h,p){ const b=document.getElementById('banner'); document.ge
    inimigo entra nesse cone (sem parede no meio), a arma dispara sozinha
    na cadência dela. Fora do cone, ninguém atira: nem você, nem os bots. */
 function playerCone(){ const c=coneForBlend(player.weapon, player.aimBlend||0); const h=HEROES[selectedHero]; if(h){ c.range*=h.coneMult||1; c.half*=h.coneHalfMult||1; } if(hasModifier('dark')) c.range*=.78; return c; }
-function viewRange(){ return playerCone().range; }
-function viewHalf(){ return playerCone().half; }
 function enemyInView(b){
   if(!b || b.dead) return false;
   if(b.isBoss && b.cloakT>0 && dist(player,b)>110) return false; // Fantasma camuflada não é travada de longe
@@ -603,7 +606,7 @@ function playerUpdate(dt){
   if(player.rollCd>0)player.rollCd-=dt*1000; if(player.abilityCd>0)player.abilityCd-=dt*1000;
   if(player.shieldT>0)player.shieldT-=dt*1000; if(player.adrenT>0)player.adrenT-=dt*1000;
   if(player.reloading>0){ player.reloading-=dt*1000; if(player.reloading<=0){ const w=getEffWeapon(player.weapon); const need=w.mag-player.mag; const take=player.reserve===Infinity?need:Math.min(need,player.reserve); player.mag+=take; if(player.reserve!==Infinity)player.reserve-=take; updateHUD(); } }
-  const intent=getIntent(); // input/controls.js: intenção unificada (moveVec, aimAngle, actions)
+  const intent=getIntent(player,cam); // input/controls.js: intenção unificada (moveVec, aimAngle, aiming) — uma só chamada por frame
   player.aiming = intent.aiming;
   // Fechamento gradual do cone: o blend anda até 1 (mirando fechado) ou
   // volta a 0 na velocidade da arma — Mira Laser fecha bem mais rápido.
@@ -629,7 +632,7 @@ function playerUpdate(dt){
     if(!player._dustT || performance.now()-player._dustT>280){ player._dustT=performance.now(); spawnParts(player.x,player.y,1,'#9aa7b8',26,320); }
   }
   // mira: controls.js resolve joystick/mouse para um único ângulo
-  const aimNow=getIntent(player,cam).aimAngle;
+  const aimNow=intent.aimAngle;
   if(aimNow!==null) player.angle=aimNow;
   // tiro AUTOMÁTICO: inimigo no campo de visão = arma atirando sozinha.
   // Vale para TODAS as armas (inclusive pistola, escopeta e DMR, que eram
@@ -937,5 +940,5 @@ setInterval(()=>{ if(state==='play') updateHUD(); },200);
 /* Publica a API deste módulo para os demais (telas, IA, renderer, controls)
    e arranca o loop principal (engine/loop.js: rAF + dt com clamp de 0.05 +
    pausa automática ao trocar de aba). */
-Object.assign(globalThis,{snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,doRoll,useAbility,startReload,isPlayerWeapon,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,spawnParts,showBanner,playerCone,viewRange,viewHalf,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,syncCooldownButtons,updateHUD});
+Object.assign(globalThis,{snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,spawnParts,showBanner,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,syncCooldownButtons,updateHUD});
 startLoop(update, draw);

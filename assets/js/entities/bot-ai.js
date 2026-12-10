@@ -5,7 +5,8 @@
 function spawnBot(wk,hpMult,speedMult,minDist){
   const D=DIFFS[diffIdx];
   const s=freeSpot(minDist||560);
-  const b={x:s.x,y:s.y,r:15,hp:Math.round(rand(55,85)*D.eHp*(hpMult||1)),maxhp:85,angle:rand(0,TAU),
+  const hp=Math.round(rand(55,85)*D.eHp*(hpMult||1));
+  const b={x:s.x,y:s.y,r:15,hp:hp,maxhp:hp,angle:rand(0,TAU),
     weapon:wk, mag:WEAPONS[wk].mag, reloading:0, lastShot:rand(0,400), burst:0, burstWait:0,
     state:'patrol', tx:s.x, ty:s.y, waitT:rand(0,1500), lastSeen:null, alertT:0, react:0, strafe:Math.random()<.5?1:-1, strafeT:0,
     speed:rand(105,130)*D.eSpeed*(speedMult||1)*modifierSpeedMult(), dead:false, stepPhase:rand(0,TAU),
@@ -121,8 +122,8 @@ function botSeesPlayer(b){
 }
 function botUpdate(b,dt){
   if(b.dead) return;
-  const D=DIFFS[diffIdx], w=WEAPONS[b.weapon];
-  if(b.reloading>0){ b.reloading-=dt*1000; if(b.reloading<=0){ const need=w.mag-b.mag, take=Math.min(need, 999); b.mag+=take; } }
+  const D=DIFFS[diffIdx];
+  if(b.reloading>0){ b.reloading-=dt*1000; if(b.reloading<=0){ const need=WEAPONS[b.weapon].mag-b.mag, take=Math.min(need, 999); b.mag+=take; } }
   if(b.stunT>0){ b.stunT-=dt*1000; if(Math.random()<dt*8) spawnParts(b.x+rand(-10,10),b.y-12,1,'#22d3ee',60,200); return; }
   if(b.isBoss){
     if(b.cloakT>0)b.cloakT-=dt*1000; if(b.shieldT>0)b.shieldT-=dt*1000;
@@ -209,7 +210,7 @@ function botUpdate(b,dt){
     // já garante ângulo + alcance do cone; aqui é a trava final do disparo)
     if(sees && b.react>D.eReact*(hasModifier('fast')?0.55:1) && targetInCone(b.x,b.y,b.angle,player.x,player.y,botCone(b),80) && !losBlockedFull(b.x,b.y,player.x,player.y)){
       if(b.burstWait>0){ b.burstWait-=dt*1000; }
-      else { shoot(b,false); b.burst++; const maxBurst=w.auto?randi(3,6):1; if(b.burst>=maxBurst){ b.burst=0; b.burstWait=rand(380,800)/ (diffIdx===2?1.5:1); } }
+      else { shoot(b,false); b.burst++; const w=WEAPONS[b.weapon], maxBurst=w.auto?randi(3,6):1; if(b.burst>=maxBurst){ b.burst=0; b.burstWait=rand(380,800)/ (diffIdx===2?1.5:1); } }
     }
     if(b.mag===0) startReload(b);
   } else if(b.state==='alert' && b.lastSeen){

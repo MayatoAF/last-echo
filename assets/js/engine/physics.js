@@ -59,7 +59,7 @@ function collide(e){
   // Margem de 1 raio extra na consulta: o empurrão de um sólido pode
   // encostar a entidade num vizinho — ele precisa estar na lista.
   const m=e.r+2;
-  const near=solidsInRect(e.x-m-e.r,e.y-m-e.r,e.x+m+e.r,e.y+m+e.r,_gridOut).slice();
+  const near=solidsInRect(e.x-m-e.r,e.y-m-e.r,e.x+m+e.r,e.y+m+e.r,_gridOut);
   for(const s of near){
     const nx=clamp(e.x,s.x,s.x+s.w), ny=clamp(e.y,s.y,s.y+s.h);
     const dx=e.x-nx, dy=e.y-ny, d2=dx*dx+dy*dy;
@@ -107,4 +107,4 @@ function steamBlocksSegment(x1,y1,x2,y2){
 function losBlockedFull(x1,y1,x2,y2){ return losBlocked(x1,y1,x2,y2) || steamBlocksSegment(x1,y1,x2,y2); }
 
 export { solids, buildWallGrid, solidsInRect, solidAt, collide, losBlocked, losBlockedFull, steamBlocksSegment, segRect, segSeg, GRID_CELL };
-Object.assign(globalThis,{solids,buildWallGrid,solidsInRect,solidAt,collide,losBlocked,losBlockedFull,steamBlocksSegment,segRect,segSeg});
+Object.assign(globalThis,{solids,buildWallGrid,solidAt,collide,losBlocked,losBlockedFull,steamBlocksSegment});

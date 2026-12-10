@@ -85,7 +85,7 @@
       </div>
 
       <!-- Herói: seletor com setas, miniatura + estatísticas ao lado, habilidade FIXA -->
-      <section class="tab-panel" data-ngpanel="hero">
+      <section class="tab-panel">
         <h3 class="step-title">Herói</h3>
         <p class="step-hint">Use as <strong>setas ◀ ▶</strong> para trocar de operador. As estatísticas mudam junto — e cada herói tem uma <strong>habilidade fixa</strong>, que é só dele.</p>
         <div class="hero-layout">
@@ -99,22 +99,9 @@
           </div>
           <div class="hero-detail" id="heroDetail"></div>
         </div>
-        <div id="heroGrid" style="display:none"></div>
-        <div id="abilityGrid" style="display:none"></div>
       </section>
 
       <button class="cta" id="startBtn">▶ Iniciar — Missão 1</button>
-
-      <!-- Contêineres usados pelo restante do jogo (dificuldade, pontos,
-           resumo): ficam ocultos aqui — nada disso aparece nesta tela. -->
-      <div style="display:none">
-        <div id="ngTabs"></div>
-        <div id="diffRow"></div>
-        <div id="mapGrid"></div>
-        <span id="newGamePoints"></span>
-        <div id="newGameUpgrades"></div>
-        <div id="summaryList"></div>
-      </div>
 
       <button class="ghost" data-back="menu" style="margin-top:10px">Voltar ao menu</button>
     </div>
@@ -142,7 +129,6 @@
         <button class="diff" data-d="2">Fantasma<small>Bots rápidos, precisos e agressivos</small></button>
       </div>
       <div class="proc-note" style="margin-top:8px"><b>🗺️ Mapa procedural</b><br>Cada partida de Sobrevivência gera um mapa novo — tema, corredores e coberturas diferentes a cada vez.</div>
-      <div id="survMapGrid" style="display:none"></div>
       <p class="sub" style="font-size:13px;margin:8px 0 0">Herói atual: <strong id="survHeroName">Operador</strong> · Habilidade fixa dele: <strong id="survAbilityName">Granada Frag</strong> — troque o herói na tela de Novo Jogo ou ao cumprir uma missão da campanha (a habilidade muda junto).</p>
       <button class="cta" id="btnStartSurvival">🌊 Começar a onda 1</button>
       <button class="ghost" data-back="menu">Voltar ao menu</button>

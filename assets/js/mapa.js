@@ -11,7 +11,6 @@ const MAP_THEMES={
   lab:{id:'lab',name:'Laboratório',icon:'🧪',desc:'Salas pequenas, bancadas e divisórias de vidro. Muitos cantos, emboscada em toda porta.',floor:'#0c1210',floorAlt:'rgba(80,255,200,.026)',grid:'rgba(120,255,210,.04)',wall:'#234038',wallTop:'#356557',wallBot:'#14251f',crate:'#2e4a44',crateLine:'#4a7a6e',ambient:'lab'},
 };
 const MAP_ORDER=['galpao','rua','lab'];
-globalThis.selectedMapId='galpao'; // legado: não é mais usado para escolher mapa
 globalThis.currentMapId='galpao';
 globalThis.campaignMapSeed=Math.floor(Math.random()*99991);
 function mapTheme(){ return MAP_THEMES[currentMapId]||MAP_THEMES.galpao; }

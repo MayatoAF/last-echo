@@ -39,12 +39,6 @@
   .ammo-top .res{font-size:10.5px;color:var(--muted);letter-spacing:.07em;text-transform:uppercase;margin-top:3px}
   #ammoBox.low .mag{color:var(--red)}
   .arsenal-title{font-family:"Chakra Petch";font-weight:700;letter-spacing:.1em;text-transform:uppercase;font-size:11px;color:var(--amber);margin:10px 0 5px}
-  .arsenal{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-  @media(max-width:640px){.arsenal{grid-template-columns:repeat(2,1fr)} .arsenal .witem:last-child{grid-column:span 2}}
-  .witem{background:#0d1320;border:1px solid var(--line);border-radius:10px;padding:6px 5px 7px;text-align:center}
-  .witem canvas{width:100%;height:30px;display:block}
-  .witem b{display:block;font-family:"Chakra Petch";font-size:11px;letter-spacing:.03em;margin-top:3px;text-transform:uppercase}
-  .witem span{display:block;font-size:10.5px;color:var(--muted);margin-top:1px;line-height:1.3}
   #reloadHint{color:var(--amber);font-weight:700;font-size:12px;letter-spacing:.06em;text-transform:uppercase;display:none}
   /* Mini-mapa ao vivo (HUD): canto superior esquerdo. Translúcido para
      não atrapalhar o jogo e com pointer-events:none herdado do #hud:
@@ -152,10 +146,6 @@
   .feat .ic{font-size:17px;line-height:1.1}
   .feat b{display:block;font-size:12.5px}
   .feat span{font-size:11.5px;color:var(--muted);line-height:1.35;display:block;margin-top:1px}
-  .controls{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;font-size:12px;color:var(--muted);margin:8px 0 2px}
-  @media(max-width:560px){.controls{grid-template-columns:1fr}}
-  .controls div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed #1c2738;padding:3px 0}
-  kbd{background:#1a2436;border:1px solid #2b3a52;border-bottom-width:2px;border-radius:6px;padding:1px 6px;font-family:"Chakra Petch";font-size:11px;color:#fff;white-space:nowrap}
   .diffrow{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px}
   .diff{flex:1;min-width:110px;border:1px solid var(--line);background:#0d1320;color:var(--ink);border-radius:10px;padding:7px 8px;font-weight:700;font-family:"Chakra Petch";letter-spacing:.03em}
   .diff small{display:block;font-family:Inter;font-weight:500;color:var(--muted);font-size:10.5px;margin-top:2px;letter-spacing:0}
@@ -167,7 +157,6 @@
   .stat{background:#0d1320;border:1px solid var(--line);border-radius:11px;padding:8px;text-align:center}
   .stat b{font-family:"Chakra Petch";font-size:20px;display:block}
   .stat span{font-size:10px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
-  #overScreen,#winScreen{display:none}
   .hidden{display:none!important}
   /* === Menu principal / sub-telas === */
   .menu-actions{display:flex;flex-direction:column;gap:7px;margin-top:14px}
@@ -220,8 +209,6 @@
      Uma aba para cada opção (Herói, Dificuldade, Mapa, Habilidade,
      Aprimoramentos, Arsenal e Resumo): só o conteúdo da aba aberta
      aparece — o mapa mora na aba dele, não fica preso no topo. */
-  #newGameScreen .tab-panel{animation:stepIn .18s ease}
-  @keyframes stepIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
   .step-title{font-family:"Chakra Petch";font-size:16px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;margin:0 0 2px}
   .step-hint{color:var(--muted);font-size:12px;line-height:1.4;margin:0 0 8px}
   .step-hint strong{color:var(--ink)}
@@ -341,14 +328,6 @@
   .vitals-center span{font-size:9.5px;letter-spacing:.14em;color:var(--muted);font-weight:700;margin-top:2px}
   .vitals-center small{font-size:11.5px;color:#7dd7f5;font-weight:700;margin-top:3px;font-family:"Chakra Petch"}
   /* === Mapas / Mundo e Imersão === */
-  .map-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0 2px}
-  @media(max-width:560px){.map-grid{grid-template-columns:1fr}}
-  .map-card{text-align:left;background:#0d1320;border:1px solid var(--line);border-radius:11px;padding:9px 10px;color:var(--ink)}
-  .map-card b{font-family:"Chakra Petch";font-size:13px;display:flex;gap:8px;align-items:center}
-  .map-card span{font-size:11.5px;color:var(--muted);line-height:1.35;display:block;margin-top:3px}
-  .map-card small{font-weight:700;font-size:10px;letter-spacing:.06em;text-transform:uppercase}
-  .map-card.sel{border-color:var(--amber);background:rgba(255,176,32,.12)}
-  .map-card.sel small{color:var(--amber)}
   #mapBanner{position:absolute;top:calc(232px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);background:rgba(5,8,13,.78);border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:5px 13px;font-size:12px;font-weight:700;letter-spacing:.04em;display:none;white-space:nowrap;pointer-events:none}
   #hearIndicator{position:absolute;left:50%;bottom:calc(108px + 88px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));transform:translateX(-50%);display:none;align-items:center;gap:7px;background:rgba(5,8,13,.82);border:1px solid rgba(34,211,238,.45);color:#a5f3fc;border-radius:99px;padding:6px 12px;font-size:12px;font-weight:700;pointer-events:none;white-space:nowrap}
   #hearIndicator.on{display:flex}
@@ -394,11 +373,6 @@
   body:not(.touch).playing #touch{display:block}
   body:not(.touch) .stick,body:not(.touch) #btnReload{display:none}
   @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
-  /* === Novo jogo em 4 abas === */
-  #ngTabs .tab-btn{padding:7px 6px;font-size:12px}
-  @media(max-width:420px){
-    #ngTabs .tab-btn{font-size:11px;padding:6px 4px;letter-spacing:0}
-  }
   /* Separadores visuais entre as seções dentro da mesma aba */
   #newGameScreen .step-title{margin-top:14px}
   #newGameScreen .step-title:first-child{margin-top:0}

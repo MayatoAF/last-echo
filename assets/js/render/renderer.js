@@ -124,6 +124,9 @@ function blitWorldCache(cache,scale){
 }
 
 /* ============ RENDER ============ */
+/* Frustum culling simples: fora da viewport (+80px de margem) a entidade
+   nem entra no canvas — evita chamadas de desenho fora da tela. */
+function inView(x,y,m){ const mm=(typeof m==='number')?m:80; return x>=cam.x-mm && x<=cam.x+W+mm && y>=cam.y-mm && y<=cam.y+H+mm; }
 function draw(){
   ctx.clearRect(0,0,W,H);
   const shx=rand(-cam.shake,cam.shake), shy=rand(-cam.shake,cam.shake);
@@ -137,7 +140,7 @@ function draw(){
   // ondas dos passos: anéis fracos na posição de quem anda por perto
   for(const r of footstepRipples){ const a=clamp(r.ttl/r.max,0,1)*.4; ctx.strokeStyle='rgba(125,215,245,'+a+')'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(r.x,r.y,r.r,0,TAU); ctx.stroke(); }
   // caixas de loot: caixa militar dourada pulsante (aberta fica apagada)
-  for(const c of lootCrates){ const bobY=c.opened?0:Math.sin(c.bob)*2.5;
+  for(const c of lootCrates){ if(!inView(c.x,c.y)) continue; const bobY=c.opened?0:Math.sin(c.bob)*2.5;
     ctx.save(); ctx.translate(c.x,c.y+bobY);
     ctx.fillStyle='rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(0,11,16,5,0,0,TAU); ctx.fill();
     if(c.opened){ ctx.globalAlpha=.38; ctx.fillStyle='#4a3a14'; roundRect(-16,-12,32,24,4); ctx.fill(); ctx.strokeStyle='#6b5518'; ctx.lineWidth=1.5; roundRect(-16,-12,32,24,4); ctx.stroke(); ctx.fillStyle='#8a6d1f'; ctx.font='700 9px "Chakra Petch"'; ctx.textAlign='center'; ctx.fillText('ABERTA',0,3); }
@@ -153,6 +156,7 @@ function draw(){
   // objetos táticos do mapa: disjuntores (amarelo = ligado, vermelho
   // piscando = ala apagada) e tubulações/extintores de vapor
   if(typeof mapProps!=='undefined') for(const p of mapProps){
+    if(!inView(p.x,p.y)) continue;
     ctx.save(); ctx.translate(p.x,p.y);
     ctx.fillStyle='rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(0,10,14,5,0,0,TAU); ctx.fill();
     if(p.type==='breaker'){
@@ -179,7 +183,7 @@ function draw(){
     ctx.fillStyle='#2ee06f'; ctx.font='700 26px Inter'; ctx.textAlign='center'; ctx.fillText('⬆',extract.x,extract.y+9);
     ctx.font='700 12px "Chakra Petch"'; ctx.fillText('EXTRAÇÃO',extract.x,extract.y+extract.r+18); }
   // pickups
-  for(const p of pickups){ const bobY=Math.sin(p.bob)*3;
+  for(const p of pickups){ if(!inView(p.x,p.y)) continue; const bobY=Math.sin(p.bob)*3;
     ctx.save(); ctx.translate(p.x,p.y+bobY);
     ctx.fillStyle='rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(0,10,13,5,0,0,TAU); ctx.fill();
     if(p.kind==='medkit'){ ctx.fillStyle='#e8eef6'; roundRect(-11,-11,22,22,5); ctx.fill(); ctx.fillStyle='#ff3b4e'; ctx.fillRect(-3,-8,6,16); ctx.fillRect(-8,-3,16,6); }
@@ -210,7 +214,7 @@ function draw(){
     if(missionPhase==='clear'){ ctx.fillStyle='#e8eef6'; ctx.font='700 12px "Chakra Petch"'; ctx.textAlign='center'; ctx.fillText(Math.max(0,Math.ceil(defendTimer))+'s',dp.x,dp.y-dp.r-20); }
   }
   // itens de inteligência da coleta: maleta brilhante com pulso
-  for(const ci of collectItems){ if(ci.taken) continue; const bobY=Math.sin(ci.bob)*3;
+  for(const ci of collectItems){ if(ci.taken) continue; if(!inView(ci.x,ci.y)) continue; const bobY=Math.sin(ci.bob)*3;
     ctx.save(); ctx.translate(ci.x,ci.y+bobY);
     ctx.strokeStyle='rgba(255,176,32,'+(.55+Math.sin(ci.bob*1.4)*.25)+')'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,17+Math.sin(ci.bob*1.4)*2,0,TAU); ctx.stroke();
     ctx.fillStyle='#3a2c07'; roundRect(-11,-8,22,16,3); ctx.fill(); ctx.strokeStyle='#ffb020'; ctx.lineWidth=1.6; roundRect(-11,-8,22,16,3); ctx.stroke();
@@ -246,9 +250,10 @@ function draw(){
     ctx.fillStyle='#ffb020'; ctx.font='900 13px Inter'; ctx.textAlign='center';
     ctx.fillText('🔒', d.x+d.w/2, d.y+d.h/2+5);
   }
-  // corpos
-  for(const b of bots) if(b.dead) drawAgent(b,true);
-  for(const b of bots) if(!b.dead) drawAgent(b,false);
+  // bots: um só passe (antes eram dois); corpos e vivos desenham na
+  // ordem do array — a sobreposição eventual de um corpo sobre um bot
+  // vivo é o único efeito colateral aceito desta fusão.
+  for(const b of bots){ if(!inView(b.x,b.y)) continue; drawAgent(b,b.dead); }
   if(player) drawPlayer();
   // alvo travado pelo disparo automático: cantoneiras vermelhas no inimigo
   if(player && player.autoTarget && !player.autoTarget.dead){
@@ -262,7 +267,7 @@ function draw(){
     ctx.stroke();
   }
   // granadas no ar / no chão prestes a explodir
-  for(const g of grenades){ const blink=g.fuse<260?(Math.sin(performance.now()/40)>0?'#ff3b4e':'#ffb020'):'#ffb020'; ctx.fillStyle='#1f2937'; ctx.beginPath(); ctx.arc(g.x,g.y,7,0,TAU); ctx.fill(); ctx.fillStyle=blink; ctx.beginPath(); ctx.arc(g.x,g.y,3,0,TAU); ctx.fill(); ctx.strokeStyle='rgba(255,59,78,.5)'; ctx.beginPath(); ctx.arc(g.x,g.y,16+Math.sin(performance.now()/90)*3,0,TAU); ctx.stroke(); }
+  for(const g of grenades){ if(!inView(g.x,g.y)) continue; const blink=g.fuse<260?(Math.sin(performance.now()/40)>0?'#ff3b4e':'#ffb020'):'#ffb020'; ctx.fillStyle='#1f2937'; ctx.beginPath(); ctx.arc(g.x,g.y,7,0,TAU); ctx.fill(); ctx.fillStyle=blink; ctx.beginPath(); ctx.arc(g.x,g.y,3,0,TAU); ctx.fill(); ctx.strokeStyle='rgba(255,59,78,.5)'; ctx.beginPath(); ctx.arc(g.x,g.y,16+Math.sin(performance.now()/90)*3,0,TAU); ctx.stroke(); }
   // balas
   ctx.fillStyle='#ffe9a8';
   for(const bl of bullets){ ctx.beginPath(); ctx.arc(bl.x,bl.y,1.7,0,TAU); ctx.fill(); ctx.strokeStyle='rgba(255,200,60,.35)'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(bl.x,bl.y); ctx.lineTo(bl.x-bl.vx*.016,bl.y-bl.vy*.016); ctx.stroke(); }

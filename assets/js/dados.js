@@ -113,7 +113,6 @@ const ABILITIES={
   adren:{name:'Adrenalina',icon:'💉',cd:16000,desc:'Por 5s: +45% de velocidade e cadência de tiro muito mais rápida. Para limpar a sala ou fugir.'},
 };
 globalThis.selectedAbility=(settings && settings.ability && ABILITIES[settings.ability])?settings.ability:'grenade';
-ABILITIES.grenade.unlock=1; ABILITIES.shield.unlock=2; ABILITIES.emp.unlock=3; ABILITIES.adren.unlock=4;
 /* ============ HERÓIS, NÍVEL E XP ============
    Cada herói tem uma PASSIVA própria. XP vem de abates (+25), do boss
    (+150) e da missão cumprida (+80); subir de nível libera heróis,
@@ -141,7 +140,7 @@ globalThis.heroBrowseKey='operador'; // herói MOSTRADO no carrossel (pode ser u
 const MAX_LEVEL=10;
 globalThis.playerLevel=1; globalThis.playerXp=0;
 function xpForLevel(l){ return Math.round(110*Math.pow(l,1.35)); }
-function unlocksAtLevel(l){ const out=[]; for(const k of Object.keys(HEROES)) if(HEROES[k].unlock===l) out.push('herói '+HEROES[k].name); for(const k of Object.keys(ABILITIES)) if((ABILITIES[k].unlock||1)===l) out.push(ABILITIES[k].name); for(const d of UPGRADE_DEFS) if((d.unlock||1)===l) out.push('aprimoramento '+d.name); return out; }
+function unlocksAtLevel(l){ const out=[]; for(const k of Object.keys(HEROES)) if(HEROES[k].unlock===l) out.push('herói '+HEROES[k].name); for(const d of UPGRADE_DEFS) if((d.unlock||1)===l) out.push('aprimoramento '+d.name); return out; }
 function gainXp(n){ if(playerLevel>=MAX_LEVEL) return; playerXp+=n; let leveled=false; while(playerLevel<MAX_LEVEL && playerXp>=xpForLevel(playerLevel)){ playerXp-=xpForLevel(playerLevel); playerLevel++; leveled=true; } if(leveled) onLevelUp(); persistProgression(); }
 function onLevelUp(){ const un=unlocksAtLevel(playerLevel); beep(660,.1,.13,'sine'); setTimeout(()=>beep(990,.14,.13,'sine'),90); feed('⭐ NÍVEL '+playerLevel+'!'+(un.length?' Liberou: '+un.join(', '):'')); showBanner('⭐ Nível '+playerLevel, un.length?('Novo: '+un.join(' · ')):'+4 de vida máxima'); if(player && !player.dead){ player.maxhp+=4; player.hp=Math.min(player.maxhp,player.hp+10); } }
 function rollCdTotal(){ const h=HEROES[selectedHero]; return Math.round(2200*((h&&h.rollMult)||1)); }

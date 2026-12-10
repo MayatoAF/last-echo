@@ -153,7 +153,6 @@ function renderSaves(){
   }
 }
 function syncDiffUI(){
-  document.querySelectorAll('#diffRow .diff').forEach(d=>d.classList.toggle('sel',+d.dataset.d===diffIdx));
   document.querySelectorAll('#settingsDiffRow .diff').forEach(d=>d.classList.toggle('sel',+d.dataset.d===settings.difficulty));
   document.querySelectorAll('#survivalDiffRow .diff').forEach(d=>d.classList.toggle('sel',+d.dataset.d===diffIdx));
 }
@@ -178,12 +177,8 @@ function syncSettingsUI(){
 /* As grades de herói/habilidade aparecem em dois lugares (abas do Novo
    Jogo e abas da Missão Cumprida) — escolher num lugar atualiza todos,
    para nunca divergirem. */
-function renderMapGrid(elId){ /* mapa procedural: sem seletor */ }
-function renderAllMapGrids(){}
 function renderAllHeroGrids(){ renderHeroCarousels(); }
 function renderAllAbilityGrids(){ renderHeroCarousels(); }
-function renderAbilityGrid(elId){ /* habilidade fixa do herói: sem seletor */ }
-function renderHeroGrid(elId){ renderHeroCarousels(); }
 /* === Miniatura top-down do herói (carrossel) === */
 function drawHeroThumb(canvas, heroKey){
   if(!canvas) return; const g=canvas.getContext('2d'); const Wc=canvas.width, Hc=canvas.height;
@@ -290,49 +285,14 @@ function renderAllUpgradeUI(){
 }
 function openScreen(name){
   if(name==='menu'){ state='menu'; showOverlay('menuScreen'); refreshMenuMeta(); }
-  else if(name==='newgame'){ resetCampaignProgression(); showOverlay('newGameScreen'); syncDiffUI(); renderAllHeroGrids(); renderAllAbilityGrids(); renderAllUpgradeUI(); renderAllMapGrids(); showNgTab('hero'); }
-  else if(name==='survival'){ refreshSurvivalScreen(); renderAllMapGrids(); showOverlay('survivalScreen'); }
+  else if(name==='newgame'){ resetCampaignProgression(); showOverlay('newGameScreen'); syncDiffUI(); renderAllHeroGrids(); renderAllAbilityGrids(); renderAllUpgradeUI(); }
+  else if(name==='survival'){ refreshSurvivalScreen(); showOverlay('survivalScreen'); }
   else if(name==='daily'){ refreshDailyScreen(); showOverlay('dailyScreen'); }
   else if(name==='saves'){ renderSaves(); showOverlay('savesScreen'); }
   else if(name==='rewards'){ renderRewards(); showOverlay('rewardsScreen'); }
   else if(name==='settings'){ syncSettingsUI(); showOverlay('settingsScreen'); }
   else if(name==='about'){ bindPixButton(); showOverlay('aboutScreen'); }
   drawMenuBg();
-}
-/* ============ NOVO JOGO EM ABAS ============
-   Uma aba para cada opção: Herói, Dificuldade, Mapa, Habilidade,
-   Aprimoramentos, Arsenal e Resumo. Só a aba aberta aparece. */
-function buildNgSummary(){
-  const el=$('summaryList'); if(!el) return;
-  syncAbilityToHero();
-  const h=HEROES[selectedHero]||HEROES.operador, ab=ABILITIES[heroAbilityKey(selectedHero)]||ABILITIES.grenade, df=DIFFS[diffIdx]||DIFFS[1];
-  const mt=MISSION_TYPES[missionTypeFor(1)]||MISSION_TYPES.elim, boss=bossForMission(1);
-  const rows=[
-    {icon:h.icon,label:'Herói',title:h.name+' · Habilidade fixa: '+ab.name,desc:h.desc+' Habilidade dele: '+ab.icon+' '+ab.name+' — '+ab.desc,tab:'hero'},
-    {icon:'🎚️',label:'Dificuldade',title:df.name,desc:diffIdx===0?'Bots mais lentos e imprecisos.':diffIdx===2?'Bots rápidos, precisos e agressivos.':'O desafio equilibrado.',tab:'diff'},
-    {icon:'🗺️',label:'Mapa',title:'Procedural — Missão 1',desc:'Gerado na hora para esta missão: tema, tamanho, corredores e coberturas sorteados. Cada missão seguinte gera um mapa diferente. 6 caixas de loot espalhadas para explorar.',tab:'diff'},
-    {icon:'🔫',label:'Arma inicial',title:'Pistola P9 · Comum',desc:'Campanha nova sempre começa de pistola — as armas melhores (e o drop do boss) você pega no mapa e leva para as missões seguintes.'},
-    {icon:mt.icon,label:'Missão 1',title:mt.name+' · Boss: '+boss.name,desc:mt.desc+' Boss: '+boss.title+' — '+boss.abilityName+'.'},
-    {icon:'⭐',label:'Progressão',title:'Nível 1 · 0 pontos de aprimoramento',desc:'Abates, bosses e missões rendem XP. Aprimoramentos você compra com os pontos que ganhar, na tela de Missão Cumprida.'}
-  ];
-  el.innerHTML='';
-  for(const r of rows){
-    const row=document.createElement('div'); row.className='sum-row';
-    const sic=document.createElement('div'); sic.className='sic'; sic.textContent=r.icon;
-    const stx=document.createElement('div'); stx.className='stxt';
-    const b=document.createElement('b'); b.textContent=r.label+' — '+r.title;
-    const sp=document.createElement('span'); sp.textContent=r.desc;
-    stx.appendChild(b); stx.appendChild(sp);
-    row.appendChild(sic); row.appendChild(stx);
-    if(r.tab){ const ed=document.createElement('button'); ed.className='sum-edit'; ed.textContent='Alterar'; ed.addEventListener('click',()=>showNgTab(r.tab)); row.appendChild(ed); }
-    el.appendChild(row);
-  }
-}
-function showNgTab(key){
-  document.querySelectorAll('#ngTabs .tab-btn').forEach(b=>b.classList.toggle('sel',b.dataset.ngtab===key));
-  document.querySelectorAll('#newGameScreen [data-ngpanel]').forEach(p=>p.classList.toggle('hidden',p.dataset.ngpanel!==key));
-  if(key==='summary') buildNgSummary();
-  const ov=$('newGameScreen'); if(ov) ov.scrollTop=0;
 }
 /* Abas compactas genéricas: clicar numa aba mostra SÓ o painel dela. */
 function bindTabBar(barEl,panelScope,btnAttr,panelAttr){
@@ -547,10 +507,8 @@ function resumeGame(){ state='play'; hideAllOverlays(); }
 function toMenu(){ state='menu'; $('hud').classList.remove('on'); document.body.classList.remove('playing'); $('objective').style.display='none'; openScreen('menu'); }
 function drawMenuBg(){ /* fundo escuro simples atrás do menu */ ctx.fillStyle='#04060a'; ctx.fillRect(0,0,W,H); }
 
-$('diffRow').addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b)return; diffIdx=+b.dataset.d; settings.difficulty=diffIdx; persistSettings(); syncDiffUI(); });
 $('settingsDiffRow').addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b)return; settings.difficulty=+b.dataset.d; diffIdx=settings.difficulty; persistSettings(); syncDiffUI(); });
 $('startBtn').addEventListener('click',startGame);
-document.querySelectorAll('#ngTabs .tab-btn').forEach(b=>b.addEventListener('click',()=>showNgTab(b.dataset.ngtab)));
 bindTabBar(document.querySelector('#completeScreen .tabs-bar'),$('completeScreen'),'data-ctab','data-cpanel');
 $('retryBtn').addEventListener('click',()=>{ if(isDailyRun) startDailyRun(); else if(gameMode==='survival') startSurvivalGame(); else startGame(); });
 $('btnDailyMenu').addEventListener('click',()=>openScreen('daily'));
@@ -644,117 +602,9 @@ bindToggle('setMinimap','minimap');
 { const tb=$('setTutorial'); if(tb) tb.addEventListener('click',()=>{ settings.tutorialDone=false; persistSettings(); tb.textContent='✓ Na próxima missão'; setTimeout(()=>{ tb.textContent='Rever'; },1800); }); }
 { const bindScale=(rowId,attr,key)=>{ const row=$(rowId); if(!row) return; row.addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b) return; settings[key]=parseFloat(b.dataset[attr]); persistSettings(); syncSettingsUI(); }); };
   bindScale('hudScaleRow','hs','hudScale'); bindScale('coneOpacityRow','co','coneOpacity'); bindScale('stickScaleRow','ss','stickScale'); }
-document.querySelectorAll('.wcanvas').forEach(c=>drawWeaponThumb(c,c.dataset.w));
 { const hp=$('heroPrevBtn'); if(hp) hp.addEventListener('click',()=>cycleHero(-1)); const hn=$('heroNextBtn'); if(hn) hn.addEventListener('click',()=>cycleHero(1)); const cp=$('compHeroPrevBtn'); if(cp) cp.addEventListener('click',()=>cycleHero(-1)); const cn=$('compHeroNextBtn'); if(cn) cn.addEventListener('click',()=>cycleHero(1)); }
 heroBrowseKey=selectedHero; syncAbilityToHero();
-syncSettingsUI(); refreshMenuMeta(); renderAllHeroGrids(); renderAllAbilityGrids(); renderAllUpgradeUI(); renderAllMapGrids(); showNgTab('hero');
+syncSettingsUI(); refreshMenuMeta(); renderAllHeroGrids(); renderAllAbilityGrids(); renderAllUpgradeUI();
 syncCooldownButtons();
 drawMenuBg();
-/* Compatibilidade do Novo Jogo em 4 abas.
-   Mapeia nomes antigos (ability, map, arsenal) para os grupos visíveis
-   e intercepta cliques ANTES do handler original — assim os botões
-   "Alterar" do resumo e as abas sempre abrem o grupo certo, mesmo que
-   o JS original chame showNgTab("map")/("ability")/("arsenal"). */
-(function () {
-  const NG = document.getElementById('newGameScreen');
-  if (!NG) return;
-
-  const ALIAS = {
-    hero:'hero', ability:'hero',
-    diff:'diff', map:'diff', missao:'diff',
-    upgrades:'upgrades', arsenal:'upgrades',
-    summary:'summary'
-  };
-  const findGroup = (name) => ALIAS[name] || name;
-
-  let applying = false;
-  let lastGroup = 'hero';
-
-  function applyGroup(name) {
-    const g = findGroup(name);
-    lastGroup = g;
-    applying = true;
-    NG.querySelectorAll('[data-ngpanel]').forEach(p => {
-      p.classList.toggle('hidden', p.dataset.ngpanel !== g);
-    });
-    NG.querySelectorAll('#ngTabs [data-ngtab]').forEach(b => {
-      b.classList.toggle('sel', b.dataset.ngtab === g);
-    });
-    applying = false;
-    /* O showNgTab original reconstruía o resumo ao abrir essa aba;
-       como o clique é interceptado, reconstruímos aqui para o resumo
-       nunca abrir vazio ou desatualizado. */
-    if (g === 'summary') { try { if (typeof buildNgSummary === 'function') buildNgSummary(); } catch (e) {} }
-    NG.scrollTop = 0;
-  }
-
-  /* Se algo (JS original) esconder todos os painéis, restaura o último */
-  const obs = new MutationObserver(() => {
-    if (applying) return;
-    if (!NG.querySelector('[data-ngpanel]:not(.hidden)')) applyGroup(lastGroup);
-  });
-  NG.querySelectorAll('[data-ngpanel]').forEach(p => {
-    obs.observe(p, { attributes:true, attributeFilter:['class','style'] });
-  });
-
-  /* Inferir grupo do botão "Alterar" quando ele não tem data-goto */
-  function inferGroup(btn) {
-    const row = btn.closest('.sum-row');
-    const label = (row && row.querySelector('b') ? row.querySelector('b').textContent : '').toLowerCase();
-    if (/herói|heroi/.test(label)) return 'hero';
-    if (/habilidade/.test(label)) return 'hero';
-    if (/dificuldade/.test(label)) return 'diff';
-    if (/mapa/.test(label)) return 'diff';
-    if (/aprimor/.test(label)) return 'upgrades';
-    if (/arsenal|arma/.test(label)) return 'upgrades';
-    return '';
-  }
-
-  /* Intercepta cliques em fase de captura, antes do handler original */
-  NG.addEventListener('click', (e) => {
-    const btn = e.target.closest('button');
-    if (!btn) return;
-
-    /* Aba */
-    if (btn.dataset.ngtab) {
-      btn.onclick = null; /* neutraliza inline onclick, se houver */
-      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-      applyGroup(btn.dataset.ngtab);
-      return;
-    }
-
-    /* Botão "Alterar" do resumo */
-    if (btn.classList.contains('sum-edit')) {
-      const target =
-        btn.dataset.goto || btn.dataset.tab ||
-        btn.dataset.target || btn.dataset.panel ||
-        inferGroup(btn);
-      btn.onclick = null;
-      if (target) {
-        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-        applyGroup(target);
-      }
-      /* sem target → deixa o handler original rodar */
-    }
-  }, true);
-
-  /* A cada (re)renderização do resumo, preenche data-goto nos botões "Alterar" */
-  const list = document.getElementById('summaryList');
-  if (list) {
-    const fix = () => {
-      list.querySelectorAll('.sum-edit').forEach(b => {
-        if (!b.dataset.goto && !b.dataset.tab && !b.dataset.target && !b.dataset.panel) {
-          const t = inferGroup(b);
-          if (t) b.dataset.goto = t;
-        }
-      });
-    };
-    new MutationObserver(fix).observe(list, { childList:true, subtree:true });
-    fix();
-  }
-
-  /* Estado inicial consistente */
-  applyGroup('hero');
-})();
-
-Object.assign(globalThis,{hideAllOverlays,showOverlay,refreshMenuMeta,refreshDailyScreen,renderRewards,renderHeroSkinGrid,renderWeaponSkinGrid,renderAchievementsList,refreshSurvivalScreen,fmtDate,renderSaves,syncDiffUI,applyA11ySettings,syncSettingsUI,renderMapGrid,renderAllMapGrids,renderAllHeroGrids,renderAllAbilityGrids,renderAbilityGrid,renderHeroGrid,drawHeroThumb,heroStatsHTML,renderHeroDetailInto,selectHero,cycleHero,renderHeroCarousels,renderUpgradeList,renderAllUpgradeUI,openScreen,buildNgSummary,showNgTab,bindTabBar,startGame,loadSave,missionComplete,drawReplayCanvas,saveCurrentProgress,goNextMission,gameOver,pauseGame,resumeGame,toMenu,drawMenuBg,copyPixCode});
+Object.assign(globalThis,{hideAllOverlays,showOverlay,refreshMenuMeta,refreshDailyScreen,renderRewards,renderHeroSkinGrid,renderWeaponSkinGrid,renderAchievementsList,refreshSurvivalScreen,fmtDate,renderSaves,syncDiffUI,applyA11ySettings,syncSettingsUI,renderAllHeroGrids,renderAllAbilityGrids,drawHeroThumb,heroStatsHTML,renderHeroDetailInto,selectHero,cycleHero,renderHeroCarousels,renderUpgradeList,renderAllUpgradeUI,openScreen,bindTabBar,startGame,loadSave,missionComplete,drawReplayCanvas,saveCurrentProgress,goNextMission,gameOver,pauseGame,resumeGame,toMenu,drawMenuBg,copyPixCode});
