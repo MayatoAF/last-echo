@@ -16,6 +16,13 @@ globalThis.cam={x:0,y:0,shake:0};
 globalThis.mission=1; globalThis.totalKills=0; globalThis.score=0; globalThis.extract=null; globalThis.missionDone=false;
 globalThis.spawnProt=0;
 globalThis.conePulseT=0; globalThis.prevAutoTarget=null; globalThis.damageDirWorld=null; globalThis.radiusFx=[];
+/* Rastro cinético da Flecha: 6 slots pré-alocados (sem alocação por
+   frame), reutilizados em anel. Cada slot: posição/ângulo do jogador
+   no instante da gravação + ttl. Gravado em playerUpdate() durante
+   Adrenalina ou rolamento; desenhado em drawAfterimages() (renderer). */
+globalThis.afterimages=[];
+for(let i=0;i<6;i++) afterimages.push({x:0,y:0,angle:0,ttl:0,max:300});
+globalThis._aiNext=0;
 globalThis.mapBannerUntil=0; // banner do mapa: só nos primeiros segundos da missão
 /* ============ REPLAY TÁTICO (resumo pós-missão) ============
    Durante a missão, a rota do jogador é amostrada (~1 ponto por
@@ -117,7 +124,7 @@ function spawnMission(n){
   else { missionType=missionTypeFor(n); activeModifier=modifierForMission(n); }
   player=null; player=makePlayer(); // null antes: getEffWeapon não pode ler a raridade da missão anterior
   if(hasModifier('novest')) player.armor=0;
-  bots=[]; for(const ob of bullets) releaseBullet(ob); bullets=[]; for(const op of parts) releasePart(op); parts=[]; tracers=[]; pickups=[]; flashes=[]; floaters=[]; grenades=[]; bossRef=null; missionPhase='clear'; footstepRipples=[];
+  bots=[]; for(const ob of bullets) releaseBullet(ob); bullets=[]; for(const op of parts) releasePart(op); parts=[]; tracers=[]; pickups=[]; flashes=[]; floaters=[]; grenades=[]; bossRef=null; missionPhase='clear'; footstepRipples=[]; for(const s of afterimages) s.ttl=0;
   hostage=null; defendPoint=null; defendTimer=0; defendReinforceT=0; collectItems=[]; collectTotal=0; collectGot=0; survivalBetweenT=0;
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.remove('on');
   resetMissionStats(); recentUnlocks=[]; // estatísticas e conquistas DESTA missão/onda começam do zero
@@ -320,7 +327,7 @@ function useAbility(){
     beep(500,.07,.12);
   } else if(selectedAbility==='shield'){ player.shieldT=3000; feed('🛡️ Escudo Tático ativo — 3s invencível'); beep(720,.12,.13,'sine'); }
   else if(selectedAbility==='emp'){
-    radiusFx.push({x:player.x,y:player.y,r:280,ttl:520,max:520});
+    radiusFx.push({x:player.x,y:player.y,r:280,ttl:520,max:520,type:'emp'});
     flashes.push({x:player.x,y:player.y,r:300,ttl:220,max:220,angle:0,cone:6});
     let hit=0; for(const b of bots){ if(!b.dead && Math.hypot(b.x-player.x,b.y-player.y)<280){ b.stunT=2800; hit++; spawnParts(b.x,b.y,8,'#22d3ee',160,300); } }
     // Pulso EMP do Lince também apaga disjuntores no raio: a ala fica
@@ -631,6 +638,12 @@ function playerUpdate(dt){
     // pool de partículas que já existe; some rápido, sem poluir.
     if(!player._dustT || performance.now()-player._dustT>280){ player._dustT=performance.now(); spawnParts(player.x,player.y,1,'#9aa7b8',26,320); }
   }
+  // Rastro cinético da Flecha: grava a posição a cada ~40ms durante a
+  // Adrenalina ou o rolamento, no slot mais velho do anel (sem alocar).
+  if(player.hero==='flecha' && (player.adrenT>0 || player.rollT>0)){
+    const now=performance.now();
+    if(now-(player._aiT||0)>=40){ player._aiT=now; const s=afterimages[_aiNext]; _aiNext=(_aiNext+1)%afterimages.length; s.x=player.x; s.y=player.y; s.angle=player.angle; s.ttl=300; s.max=300; }
+  }
   // mira: controls.js resolve joystick/mouse para um único ângulo
   const aimNow=intent.aimAngle;
   if(aimNow!==null) player.angle=aimNow;
@@ -735,6 +748,7 @@ function update(dt){
   }
   if(conePulseT>0) conePulseT-=dt*1000;
   for(let i=radiusFx.length-1;i>=0;i--){ radiusFx[i].ttl-=dt*1000; if(radiusFx[i].ttl<=0) swapPop(radiusFx,i); }
+  for(const s of afterimages){ if(s.ttl>0) s.ttl-=dt*1000; } // rastro cinético: cada fantasma some em ~300ms
   // Nuvens de vapor: 8s bloqueando a visão dos dois lados, depois dissipam
   if(typeof steamClouds!=='undefined') for(let i=steamClouds.length-1;i>=0;i--){ steamClouds[i].ttl-=dt*1000; if(steamClouds[i].ttl<=0) swapPop(steamClouds,i); }
   if(typeof mapProps!=='undefined') for(const p of mapProps) p.bob+=dt*3;

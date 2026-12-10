@@ -179,7 +179,10 @@ function syncSettingsUI(){
    para nunca divergirem. */
 function renderAllHeroGrids(){ renderHeroCarousels(); }
 function renderAllAbilityGrids(){ renderHeroCarousels(); }
-/* === Miniatura top-down do herói (carrossel) === */
+/* === Miniatura top-down do herói (carrossel) ===
+   Usa o MESMO corpo assado da missão (heroSprite, em heroes.js): a
+   miniatura e o jogo nunca mais divergem. Só as botas (quadro parado),
+   os braços e a pistola são desenhados aqui, por cima do sprite. */
 function drawHeroThumb(canvas, heroKey){
   if(!canvas) return; const g=canvas.getContext('2d'); const Wc=canvas.width, Hc=canvas.height;
   g.clearRect(0,0,Wc,Hc);
@@ -187,24 +190,14 @@ function drawHeroThumb(canvas, heroKey){
   g.save(); g.translate(Wc/2,Hc/2+6);
   g.fillStyle='rgba(0,0,0,.45)'; g.beginPath(); g.ellipse(6,12,col.r+10,col.r-4,0,0,TAU); g.fill();
   const R=col.r;
-  // botas
+  // botas paradas (quadro neutro, sob o corpo)
   g.fillStyle='#0d1512'; g.beginPath(); g.ellipse(-8,-R+2,10,7,0,0,TAU); g.fill(); g.beginPath(); g.ellipse(-8,R-2,10,7,0,0,TAU); g.fill();
-  // mochila
-  g.fillStyle=col.pack; g.beginPath(); g.roundRect ? g.roundRect(-R-10,-16,18,32,6) : g.rect(-R-10,-16,18,32); g.fill();
-  // ombros + torso
-  g.fillStyle=col.torso; g.beginPath(); g.arc(0,-R+6,R*0.42,0,TAU); g.fill(); g.beginPath(); g.arc(0,R-6,R*0.42,0,TAU); g.fill();
-  g.beginPath(); g.arc(0,0,R,0,TAU); g.fill();
-  g.fillStyle=col.inner; g.beginPath(); g.arc(-3,0,R-10,0,TAU); g.fill();
-  g.strokeStyle='rgba(255,255,255,.18)'; g.lineWidth=2; g.beginPath(); g.arc(-3,0,R-18,0,TAU); g.stroke();
-  // faixa do colete, na mesma posição/proporção da que aparece em campo
-  g.fillStyle=col.stripe; g.fillRect(R*.13,-R*.6,R*.24,R*.36);
+  // corpo assado — o mesmo desenho de dentro da missão
+  const spr=heroSprite(heroKey);
+  g.drawImage(spr.img,-48,-48,96,96);
   // braços + arma (pistola)
   g.strokeStyle=col.torso; g.lineWidth=11; g.lineCap='round'; g.beginPath(); g.moveTo(10,-20); g.lineTo(28,-8); g.stroke(); g.beginPath(); g.moveTo(10,20); g.lineTo(34,7); g.stroke();
   g.save(); g.translate(28,0); if(typeof paintWeapon==='function') paintWeapon(g,'pistol',1.15,weaponSkinPalette()); g.restore();
-  // cabeça / capacete / visor
-  g.fillStyle='#f2c09a'; g.beginPath(); g.arc(8,0,17,0,TAU); g.fill();
-  g.fillStyle=col.helm; g.beginPath(); g.arc(5,0,15.5,Math.PI*.55,Math.PI*1.95); g.lineTo(5,0); g.closePath(); g.fill();
-  g.fillStyle=col.visor; g.beginPath(); g.arc(15,0,7,0,TAU); g.fill();
   g.restore();
   // ícone do herói no canto
   g.font='28px Inter'; g.textAlign='right'; g.fillText(h.icon,Wc-10,34);

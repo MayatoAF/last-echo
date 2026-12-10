@@ -281,7 +281,38 @@ function draw(){
     ctx.moveTo(t.x-t.vx*.05, t.y-t.vy*.05); ctx.lineTo(t.x,t.y); ctx.stroke();
   }
   // raios de habilidade/explosão marcados no chão: anel claro que esvazia
-  for(const rf of radiusFx){ const a=clamp(rf.ttl/rf.max,0,1); ctx.strokeStyle='rgba(255,209,102,'+(0.25+a*0.55)+')'; ctx.lineWidth=2; ctx.setLineDash([10,7]); ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r,0,TAU); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle='rgba(255,176,32,'+(a*0.05)+')'; ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r,0,TAU); ctx.fill(); }
+  for(const rf of radiusFx){
+    if(rf.type==='emp'){
+      /* Onda de choque EMP do Lince: 2 anéis concêntricos expandindo
+         rápido + arcos elétricos em zigue-zague até os bots atordoados.
+         O zigue-zague usa rand() por frame de propósito: o tremor é o
+         que vende o arco elétrico. Máx. 6 arcos, sem alocação. */
+      const pr=1-clamp(rf.ttl/rf.max,0,1), fa=(1-pr)*.9;
+      ctx.lineWidth=2.5;
+      ctx.strokeStyle='rgba(34,211,238,'+fa+')';
+      ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r*(.3+.7*pr),0,TAU); ctx.stroke();
+      ctx.strokeStyle='rgba(192,132,252,'+(fa*.8)+')';
+      ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r*(.15+.7*pr),0,TAU); ctx.stroke();
+      ctx.fillStyle='rgba(34,211,238,'+(fa*.06)+')';
+      ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r*(.3+.7*pr),0,TAU); ctx.fill();
+      let arcs=0;
+      for(const b of bots){
+        if(arcs>=6) break;
+        if(b.dead || !(b.stunT>0)) continue;
+        if(Math.hypot(b.x-rf.x,b.y-rf.y)>rf.r+40) continue;
+        arcs++;
+        ctx.strokeStyle='rgba(192,132,252,'+fa+')'; ctx.lineWidth=1.6;
+        ctx.beginPath(); ctx.moveTo(rf.x,rf.y);
+        for(let s=1;s<4;s++){
+          const t=s/4;
+          ctx.lineTo(rf.x+(b.x-rf.x)*t+rand(-14,14), rf.y+(b.y-rf.y)*t+rand(-14,14));
+        }
+        ctx.lineTo(b.x,b.y); ctx.stroke();
+      }
+      continue;
+    }
+    const a=clamp(rf.ttl/rf.max,0,1); ctx.strokeStyle='rgba(255,209,102,'+(0.25+a*0.55)+')'; ctx.lineWidth=2; ctx.setLineDash([10,7]); ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r,0,TAU); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle='rgba(255,176,32,'+(a*0.05)+')'; ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r,0,TAU); ctx.fill();
+  }
   // partículas
   for(const p of parts){ ctx.globalAlpha=clamp(p.ttl/p.max,0,1); ctx.fillStyle=p.color; ctx.fillRect(p.x-p.size/2,p.y-p.size/2,p.size,p.size); }
   ctx.globalAlpha=1;
@@ -425,40 +456,48 @@ function drawAgent(b,dead){
   }
 }
 function drawPlayer(){
-  const p=player, hpal=effectiveHeroPalette(p.hero||selectedHero); ctx.save(); ctx.translate(p.x,p.y);
+  const p=player, hpal=effectiveHeroPalette(p.hero||selectedHero);
+  /* Rastro cinético da Flecha: as imagens-fantasma ficam ATRÁS do corpo,
+     desenhadas antes de qualquer coisa do jogador. */
+  drawAfterimages();
+  ctx.save(); ctx.translate(p.x,p.y);
   ctx.fillStyle='rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(3,5,p.r+3,p.r-1,0,0,TAU); ctx.fill();
-  if(p.shieldT>0){ ctx.strokeStyle='rgba(34,211,238,.95)'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(0,0,p.r+10,0,TAU); ctx.stroke(); ctx.fillStyle='rgba(34,211,238,.13)'; ctx.beginPath(); ctx.arc(0,0,p.r+10,0,TAU); ctx.fill(); }
   if(p.adrenT>0){ ctx.strokeStyle='rgba(46,224,111,.7)'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,p.r+6+Math.sin(performance.now()/90)*2,0,TAU); ctx.stroke(); }
   if(p.rollT>0){ ctx.rotate(p.rollT*18); ctx.globalAlpha=.92; }
   if(spawnProt>0){ ctx.strokeStyle='rgba(34,211,238,.7)'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,p.r+7+Math.sin(performance.now()/120)*2,0,TAU); ctx.stroke(); }
   ctx.rotate(p.angle);
   const step=Math.sin(p.stepPhase||0)*3.2;
-  // botas
+  // botas (alternam ao andar) — sob o corpo, como antes
   ctx.fillStyle='#0d1512'; ctx.beginPath(); ctx.ellipse(-3,-7.5+step*.4,4.6,3.2,0,0,TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(-3,7.5-step*.4,4.6,3.2,0,0,TAU); ctx.fill();
-  // mochila com antena — cores da paleta efetiva do herói em campo
-  ctx.fillStyle=hpal.pack; roundRect(-16,-8,8,16,3); ctx.fill();
-  ctx.strokeStyle=hpal.visor; ctx.lineWidth=1.4; ctx.beginPath(); ctx.moveTo(-14,-6); ctx.lineTo(-19,-11); ctx.stroke();
-  // porte do herói, igual ao da miniatura: Muralha maior, Flecha mais enxuto
-  const vr=p.r*((hpal.r||34)/34), vsc=vr/p.r, shOff=10.5*vsc, shR=6.6*vsc;
-  // ombros
-  ctx.fillStyle=hpal.torso; ctx.beginPath(); ctx.arc(0,-shOff,shR,0,TAU); ctx.fill(); ctx.beginPath(); ctx.arc(0,shOff,shR,0,TAU); ctx.fill();
-  // torso: colete com placas e faixa, nas cores do herói (e da skin equipada)
-  ctx.beginPath(); ctx.arc(0,0,vr,0,TAU); ctx.fill();
-  ctx.fillStyle=hpal.inner; ctx.beginPath(); ctx.arc(-1,0,Math.max(4,vr-4.5),0,TAU); ctx.fill();
-  ctx.strokeStyle='rgba(255,255,255,.16)'; ctx.lineWidth=1.2; ctx.beginPath(); ctx.arc(-1,0,Math.max(2,vr-8.5),0,TAU); ctx.stroke();
-  ctx.fillStyle=hpal.stripe; ctx.fillRect(2,-9*vsc,3.6,5.4);
+  // porte do herói: Muralha maior, Flecha mais enxuto — o sprite
+  // assado (96x96, raio pal.r) é escalado para o raio em campo (vr)
+  const vr=p.r*((hpal.r||34)/34);
+  const spr=heroSprite(p.hero||selectedHero), sc=vr/(hpal.r||34);
+  ctx.drawImage(spr.img,-48*sc,-48*sc,96*sc,96*sc);
   if(p.armor>0){ ctx.strokeStyle='rgba(34,211,238,.75)'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,vr-1.5,-.7,.7); ctx.stroke(); } // brilho do colete extra
+  /* Escudo hexagonal da Muralha: arco frontal de ~110° (3 segmentos com
+     folga entre eles), orientado para a mira — substitui o círculo liso.
+     As faíscas ao bloquear um tiro já existem em damage() (jogo.js). */
+  if(p.shieldT>0){
+    ctx.fillStyle='rgba(34,211,238,.10)';
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.arc(0,0,vr+10,-0.96,0.96); ctx.closePath(); ctx.fill();
+    ctx.lineWidth=6; ctx.strokeStyle='rgba(34,211,238,.25)';
+    ctx.beginPath(); ctx.arc(0,0,vr+10,-0.96,0.96); ctx.stroke();
+    ctx.lineWidth=2.5; ctx.strokeStyle='rgba(190,242,255,.95)';
+    ctx.beginPath();
+    for(const [a0,a1] of [[-0.96,-0.33],[-0.26,0.26],[0.33,0.96]]){ ctx.moveTo(Math.cos(a0)*(vr+10),Math.sin(a0)*(vr+10)); ctx.arc(0,0,vr+10,a0,a1); }
+    ctx.stroke();
+  }
   // braços
   ctx.strokeStyle=hpal.torso; ctx.lineWidth=5; ctx.lineCap='round';
   ctx.beginPath(); ctx.moveTo(4,-9); ctx.lineTo(13,-3.4); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(4,9); ctx.lineTo(16,3); ctx.stroke();
-  // arma atual (miniatura real, com a skin de arma equipada)
-  ctx.save(); ctx.translate(11,0); paintWeapon(ctx,p.weapon,.55,weaponSkinPalette()); ctx.restore();
-  // mãos + cabeça: capacete e visor nas cores do herói — bem diferente dos bots
+  // arma atual com recuo: volta alguns px para trás no instante do tiro
+  const recT=p.lastShot?clamp(1-(performance.now()-p.lastShot)/90,0,1):0;
+  const rec=recT*((WEAPONS[p.weapon]&&WEAPONS[p.weapon].kick)||2)*1.4;
+  ctx.save(); ctx.translate(11-rec,0); paintWeapon(ctx,p.weapon,.55,weaponSkinPalette()); ctx.restore();
+  // mãos (a cabeça/capacete/visor já vêm no sprite assado)
   ctx.fillStyle='#f2c09a'; ctx.beginPath(); ctx.arc(13,-3.2,3.1,0,TAU); ctx.fill(); ctx.beginPath(); ctx.arc(16,2.8,3.1,0,TAU); ctx.fill();
-  ctx.beginPath(); ctx.arc(3,0,7.6,0,TAU); ctx.fill();
-  ctx.fillStyle=hpal.helm; ctx.beginPath(); ctx.arc(2.4,0,7,Math.PI*.55,Math.PI*1.95); ctx.lineTo(2.4,0); ctx.closePath(); ctx.fill();
-  ctx.fillStyle=hpal.visor; ctx.beginPath(); ctx.arc(6.8,0,3.2,0,TAU); ctx.fill();
   if(p.reloading>0){ ctx.rotate(-p.angle); ctx.fillStyle='#ffb020'; ctx.font='700 11px Inter'; ctx.textAlign='center'; ctx.fillText('RECARREGANDO',0,-26); }
   ctx.restore();
   if(p.reloading>0 && p.reloadTotal){ // arco de recarga em volta do personagem: a janela de vulnerabilidade, legível sem olhar o HUD
@@ -470,6 +509,28 @@ function drawPlayer(){
   if(!isTouch){ const mx=mouse.x,my=mouse.y; ctx.strokeStyle=p.autoTarget?'rgba(255,59,78,.95)':'rgba(255,255,255,.85)'; ctx.lineWidth=1.6;
     ctx.beginPath(); ctx.arc(mx,my,player.aiming?7:11,0,TAU); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(mx,my-16); ctx.lineTo(mx,my-6); ctx.moveTo(mx,my+6); ctx.lineTo(mx,my+16); ctx.moveTo(mx-16,my); ctx.lineTo(mx-6,my); ctx.moveTo(mx+6,my); ctx.lineTo(mx+16,my); ctx.stroke(); }
+}
+/* Rastro cinético da Flecha: até 6 imagens-fantasma do corpo assado,
+   gravadas a cada ~40ms enquanto a Adrenalina ou o rolamento duram.
+   Cada uma vive ~300ms e some — o slot é reutilizado (sem alocação
+   por frame). O brilho ciano por baixo do fantasma é o que tinge a
+   silhueta de azul-ciano sem precisar retintar o sprite. */
+function drawAfterimages(){
+  if(!player || player.hero!=='flecha' || typeof afterimages==='undefined') return;
+  const pal=effectiveHeroPalette('flecha');
+  const vr=player.r*((pal.r||34)/34), sc=vr/(pal.r||34);
+  const spr=heroSprite('flecha');
+  for(const s of afterimages){
+    if(s.ttl<=0) continue;
+    const a=clamp(s.ttl/s.max,0,1)*.25;
+    ctx.save(); ctx.translate(s.x,s.y); ctx.rotate(s.angle);
+    ctx.globalAlpha=a; ctx.fillStyle='#22d3ee';
+    ctx.beginPath(); ctx.ellipse(0,0,player.r*1.15,player.r*.85,0,0,TAU); ctx.fill();
+    ctx.globalAlpha=a;
+    ctx.drawImage(spr.img,-48*sc,-48*sc,96*sc,96*sc);
+    ctx.restore();
+  }
+  ctx.globalAlpha=1;
 }
 /* ============ SPRITES DE LUZ DO CONE (performance) ============
    A luz difusa do cone era rasterizada TODA FRAME em fatias com gradiente
@@ -566,6 +627,18 @@ function drawDarkness(shx,shy){
   if(currentMapId==='lab'){ cut(WORLD.w/2+ox,WORLD.h/2+oy,170,-Math.PI,Math.PI,.28); }
   dctx.globalCompositeOperation='source-over';
   ctx.drawImage(dark,0,0,W,H);
+  /* Luz do visor no escuro: um ponto de luz (r ~18) na cor do visor do
+     herói, centrado na boca do capacete — o capacete brilha sutilmente
+     na escuridão, sem revelar nada ao redor. Um gradiente radial por
+     frame, só enquanto o jogador está vivo. */
+  if(player && !player.dead && typeof heroVisorColor==='function'){
+    const vc=heroVisorColor(player.hero||selectedHero);
+    const vx=player.x+ox+Math.cos(player.angle)*7, vy=player.y+oy+Math.sin(player.angle)*7;
+    const vg=ctx.createRadialGradient(vx,vy,1,vx,vy,18);
+    vg.addColorStop(0,hexA(vc,.5)); vg.addColorStop(1,hexA(vc,0));
+    ctx.fillStyle=vg; ctx.beginPath(); ctx.arc(vx,vy,18,0,TAU); ctx.fill();
+    ctx.fillStyle=hexA(vc,.9); ctx.beginPath(); ctx.arc(vx,vy,2.6,0,TAU); ctx.fill();
+  }
   // Tingimento quente da luz do cone — também SEM fatia dura e também via
   // sprite cacheado (antes: mais 30 fatias com gradiente em composite
   // 'overlay' por frame). O cone inteiro continua sendo só iluminação
