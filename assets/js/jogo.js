@@ -239,19 +239,19 @@ function refreshObjective(){
   const modTag=activeModifier?(' · '+activeModifier.icon+' '+activeModifier.name):'';
   if(gameMode==='survival'){
     const alive=bots.filter(b=>!b.dead).length;
-    txt = survivalBetweenT>0 ? ('🌊 Onda '+survivalWave+' limpa! Próxima em '+Math.ceil(survivalBetweenT)+'s…')
-      : ('🌊 Onda '+survivalWave+' · Inimigos: '+alive+' · Recorde: onda '+Math.max(survivalRecord.wave,survivalWave)+modTag);
+    txt = survivalBetweenT>0 ? ('🌊 Onda '+survivalWave+' limpa! Próxima em '+Math.ceil(survivalBetweenT)+'s')
+      : ('🌊 Onda '+survivalWave+' · '+alive+' inimigos · Rec. onda '+Math.max(survivalRecord.wave,survivalWave)+modTag);
   } else if(missionType==='rescue'){
-    txt = !hostage ? '🧑 Encontre o refém' : !hostage.rescued ? '🧑 Liberte o refém — encoste nele!' : extract ? '🧑 Leve o refém até a extração!' : '🧑 Refém livre — siga para a extração';
+    txt = !hostage ? '🧑 Encontre o refém' : !hostage.rescued ? '🧑 Liberte o refém!' : extract ? '🧑 Leve o refém à extração!' : '🧑 Refém livre — extração!';
   } else if(missionType==='defend'){
-    if(missionPhase==='extract') txt='🟢 Terminal salvo! Vá para a extração!';
-    else if(defendPoint) txt='🛡️ Terminal '+Math.max(0,Math.ceil(defendPoint.hp/defendPoint.maxhp*100))+'% · '+Math.max(0,Math.ceil(defendTimer))+'s — proteja o ponto!'+modTag;
+    if(missionPhase==='extract') txt='🟢 Terminal salvo! Extraia!';
+    else if(defendPoint) txt='🛡️ Terminal '+Math.max(0,Math.ceil(defendPoint.hp/defendPoint.maxhp*100))+'% · '+Math.max(0,Math.ceil(defendTimer))+'s'+modTag;
   } else if(missionType==='collect'){
-    txt = missionPhase==='extract' ? '🟢 Itens coletados! Vá para a extração!' : ('📦 Itens de inteligência: '+collectGot+'/'+collectTotal+modTag);
+    txt = missionPhase==='extract' ? '🟢 Itens prontos! Extraia!' : ('📦 Itens: '+collectGot+'/'+collectTotal+modTag);
   } else { // eliminação (fluxo clássico)
-    if(missionPhase==='extract') txt='🟢 Vá para a zona de extração!';
-    else if(missionPhase==='boss'||missionPhase==='bossIncoming') txt='👑 Derrote o BOSS para liberar a extração!'+modTag;
-    else { const alive=bots.filter(b=>!b.dead&&!b.isBoss).length; txt='🎯 Elimine os bots: '+alive+' restante(s) · depois o BOSS'+modTag; }
+    if(missionPhase==='extract') txt='🟢 Vá para a extração!';
+    else if(missionPhase==='boss'||missionPhase==='bossIncoming') txt='👑 Derrote o BOSS!'+modTag;
+    else { const alive=bots.filter(b=>!b.dead&&!b.isBoss).length; txt='🎯 Bots restantes: '+alive+modTag; }
   }
   const unopened=(typeof lootCrates!=='undefined')?lootCrates.filter(c=>!c.opened).length:0;
   const fullTxt=txt+(unopened?(' · 📦 '+unopened+' loot'):'');

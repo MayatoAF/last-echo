@@ -55,13 +55,17 @@
      superior direito. A pílula do objetivo NUNCA cobre o mini-mapa. */
   #minimap{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:12px;width:120px;height:120px;border:1px solid rgba(255,255,255,.14);border-radius:12px;background:rgba(5,8,13,.55);pointer-events:none}
   @media(max-width:640px){ #minimap{width:104px;height:104px} }
-  /* Pílula do objetivo: canto esquerdo, ABAIXO do mini-mapa, em todas
-     as larguras — nunca centralizada, nunca por cima de outra informação.
-     Alinhada à esquerda com o mini-mapa (left:12px) e com o mesmo estilo
-     de fundo/borda de antes; o texto pode quebrar em até 3 linhas sem
-     cobrir nada, porque a barra do boss e o banner do mapa ficam abaixo
-     do pior caso da pílula (3 linhas ≈ 67px de altura). */
-  #objective{position:absolute;top:calc(12px + env(safe-area-inset-top,0px) + 120px + 8px);left:12px;transform:none;background:rgba(5,8,13,.78);border:1px solid rgba(46,224,111,.4);color:#c8f7da;border-radius:99px;padding:7px 16px;font-size:13px;font-weight:600;display:none;white-space:normal;text-align:left;max-width:min(92vw,560px);line-height:1.35}
+  /* Pílula do objetivo: PILHA vertical compacta, ABAIXO do mini-mapa,
+     com a MESMA largura dele (120px no desktop, 104px no celular) e
+     alinhada à esquerda com ele (left:12px) — nunca centralizada, nunca
+     larga atravessando a tela, nunca por cima do personagem no topo do
+     mapa. Fonte menor (12px / 11px no celular), fundo MAIS translúcido
+     (.55, igual ao mini-mapa) para não atrapalhar a visão do jogo atrás.
+     O texto quebra em linhas curtas dentro da largura (até 3-4 linhas;
+     os textos foram encurtados em refreshObjective() para caber). A
+     barra do boss (direita) e o banner do mapa ficam abaixo do pior caso
+     da pilha (4 linhas ≈ 79px no desktop / 74px no celular). */
+  #objective{position:absolute;top:calc(12px + env(safe-area-inset-top,0px) + 120px + 8px);left:12px;transform:none;background:rgba(5,8,13,.55);border:1px solid rgba(46,224,111,.4);color:#c8f7da;border-radius:12px;padding:7px 8px;font-size:12px;font-weight:600;display:none;white-space:normal;overflow-wrap:break-word;text-align:left;width:120px;max-width:120px;line-height:1.35}
   #objective.mod{border-color:rgba(255,176,32,.55);color:#ffe1a8}
   /* Empilhamento do topo: linha superior = mini-mapa + pause (esquerda)
      e barra do boss compacta (direita); abaixo do mini-mapa vem a pílula
@@ -74,13 +78,13 @@
      ela só escala a caixa de arma/munição e os botões de ação, ancorados
      embaixo. */
   @media(max-width:640px){
-    #objective{top:calc(12px + env(safe-area-inset-top,0px) + 104px + 8px)}
+    #objective{top:calc(12px + env(safe-area-inset-top,0px) + 104px + 8px);width:104px;max-width:104px;font-size:11px}
     #bossHud{width:min(220px,calc(100vw - 196px));padding:6px 9px}
     #bossHud .bname{font-size:11px}
     #bossHud .bsub{font-size:10.5px}
     #bossBarWrap{height:7px}
     #killfeed{top:calc(85px + env(safe-area-inset-top,0px))}
-    #mapBanner{top:calc(200px + env(safe-area-inset-top,0px))}
+    #mapBanner{top:calc(212px + env(safe-area-inset-top,0px))}
     #pauseBtn{left:calc(12px + 104px + 8px)}
     .kf{max-width:170px}
   }
@@ -334,7 +338,7 @@
   .map-card small{font-weight:700;font-size:10px;letter-spacing:.06em;text-transform:uppercase}
   .map-card.sel{border-color:var(--amber);background:rgba(255,176,32,.12)}
   .map-card.sel small{color:var(--amber)}
-  #mapBanner{position:absolute;top:calc(215px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);background:rgba(5,8,13,.78);border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:5px 13px;font-size:12px;font-weight:700;letter-spacing:.04em;display:none;white-space:nowrap;pointer-events:none}
+  #mapBanner{position:absolute;top:calc(232px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);background:rgba(5,8,13,.78);border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:5px 13px;font-size:12px;font-weight:700;letter-spacing:.04em;display:none;white-space:nowrap;pointer-events:none}
   #hearIndicator{position:absolute;left:50%;bottom:calc(108px + 88px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));transform:translateX(-50%);display:none;align-items:center;gap:7px;background:rgba(5,8,13,.82);border:1px solid rgba(34,211,238,.45);color:#a5f3fc;border-radius:99px;padding:6px 12px;font-size:12px;font-weight:700;pointer-events:none;white-space:nowrap}
   #hearIndicator.on{display:flex}
   /* === Seletor de herói com setas + estatísticas ao lado === */
