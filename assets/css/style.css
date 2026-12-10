@@ -46,14 +46,13 @@
   .witem b{display:block;font-family:"Chakra Petch";font-size:11px;letter-spacing:.03em;margin-top:3px;text-transform:uppercase}
   .witem span{display:block;font-size:10.5px;color:var(--muted);margin-top:1px;line-height:1.3}
   #reloadHint{color:var(--amber);font-weight:700;font-size:12px;letter-spacing:.06em;text-transform:uppercase;display:none}
-  /* Mini-mapa ao vivo (HUD): canto superior esquerdo — o único canto
-     livre (pausa e killfeed ficam à direita, objetivo e boss no centro,
-     joysticks e arma/munição embaixo). Translúcido para não atrapalhar
-     o jogo e com pointer-events:none herdado do #hud: nunca intercepta
-     toque nem cobre a arma/munição. O #hud some fora da partida, então
-     o mini-mapa some junto. A pílula do objetivo NUNCA cobre o mini-mapa:
-     em telas até 860px (onde a pílula centralizada cruzaria ele) ela desce
-     para abaixo do mini-mapa e a barra do boss desce junto (ver abaixo). */
+  /* Mini-mapa ao vivo (HUD): canto superior esquerdo. Translúcido para
+     não atrapalhar o jogo e com pointer-events:none herdado do #hud:
+     nunca intercepta toque nem cobre a arma/munição. O #hud some fora
+     da partida, então o mini-mapa some junto. Ao lado direito do
+     mini-mapa fica o botão de pause; a pílula do objetivo fica ABAIXO
+     do mini-mapa (ver abaixo) e a barra do boss, compacta, no canto
+     superior direito. A pílula do objetivo NUNCA cobre o mini-mapa. */
   #minimap{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:12px;width:120px;height:120px;border:1px solid rgba(255,255,255,.14);border-radius:12px;background:rgba(5,8,13,.55);pointer-events:none}
   @media(max-width:640px){ #minimap{width:104px;height:104px} }
   /* Pílula do objetivo: canto esquerdo, ABAIXO do mini-mapa, em todas
@@ -64,19 +63,26 @@
      do pior caso da pílula (3 linhas ≈ 67px de altura). */
   #objective{position:absolute;top:calc(12px + env(safe-area-inset-top,0px) + 120px + 8px);left:12px;transform:none;background:rgba(5,8,13,.78);border:1px solid rgba(46,224,111,.4);color:#c8f7da;border-radius:99px;padding:7px 16px;font-size:13px;font-weight:600;display:none;white-space:normal;text-align:left;max-width:min(92vw,560px);line-height:1.35}
   #objective.mod{border-color:rgba(255,176,32,.55);color:#ffe1a8}
-  /* Empilhamento do topo (todas as larguras): mini-mapa → pílula do
-     objetivo → barra do boss / banner do mapa. A barra do boss e o banner
-     dividem a mesma faixa (215px no desktop, 200px em ≤640px), mas nunca
-     estão visíveis ao mesmo tempo: o banner só aparece na abertura da
-     missão e a barra do boss só depois que o boss nasce. O safe-area é
-     somado em todos os tops, então as folgas não mudam com notch. A
-     escala de HUD (--hud-scale) não afeta esse posicionamento: ela só
-     escala a caixa de arma/munição e os botões de ação, ancorados
+  /* Empilhamento do topo: linha superior = mini-mapa + pause (esquerda)
+     e barra do boss compacta (direita); abaixo do mini-mapa vem a pílula
+     do objetivo; o banner do mapa fica mais abaixo, centrado. A barra do
+     boss e o banner nunca estão visíveis ao mesmo tempo (o banner só
+     aparece na abertura da missão e a barra só depois que o boss nasce).
+     O killfeed fica ABAIXO da barra do boss, no canto direito. O
+     safe-area é somado em todos os tops, então as folgas não mudam com
+     notch. A escala de HUD (--hud-scale) não afeta esse posicionamento:
+     ela só escala a caixa de arma/munição e os botões de ação, ancorados
      embaixo. */
   @media(max-width:640px){
     #objective{top:calc(12px + env(safe-area-inset-top,0px) + 104px + 8px)}
-    #bossHud{top:calc(200px + env(safe-area-inset-top,0px))}
+    #bossHud{width:min(220px,calc(100vw - 196px));padding:6px 9px}
+    #bossHud .bname{font-size:11px}
+    #bossHud .bsub{font-size:10.5px}
+    #bossBarWrap{height:7px}
+    #killfeed{top:calc(85px + env(safe-area-inset-top,0px))}
     #mapBanner{top:calc(200px + env(safe-area-inset-top,0px))}
+    #pauseBtn{left:calc(12px + 104px + 8px)}
+    .kf{max-width:170px}
   }
   /* Modos e missões: tipos de objetivo, modificadores e sobrevivência */
   .obj-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0 2px}
@@ -98,13 +104,16 @@
   #tutorialTip{position:absolute;left:50%;bottom:calc(150px + 88px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));transform:translateX(-50%);max-width:min(92vw,520px);background:rgba(5,10,16,.88);border:1px solid rgba(34,211,238,.55);color:#d9f6fd;border-radius:12px;padding:9px 14px;font-size:13.5px;font-weight:600;line-height:1.4;text-align:center;display:none;pointer-events:none;z-index:6}
   #tutorialTip.on{display:block}
   #dmgVin{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 120px rgba(255,30,50,0);transition:box-shadow .1s}
-  #killfeed{position:absolute;right:14px;top:70px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+  #killfeed{position:absolute;right:14px;top:calc(94px + env(safe-area-inset-top,0px));display:flex;flex-direction:column;gap:6px;align-items:flex-end}
   .kf{background:rgba(5,8,13,.75);border:1px solid rgba(255,255,255,.08);border-right:3px solid var(--amber);padding:6px 10px;border-radius:8px;font-size:12px;font-weight:600;animation:kf 2.6s forwards}
   @keyframes kf{0%{opacity:0;transform:translateX(10px)}10%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
   #banner{position:absolute;left:50%;top:26%;transform:translateX(-50%);text-align:center;display:none;pointer-events:none}
   #banner h2{font-family:"Chakra Petch";font-size:clamp(28px,6vw,52px);margin:0;letter-spacing:.06em;text-transform:uppercase;text-shadow:0 4px 30px rgba(0,0,0,.9)}
   #banner p{color:var(--muted);margin:6px 0 0;font-weight:600}
-  #pauseBtn{position:absolute;top:12px;right:14px;pointer-events:auto;width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(5,8,13,.72);color:#fff;font-size:17px}
+  /* Botão de pause: ao lado direito do mini-mapa, mesmo topo, 44px
+     (alvo de toque confortável). Não cobre o mini-mapa nem a pílula
+     do objetivo (que fica abaixo do mini-mapa). */
+  #pauseBtn{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:calc(12px + 120px + 8px);pointer-events:auto;width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(5,8,13,.72);color:#fff;font-size:17px}
   /* Canvas */
   #stage{position:absolute;inset:0}
   canvas{display:block;width:100%;height:100%;touch-action:none}
@@ -273,12 +282,19 @@
   .up-btn{flex:0 0 auto;background:var(--amber);border:none;color:#1a1000;font-weight:800;border-radius:9px;padding:7px 9px;font-family:"Chakra Petch";font-size:12px;min-width:72px;min-height:36px}
   .up-btn:disabled{opacity:.4;cursor:not-allowed}
   .points-pill{display:inline-flex;background:rgba(255,176,32,.14);border:1px solid rgba(255,176,32,.4);color:#ffd27a;border-radius:99px;padding:3px 9px;font-weight:700;font-size:12px}
-  #bossHud{position:absolute;top:calc(215px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:min(520px,86vw);display:none;background:rgba(30,4,10,.88);border:1px solid rgba(255,59,78,.55);border-radius:12px;padding:8px 12px}
+  /* Barra do boss COMPACTA no canto superior direito (onde ficava o
+     botão de pause): 220px de largura, nome com reticências (os nomes
+     são longos, ex.: "👑 JUGGERNAUT — O Juggernaut Blindado") e
+     subtítulo limitado a 2 linhas, para a altura ficar limitada e o
+     killfeed caber logo abaixo dela. */
+  #bossHud{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));right:12px;left:auto;transform:none;width:220px;display:none;background:rgba(30,4,10,.88);border:1px solid rgba(255,59,78,.55);border-radius:12px;padding:7px 10px}
   #bossHud.on{display:block}
-  #bossHud .bname{font-family:"Chakra Petch";font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:13px;color:#ffb3ba;display:flex;justify-content:space-between}
-  #bossBarWrap{height:10px;background:#2a1218;border-radius:99px;overflow:hidden;margin-top:6px}
+  #bossHud .bname{font-family:"Chakra Petch";font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12px;color:#ffb3ba;display:flex;justify-content:space-between}
+  #bossHud .bname span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #bossHpTxt{flex:0 0 auto;margin-left:8px}
+  #bossBarWrap{height:8px;background:#2a1218;border-radius:99px;overflow:hidden;margin-top:5px}
   #bossBar{height:100%;background:linear-gradient(90deg,#ff3b4e,#ff7a45);transition:width .18s}
-  #bossHud .bsub{font-size:11.5px;color:#d8a0a8;margin-top:4px}
+  #bossHud .bsub{font-size:11px;color:#d8a0a8;margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   /* === Vida + colete em volta do joystick esquerdo ===
      Dois anéis concêntricos centrados EXATAMENTE no joystick de movimento
      (centro em left:80px / bottom:154px): o externo (verde) é a VIDA e o
