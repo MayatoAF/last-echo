@@ -49,10 +49,12 @@
   /* Mini-mapa ao vivo (HUD): canto superior esquerdo. Translúcido para
      não atrapalhar o jogo e com pointer-events:none herdado do #hud:
      nunca intercepta toque nem cobre a arma/munição. O #hud some fora
-     da partida, então o mini-mapa some junto. Ao lado direito do
-     mini-mapa fica o botão de pause; a pílula do objetivo fica ABAIXO
-     do mini-mapa (ver abaixo) e a barra do boss, compacta, no canto
-     superior direito. A pílula do objetivo NUNCA cobre o mini-mapa. */
+     da partida, então o mini-mapa some junto. A pílula do objetivo fica
+     ABAIXO do mini-mapa (ver abaixo) e a barra do boss, compacta, no
+     canto superior direito. O botão de pause NÃO fica mais aqui em cima:
+     ele foi para baixo, acima do joystick de movimento, na mesma altura
+     da caixa de arma/munição (ver #pauseBtn). A pílula do objetivo NUNCA
+     cobre o mini-mapa. */
   #minimap{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:12px;width:120px;height:120px;border:1px solid rgba(255,255,255,.14);border-radius:12px;background:rgba(5,8,13,.55);pointer-events:none}
   @media(max-width:640px){ #minimap{width:104px;height:104px} }
   /* Pílula do objetivo: PILHA vertical compacta, ABAIXO do mini-mapa,
@@ -67,16 +69,17 @@
      da pilha (4 linhas ≈ 79px no desktop / 74px no celular). */
   #objective{position:absolute;top:calc(12px + env(safe-area-inset-top,0px) + 120px + 8px);left:12px;transform:none;background:rgba(5,8,13,.55);border:1px solid rgba(46,224,111,.4);color:#c8f7da;border-radius:12px;padding:7px 8px;font-size:12px;font-weight:600;display:none;white-space:normal;overflow-wrap:break-word;text-align:left;width:120px;max-width:120px;line-height:1.35}
   #objective.mod{border-color:rgba(255,176,32,.55);color:#ffe1a8}
-  /* Empilhamento do topo: linha superior = mini-mapa + pause (esquerda)
-     e barra do boss compacta (direita); abaixo do mini-mapa vem a pílula
-     do objetivo; o banner do mapa fica mais abaixo, centrado. A barra do
+  /* Empilhamento do topo: linha superior = mini-mapa (esquerda) e barra
+     do boss compacta (direita); abaixo do mini-mapa vem a pílula do
+     objetivo; o banner do mapa fica mais abaixo, centrado. A barra do
      boss e o banner nunca estão visíveis ao mesmo tempo (o banner só
      aparece na abertura da missão e a barra só depois que o boss nasce).
      O killfeed fica ABAIXO da barra do boss, no canto direito. O
      safe-area é somado em todos os tops, então as folgas não mudam com
      notch. A escala de HUD (--hud-scale) não afeta esse posicionamento:
      ela só escala a caixa de arma/munição e os botões de ação, ancorados
-     embaixo. */
+     embaixo. O botão de pause fica embaixo, acima do joystick de
+     movimento (ver #pauseBtn). */
   @media(max-width:640px){
     #objective{top:calc(12px + env(safe-area-inset-top,0px) + 104px + 8px);width:104px;max-width:104px;font-size:11px}
     #bossHud{width:min(220px,calc(100vw - 196px));padding:6px 9px}
@@ -85,7 +88,6 @@
     #bossBarWrap{height:7px}
     #killfeed{top:calc(85px + env(safe-area-inset-top,0px))}
     #mapBanner{top:calc(212px + env(safe-area-inset-top,0px))}
-    #pauseBtn{left:calc(12px + 104px + 8px)}
     .kf{max-width:170px}
   }
   /* Modos e missões: tipos de objetivo, modificadores e sobrevivência */
@@ -114,10 +116,19 @@
   #banner{position:absolute;left:50%;top:26%;transform:translateX(-50%);text-align:center;display:none;pointer-events:none}
   #banner h2{font-family:"Chakra Petch";font-size:clamp(28px,6vw,52px);margin:0;letter-spacing:.06em;text-transform:uppercase;text-shadow:0 4px 30px rgba(0,0,0,.9)}
   #banner p{color:var(--muted);margin:6px 0 0;font-weight:600}
-  /* Botão de pause: ao lado direito do mini-mapa, mesmo topo, 44px
-     (alvo de toque confortável). Não cobre o mini-mapa nem a pílula
-     do objetivo (que fica abaixo do mini-mapa). */
-  #pauseBtn{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:calc(12px + 120px + 8px);pointer-events:auto;width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(5,8,13,.72);color:#fff;font-size:17px}
+  /* Botão de pause: ACIMA do joystick de movimento, à esquerda, na
+     MESMA ALTURA que a caixa de arma/munição do lado direito — a borda
+     inferior dele usa a MESMA fórmula do bottom de .hud-top
+     (92px + 138px*stick-scale + 84px*hud-scale + safe-area inferior),
+     então os dois ficam alinhados na mesma "prateleira" em qualquer
+     escala de HUD ou de joystick. Fica a 18px da esquerda, alinhado com
+     a borda esquerda do joystick de movimento. 44px (alvo de toque
+     confortável). Folga mínima até o topo do anel de vida/colete:
+     84*hud-scale − 14*stick-scale ≈ 59px no pior caso (stick 1.15 +
+     HUD 0.9), então nunca encosta no joystick nem nos anéis. O #touch
+     (z-index 6) é pointer-events:none exceto nos sticks/botões, e nenhum
+     deles ocupa essa caixa — o clique continua chegando ao pause. */
+  #pauseBtn{position:absolute;left:18px;bottom:calc(92px + 138px * var(--stick-scale) + 84px * var(--hud-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));top:auto;pointer-events:auto;width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(5,8,13,.72);color:#fff;font-size:17px}
   /* Canvas */
   #stage{position:absolute;inset:0}
   canvas{display:block;width:100%;height:100%;touch-action:none}
