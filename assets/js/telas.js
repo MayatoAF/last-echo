@@ -569,6 +569,30 @@ $('btnNewGame').addEventListener('click',()=>openScreen('newgame'));
 $('btnContinue').addEventListener('click',()=>openScreen('saves'));
 $('btnSettings').addEventListener('click',()=>openScreen('settings'));
 $('btnAbout').addEventListener('click',()=>openScreen('about'));
+/* ============ CAFEZINHO (APOIO VIA PIX) ============
+   Só na tela Sobre: copia o código Pix copia-e-cola (payload EMV)
+   para a área de transferência, com fallback para o método antigo
+   (textarea + execCommand) quando o clipboard não está disponível. */
+const PIX_COPIA_COLA='00020126580014BR.GOV.BCB.PIX0136c987ee7c-cc2c-4f00-8e5e-0c286c2c21e75204000053039865802BR5924Mayato Antunes Francisco6009SAO PAULO62140510Q1gxq5Xuzs6304BB26';
+function copyPixCode(){
+  const done=()=>{
+    const btn=$('btnCopyPix'), fb=$('pixFeedback');
+    if(btn){ btn.textContent='✓ Código Pix copiado!'; btn.disabled=true; }
+    if(fb) fb.style.display='block';
+    setTimeout(()=>{ if(btn){ btn.textContent='☕ Copiar código Pix'; btn.disabled=false; } if(fb) fb.style.display='none'; },3500);
+  };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(PIX_COPIA_COLA).then(done).catch(()=>copyPixFallback(done));
+  } else copyPixFallback(done);
+}
+function copyPixFallback(done){
+  const ta=document.createElement('textarea');
+  ta.value=PIX_COPIA_COLA; ta.style.position='fixed'; ta.style.opacity='0';
+  document.body.appendChild(ta); ta.select();
+  try{ document.execCommand('copy'); }catch(e){}
+  document.body.removeChild(ta); done();
+}
+{ const b=$('btnCopyPix'); if(b) b.addEventListener('click',copyPixCode); }
 document.querySelectorAll('[data-back="menu"]').forEach(b=>b.addEventListener('click',()=>openScreen('menu')));
 $('btnSaveProgress').addEventListener('click',saveCurrentProgress);
 $('btnNextMission').addEventListener('click',goNextMission);
@@ -693,4 +717,4 @@ drawMenuBg();
   applyGroup('hero');
 })();
 
-Object.assign(globalThis,{hideAllOverlays,showOverlay,refreshMenuMeta,refreshDailyScreen,renderRewards,renderHeroSkinGrid,renderWeaponSkinGrid,renderAchievementsList,refreshSurvivalScreen,fmtDate,renderSaves,syncDiffUI,applyA11ySettings,syncSettingsUI,renderMapGrid,renderAllMapGrids,renderAllHeroGrids,renderAllAbilityGrids,renderAbilityGrid,renderHeroGrid,drawHeroThumb,heroStatsHTML,renderHeroDetailInto,selectHero,cycleHero,renderHeroCarousels,renderUpgradeList,renderAllUpgradeUI,openScreen,buildNgSummary,showNgTab,bindTabBar,startGame,loadSave,missionComplete,drawReplayCanvas,saveCurrentProgress,goNextMission,gameOver,pauseGame,resumeGame,toMenu,drawMenuBg});
+Object.assign(globalThis,{hideAllOverlays,showOverlay,refreshMenuMeta,refreshDailyScreen,renderRewards,renderHeroSkinGrid,renderWeaponSkinGrid,renderAchievementsList,refreshSurvivalScreen,fmtDate,renderSaves,syncDiffUI,applyA11ySettings,syncSettingsUI,renderMapGrid,renderAllMapGrids,renderAllHeroGrids,renderAllAbilityGrids,renderAbilityGrid,renderHeroGrid,drawHeroThumb,heroStatsHTML,renderHeroDetailInto,selectHero,cycleHero,renderHeroCarousels,renderUpgradeList,renderAllUpgradeUI,openScreen,buildNgSummary,showNgTab,bindTabBar,startGame,loadSave,missionComplete,drawReplayCanvas,saveCurrentProgress,goNextMission,gameOver,pauseGame,resumeGame,toMenu,drawMenuBg,copyPixCode});
