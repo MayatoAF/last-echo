@@ -23,6 +23,31 @@ function buildWorldCache(){
   for(let tx=0; tx<WORLD.w; tx+=80) for(let ty=0; ty<WORLD.h; ty+=80){
     if(((tx/80)+(ty/80))%2===0){ g.fillStyle=th.floorAlt; g.fillRect(tx,ty,80,80); }
   }
+  // VARIAÇÃO DO CHÃO PRÉ-ASSADA: manchas, rachaduras e poeira
+  // desenhadas UMA VEZ aqui no cache do cenário — nunca por frame,
+  // então o custo por frame continua sendo um único drawImage do
+  // cache. O mapa para de parecer liso sem tocar no loop quente.
+  // Contagens escalam com a área do mundo (~55 manchas em 2600x1900).
+  const areaF=(WORLD.w*WORLD.h)/(2600*1900);
+  for(let i=0;i<Math.round(55*areaF);i++){
+    const sx=rand(30,WORLD.w-30), sy=rand(30,WORLD.h-30), sr=rand(18,70);
+    g.fillStyle='rgba(0,0,0,'+rand(.03,.07).toFixed(3)+')';
+    g.beginPath(); g.ellipse(sx,sy,sr,sr*rand(.4,.8),rand(0,TAU),0,TAU); g.fill();
+  }
+  for(let i=0;i<Math.round(22*areaF);i++){
+    const sx=rand(30,WORLD.w-30), sy=rand(30,WORLD.h-30), sr=rand(20,60);
+    g.fillStyle='rgba(255,255,255,'+rand(.015,.035).toFixed(3)+')';
+    g.beginPath(); g.ellipse(sx,sy,sr,sr*rand(.4,.7),rand(0,TAU),0,TAU); g.fill();
+  }
+  g.strokeStyle='rgba(0,0,0,.10)'; g.lineWidth=1.5; g.beginPath();
+  for(let i=0;i<Math.round(26*areaF);i++){
+    let cx=rand(40,WORLD.w-40), cy=rand(40,WORLD.h-40), a=rand(0,TAU);
+    g.moveTo(cx,cy);
+    for(let s=0;s<3;s++){ const len=rand(8,20); a+=rand(-.9,.9); cx+=Math.cos(a)*len; cy+=Math.sin(a)*len; g.lineTo(cx,cy); }
+  }
+  g.stroke();
+  g.fillStyle='rgba(0,0,0,.05)';
+  for(let i=0;i<Math.round(120*areaF);i++){ g.fillRect(rand(20,WORLD.w-20),rand(20,WORLD.h-20),rand(1,2.4),rand(1,2.4)); }
   if(currentMapId==='rua'){
     g.fillStyle='rgba(255,200,60,.16)';
     for(let fx=400; fx<WORLD.w; fx+=800) for(let fy=30; fy<WORLD.h; fy+=90){ g.fillRect(fx-3,fy,6,44); }
@@ -241,6 +266,15 @@ function draw(){
   // balas
   ctx.fillStyle='#ffe9a8';
   for(const bl of bullets){ ctx.beginPath(); ctx.arc(bl.x,bl.y,1.7,0,TAU); ctx.fill(); ctx.strokeStyle='rgba(255,200,60,.35)'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(bl.x,bl.y); ctx.lineTo(bl.x-bl.vx*.016,bl.y-bl.vy*.016); ctx.stroke(); }
+  // rastros de tiro: linha fina atrás da cabeça do rastro, que some
+  // em ~70ms. Jogador = âmbar claro, inimigo = vermelho — dá para
+  // ler de onde veio o tiro sem olhar para a bala.
+  for(const t of tracers){
+    const a=clamp(t.ttl/t.max,0,1);
+    ctx.strokeStyle= t.from==='p' ? 'rgba(255,233,168,'+(a*.9)+')' : 'rgba(255,138,150,'+(a*.9)+')';
+    ctx.lineWidth=2; ctx.beginPath();
+    ctx.moveTo(t.x-t.vx*.05, t.y-t.vy*.05); ctx.lineTo(t.x,t.y); ctx.stroke();
+  }
   // raios de habilidade/explosão marcados no chão: anel claro que esvazia
   for(const rf of radiusFx){ const a=clamp(rf.ttl/rf.max,0,1); ctx.strokeStyle='rgba(255,209,102,'+(0.25+a*0.55)+')'; ctx.lineWidth=2; ctx.setLineDash([10,7]); ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r,0,TAU); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle='rgba(255,176,32,'+(a*0.05)+')'; ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r,0,TAU); ctx.fill(); }
   // partículas
@@ -280,6 +314,14 @@ function drawMemoryOutlines(shx,shy){
 }
 function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
 const BOT_SKINS=[['#7c2d3e','#5b1f2c','#1f2937'],['#5b3a1e','#42300f','#23272f'],['#374151','#262c36','#111827']];
+/* COR DE CONTORNO POR TIPO TÁTICO — a silhueta se lê pela COR antes
+   da forma: tanque = vermelho, rush = amarelo, atirador = ciano,
+   padrão = rosa. Só troca de strokeStyle, sem custo novo. No modo
+   daltonismo as cores mudam para a paleta segura, e o marcador de
+   forma acima do bot (quadrado/triângulo/divisas/losango) continua
+   valendo como segundo canal — a leitura não depende só de cor. */
+const KIND_OUTLINE={tank:'#ff3b4e',rush:'#ffb020',sniper:'#22d3ee',std:'#ff8a96'};
+const KIND_OUTLINE_CB={tank:'#ff3b4e',rush:'#fbbf24',sniper:'#38bdf8',std:'#e879f9'};
 function drawAgent(b,dead){
   if(b.isBoss && !dead){
     ctx.save(); ctx.translate(b.x,b.y);
@@ -297,6 +339,9 @@ function drawAgent(b,dead){
     ctx.fillStyle='#e8b58c'; ctx.beginPath(); ctx.arc(4,0,9,0,TAU); ctx.fill();
     ctx.fillStyle='#0b0f16'; ctx.beginPath(); ctx.arc(3,0,8.4,Math.PI*.55,Math.PI*1.95); ctx.lineTo(3,0); ctx.closePath(); ctx.fill();
     ctx.fillStyle='#ff3b4e'; ctx.beginPath(); ctx.arc(8,0,4,0,TAU); ctx.fill();
+    // flash de dano do boss (só fora da camuflagem — o flash não pode
+    // revelar a Fantasma escondida)
+    if(b.cloakT<=0 && b._hitFlashT>performance.now()){ ctx.globalAlpha=.75; ctx.fillStyle='#ffffff'; ctx.beginPath(); ctx.arc(0,0,23,0,TAU); ctx.fill(); ctx.globalAlpha=1; }
     ctx.rotate(-b.angle); ctx.fillStyle=bc; ctx.font='900 13px "Chakra Petch"'; ctx.textAlign='center'; ctx.fillText('👑 '+b.bossDef.name,0,-42);
     if(b.stunT>0){ ctx.fillStyle='#22d3ee'; ctx.font='900 16px Inter'; ctx.fillText('⚡ ATORDOADO',0,-56); }
     ctx.restore();
@@ -331,7 +376,8 @@ function drawAgent(b,dead){
   if(bkind==='sniper'){ ctx.beginPath(); ctx.ellipse(0,0,Math.max(3,vr*1.02),Math.max(3,vr*.6),0,0,TAU); ctx.fill(); }
   else { ctx.beginPath(); ctx.arc(-1,0,Math.max(3,vr-4.5),0,TAU); ctx.fill(); }
   // contorno CLARO do inimigo: é o que separa o bot do cenário no cone
-  if(!dead){ ctx.strokeStyle=settings.colorblind?'rgba(251,191,36,1)':'rgba(255,160,170,1)'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(0,0,vr,0,TAU); ctx.stroke(); }
+  // — e a COR dele diz o tipo de relance (ver KIND_OUTLINE acima)
+  if(!dead){ ctx.strokeStyle=settings.colorblind?KIND_OUTLINE_CB[bkind]:KIND_OUTLINE[bkind]; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(0,0,vr,0,TAU); ctx.stroke(); }
   ctx.strokeStyle='rgba(255,255,255,.14)'; ctx.lineWidth=1.2; ctx.beginPath(); ctx.arc(-1,0,Math.max(2,vr-8),0,TAU); ctx.stroke();
   if(!dead && bkind==='rush'){ ctx.strokeStyle='rgba(255,220,120,1)'; ctx.lineWidth=2.8; ctx.beginPath(); ctx.moveTo(-vr*.5,-vr*.45); ctx.lineTo(vr*.35,vr*.45); ctx.moveTo(-vr*.15,-vr*.6); ctx.lineTo(vr*.7,vr*.3); ctx.stroke(); } // listras do rush
   if(!dead && bkind==='tank'){ ctx.strokeStyle='rgba(255,255,255,.65)'; ctx.lineWidth=2.2; ctx.strokeRect(-vr*.45,-vr*.8,vr*.9,vr*1.6); } // placa do tanque
@@ -348,12 +394,15 @@ function drawAgent(b,dead){
   ctx.fillStyle='#e8b58c'; ctx.beginPath(); ctx.arc(3,0,7.6,0,TAU); ctx.fill();
   ctx.fillStyle=dead?'#111':skin[2]; ctx.beginPath(); ctx.arc(2.4,0,7,Math.PI*.55,Math.PI*1.95); ctx.lineTo(2.4,0); ctx.closePath(); ctx.fill();
   ctx.fillStyle=dead?'#222':'#ff3b4e'; ctx.beginPath(); ctx.arc(6.8,0,3.1,0,TAU); ctx.fill(); // visor
+  // flash de dano: o bot pisca branco por ~80ms ao tomar tiro
+  // (_hitFlashT é marcado em damage(), jogo.js)
+  if(!dead && b._hitFlashT>performance.now()){ ctx.globalAlpha=.75; ctx.fillStyle='#ffffff'; ctx.beginPath(); ctx.arc(0,0,vr,0,TAU); ctx.fill(); ctx.globalAlpha=1; }
   ctx.restore();
   if(!dead){ // mini barra de vida quando ferido
     if(b.hp<b.maxhp){ ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillRect(b.x-16,b.y-26,32,4); ctx.fillStyle=settings.colorblind?'#fbbf24':'#ff3b4e'; ctx.fillRect(b.x-16,b.y-26,32*clamp(b.hp/b.maxhp,0,1),4); }
     // marcador de FORMA por tipo, acima do bot: quadrado=tanque,
     // triângulo=atirador, divisas=rush, losango=padrão (não depende de cor)
-    ctx.save(); ctx.translate(b.x,b.y-40); ctx.strokeStyle=settings.colorblind?'#fbbf24':'#ff8a96'; ctx.lineWidth=2.6; ctx.beginPath();
+    ctx.save(); ctx.translate(b.x,b.y-40); ctx.strokeStyle=settings.colorblind?KIND_OUTLINE_CB[bkind]:KIND_OUTLINE[bkind]; ctx.lineWidth=2.6; ctx.beginPath();
     if(bkind==='tank'){ ctx.rect(-7,-7,14,14); }
     else if(bkind==='sniper'){ ctx.moveTo(0,-8); ctx.lineTo(8,7); ctx.lineTo(-8,7); ctx.closePath(); }
     else if(bkind==='rush'){ ctx.moveTo(-8,-5); ctx.lineTo(0,1); ctx.lineTo(8,-5); ctx.moveTo(-8,2); ctx.lineTo(0,8); ctx.lineTo(8,2); }

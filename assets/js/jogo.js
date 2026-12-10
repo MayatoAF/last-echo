@@ -11,7 +11,7 @@ import { startLoop } from './engine/loop.js';
 globalThis.WORLD={w:2600,h:1900};
 globalThis.state='menu'; // menu | play | pause | over
 globalThis.walls=[]; globalThis.crates=[]; globalThis.decals=[];
-globalThis.player=null; globalThis.bots=[]; globalThis.bullets=[]; globalThis.parts=[]; globalThis.pickups=[]; globalThis.flashes=[]; globalThis.floaters=[];
+globalThis.player=null; globalThis.bots=[]; globalThis.bullets=[]; globalThis.parts=[]; globalThis.pickups=[]; globalThis.flashes=[]; globalThis.floaters=[]; globalThis.tracers=[]; // rastros de tiro: linha curta e rápida atrás da bala, ~70ms
 globalThis.cam={x:0,y:0,shake:0};
 globalThis.mission=1; globalThis.totalKills=0; globalThis.score=0; globalThis.extract=null; globalThis.missionDone=false;
 globalThis.spawnProt=0;
@@ -111,7 +111,7 @@ function spawnMission(n){
   else { missionType=missionTypeFor(n); activeModifier=modifierForMission(n); }
   player=null; player=makePlayer(); // null antes: getEffWeapon não pode ler a raridade da missão anterior
   if(hasModifier('novest')) player.armor=0;
-  bots=[]; for(const ob of bullets) releaseBullet(ob); bullets=[]; for(const op of parts) releasePart(op); parts=[]; pickups=[]; flashes=[]; floaters=[]; grenades=[]; bossRef=null; missionPhase='clear'; footstepRipples=[];
+  bots=[]; for(const ob of bullets) releaseBullet(ob); bullets=[]; for(const op of parts) releasePart(op); parts=[]; tracers=[]; pickups=[]; flashes=[]; floaters=[]; grenades=[]; bossRef=null; missionPhase='clear'; footstepRipples=[];
   hostage=null; defendPoint=null; defendTimer=0; defendReinforceT=0; collectItems=[]; collectTotal=0; collectGot=0; survivalBetweenT=0;
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.remove('on');
   resetMissionStats(); recentUnlocks=[]; // estatísticas e conquistas DESTA missão/onda começam do zero
@@ -338,6 +338,13 @@ function isPlayerWeapon(e){ return e===player; }
    mirar (~1s). Um único projétil de DMR rápido, com dano de boss,
    exatamente na direção travada no início da mira — por isso rolar
    para o lado no momento certo desvia. Usa o pool de projéteis. */
+function spawnTracer(x,y,vx,vy,from){
+  // Rastro de tiro: segmento curto que viaja na velocidade da bala e
+  // some em ~70ms. Teto de 48 simultâneos (o mais velho sai) — sem
+  // pool dedicado porque o volume é baixo e a vida é curtíssima.
+  if(tracers.length>=48) tracers.shift();
+  tracers.push({x:x,y:y,vx:vx,vy:vy,ttl:70,max:70,from:from});
+}
 function fireBossShot(b){
   if(!b || b.dead || !player) return;
   const a=b.laserAng||b.angle;
@@ -346,7 +353,7 @@ function fireBossShot(b){
   bl.vx=Math.cos(a)*1500; bl.vy=Math.sin(a)*1500;
   bl.dmg=(b.bossDef&&b.bossDef.laserDmg?b.bossDef.laserDmg:38)*DIFFS[diffIdx].eDmg;
   bl.from='b'; bl.wk='dmr'; bl.life=900; bl.expl=null; bl.fast=true;
-  bullets.push(bl);
+  bullets.push(bl); spawnTracer(bl.x,bl.y,bl.vx,bl.vy,'b');
   flashes.push({x:b.x+Math.cos(a)*30,y:b.y+Math.sin(a)*30,r:120,ttl:60,max:60,angle:a,cone:.5});
   sfx.eshot(); spawnParts(b.x+Math.cos(a)*26,b.y+Math.sin(a)*26,3,'#ff3b4e',200,240);
 }
@@ -369,7 +376,7 @@ function shoot(e,isPlayer){
     // Projéteis rápidos (DMR, speed >= 1300) e os do boss usam colisão
     // CONTÍNUA (segmento vs parede) no update — os demais, ponto final.
     bl.fast = e.weapon==='dmr' || w.speed>=1300 || !!e.isBoss;
-    bullets.push(bl);
+    bullets.push(bl); spawnTracer(bl.x,bl.y,bl.vx,bl.vy,isPlayer?'p':'b');
   }
   flashes.push({x:e.x+Math.cos(e.angle)*26,y:e.y+Math.sin(e.angle)*26,r:w.pellets>1?130:95,ttl:55,max:55,angle:e.angle,cone:.5});
   spawnParts(e.x+Math.cos(e.angle)*24,e.y+Math.sin(e.angle)*24,1,'#ffd27a',140,180);
@@ -416,6 +423,17 @@ function damage(target,dmg,fromPlayer,source){
   if(target.armor>0){ const absorbed=Math.min(target.armor, dmg*.65); target.armor-=absorbed; rest=dmg-absorbed; }
   target.hp-=rest;
   spawnParts(target.x,target.y,4,'#ff4658',190,300);
+  // FLASH DE DANO: o inimigo pisca branco por ~80ms ao tomar tiro
+  // (renderer.js lê _hitFlashT em drawAgent) — feedback de acerto
+  // instantâneo, sem partícula nova.
+  if(target!==player) target._hitFlashT=performance.now()+80;
+  // NÚMERO DE DANO flutuante: reaproveita o sistema de floaters que
+  // já existe (crítico, XP, etc.). Teto de 8 simultâneos para a
+  // escopeta (7 projéteis) não poluir a tela a cada disparo.
+  if(fromPlayer && target!==player){
+    let dmgCount=0; for(const f of floaters) if(f.dmg) dmgCount++;
+    if(dmgCount<8) floaters.push({x:target.x+rand(-6,6),y:target.y-24,txt:String(Math.max(1,Math.round(rest))),ttl:650,color:'#ffd27a',dmg:true});
+  }
   if(target===player){ sfx.hurt(); document.getElementById('dmgVin').style.boxShadow='inset 0 0 120px rgba(255,30,50,.30)';
     setTimeout(()=>document.getElementById('dmgVin').style.boxShadow='inset 0 0 120px rgba(255,30,50,0)',130); if(settings.shake!==false) cam.shake=Math.min(cam.shake+4,10); }
   else { showHit(); if(fromPlayer) score+=5; }
@@ -603,7 +621,13 @@ function playerUpdate(dt){
     const spd=player.speed*(player.aiming?.55:1)*(player.adrenT>0?1.45:1);
     player.x+=v.x*spd*dt; player.y+=v.y*spd*dt; collide(player);
   }
-  if(Math.hypot(v.x,v.y)>0.1) player.stepPhase+=dt*10;
+  if(Math.hypot(v.x,v.y)>0.1){
+    player.stepPhase+=dt*10;
+    // Poeira de passo: 1 partícula minúscula a cada ~280ms de caminhada
+    // (throttle por tempo, não por passo — sem gerar sem parar). Usa o
+    // pool de partículas que já existe; some rápido, sem poluir.
+    if(!player._dustT || performance.now()-player._dustT>280){ player._dustT=performance.now(); spawnParts(player.x,player.y,1,'#9aa7b8',26,320); }
+  }
   // mira: controls.js resolve joystick/mouse para um único ângulo
   const aimNow=getIntent(player,cam).aimAngle;
   if(aimNow!==null) player.angle=aimNow;
@@ -731,6 +755,9 @@ function update(dt){
         const vol=clamp(1-d/390,0,1); const pan=clamp((b.x-player.x)/300,-1,1);
         playFootstep(.04+vol*.30, pan);
         if(d<340) footstepRipples.push({x:b.x,y:b.y,r:8,ttl:520,max:520});
+        // Poeira de passo do bot: 1 partícula por bot a cada ~420ms, só
+        // quando ele está perto o bastante para ser ouvido.
+        if(!b._dustT || performance.now()-b._dustT>420){ b._dustT=performance.now(); spawnParts(b.x,b.y,1,'#9aa7b8',24,300); }
       }
       if(d<nearestD){ nearestD=d; nearest=b; nearestDx=b.x-player.x; }
     }
@@ -777,7 +804,7 @@ function update(dt){
   for(let i=bullets.length-1;i>=0;i--){ const bl=bullets[i];
     const prevX=bl.x, prevY=bl.y;
     bl.x+=bl.vx*dt; bl.y+=bl.vy*dt; bl.life-=dt*1000;
-    let dead=bl.life<=0;
+    let dead=bl.life<=0, hitWall=false;
     // Objetos táticos: tiro em tubulação/extintor solta o vapor; tiro no
     // disjuntor desliga a ala (o toque e o EMP do Lince fazem o mesmo).
     if(!dead && typeof mapProps!=='undefined'){
@@ -796,13 +823,22 @@ function update(dt){
       // de px por passo e o teste só do ponto final atravessava parede
       // fina (tunneling). Os demais mantêm o teste de ponto de sempre.
       dead = bl.fast ? losBlocked(prevX,prevY,bl.x,bl.y) : !!solidAt(bl.x,bl.y,2);
+      if(dead) hitWall=true;
     }
     if(!dead){
       if(bl.from==='p'){ for(const b of bots){ if(!b.dead && Math.hypot(b.x-bl.x,b.y-bl.y)<b.r+3){ if(missionStats) missionStats.hits++; damage(b,bl.dmg,true,bl.wk); dead=true; break; } } }
       else if(!player.dead && Math.hypot(player.x-bl.x,player.y-bl.y)<player.r+3){ damageDirWorld=Math.atan2(-bl.vy,-bl.vx); damage(player,bl.dmg,false); dead=true; }
     }
-    if(dead){ if(bl.expl) explodeAt(bl.x,bl.y,bl.expl.r,bl.expl.dmg,bl.from==='p',bl.wk); else spawnParts(bl.x,bl.y,2,'#ffd27a',90,140); swapPop(bullets,i); releaseBullet(bl); }
+    if(dead){ if(bl.expl) explodeAt(bl.x,bl.y,bl.expl.r,bl.expl.dmg,bl.from==='p',bl.wk);
+      // Poeira de impacto: bala que morre NA PAREDE solta poeira
+      // cinza (3 partículas lentas); no alvo ou no fim do alcance,
+      // continua a faísca amarela de antes.
+      else if(hitWall) spawnParts(bl.x,bl.y,3,'#aab4c0',60,260);
+      else spawnParts(bl.x,bl.y,2,'#ffd27a',90,140);
+      swapPop(bullets,i); releaseBullet(bl); }
   }
+  // Rastros de tiro: avançam na velocidade da bala e somem em ~70ms
+  for(let i=tracers.length-1;i>=0;i--){ const t=tracers[i]; t.x+=t.vx*dt; t.y+=t.vy*dt; t.ttl-=dt*1000; if(t.ttl<=0) swapPop(tracers,i); }
   for(let i=parts.length-1;i>=0;i--){ const p=parts[i]; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vx*=.92; p.vy*=.92; p.ttl-=dt*1000; if(p.ttl<=0){ swapPop(parts,i); releasePart(p); } }
   for(let i=flashes.length-1;i>=0;i--){ flashes[i].ttl-=dt*1000; if(flashes[i].ttl<=0) swapPop(flashes,i); }
   for(let i=floaters.length-1;i>=0;i--){ floaters[i].ttl-=dt*1000; floaters[i].y-=22*dt; if(floaters[i].ttl<=0) swapPop(floaters,i); }
