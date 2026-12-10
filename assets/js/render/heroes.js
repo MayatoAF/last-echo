@@ -14,7 +14,11 @@
    Os sprites de imagem (.webp) NÃO voltam: tudo aqui é vetor em canvas,
    como o resto do jogo. O corpo NÃO gira como imagem estática — ele é
    um sprite vetorial do tronco/capacete, e as pernas (botas) e a arma
-   continuam vivas por cima, em camadas separadas. */
+   continuam vivas por cima, em camadas separadas.
+   heroSprite() continua retornando {img} canvas (o carrossel em
+   telas.js depende disso) e heroTexture() expõe o mesmo bake como
+   PIXI.Texture para o renderer usar como Sprite. */
+import * as PIXI from 'pixi.js';
 /* Cor do visor por herói (identidade visual — a especificação do
    redesign fixa estas cores; o Operador sai do amarelo #facc15 para o
    verde-esmeralda e o Lince do rosa #e879f9 para o roxo-neon). O resto
@@ -200,6 +204,16 @@ function heroSprite(heroKey){
   _heroLastKey=key; _heroLastSpr=spr;
   return spr;
 }
+/* O mesmo bake de heroSprite(), como textura Pixi
+   cacheada por canvas assado — o renderer usa como Sprite do jogador
+   (e das afterimages da Flecha). heroSprite() continua intacto. */
+const heroTextureCache=new WeakMap();
+function heroTexture(heroKey){
+  const spr=heroSprite(heroKey);
+  let tex=heroTextureCache.get(spr.img);
+  if(!tex){ tex=PIXI.Texture.from(spr.img); heroTextureCache.set(spr.img,tex); }
+  return tex;
+}
 
-export { HERO_VISOR, heroVisorColor, shade, hexA, paintOperatorBody, heroSprite, HERO_SPR_SIZE };
-Object.assign(globalThis,{HERO_VISOR,heroVisorColor,shade,hexA,paintOperatorBody,heroSprite,HERO_SPR_SIZE});
+export { HERO_VISOR, heroVisorColor, shade, hexA, paintOperatorBody, heroSprite, heroTexture, HERO_SPR_SIZE };
+Object.assign(globalThis,{HERO_VISOR,heroVisorColor,shade,hexA,paintOperatorBody,heroSprite,heroTexture,HERO_SPR_SIZE});

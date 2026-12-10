@@ -1,8 +1,75 @@
 /* Last Echo — RENDER (render/renderer.js): pipeline de renderização em
-   camadas — chão cacheado (worldCache) → loots/corpos → entidades →
-   máscara de cone (escuridão + sprite difuso, sem linhas) → partículas e
-   textos do canvas. A memória de cenário fora do cone usa cache próprio
-   em meia resolução. */
+   PixiJS v8 (WebGL). Renderização por GPU; o Canvas 2D original vive
+   em render/renderer2d.js como fallback automático (sem WebGL).
+   Mesma API pública do renderer Canvas 2D (buildWorldCache,
+   blitWorldCache, draw, drawDarkness, drawMemoryOutlines, roundRect,
+   drawAgent, drawPlayer, coneSprite, drawConeSprite, drawMinimap) e
+   mesmas assinaturas — jogo.js / loop.js / telas.js não mudam.
+   O que mudou por dentro:
+   - O chão/paredes continuam rasterizados UMA VEZ por missão no canvas
+     2d (buildWorldCache, código original intacto) e viram Sprite Pixi
+     via PIXI.Texture.from(canvas) — idem para o memoryCache.
+   - Corpos de herói/bot/arma continuam assados em canvas 2d (heroes.js,
+     paintWeapon) e viram texturas de Sprite; só as partes animadas
+     (botas, braços, anéis, textos) são redesenhadas por frame, num
+     Graphics por categoria ou num pool de objetos reutilizados — nada
+     de Sprite/Text/Graphics novo no hot path.
+   - A escuridão + cones deixam de ser o canvas `dark` com
+     destination-out: agora são uma RenderTexture atualizada por frame
+     (retângulo escuro + sprites de cone/blob com blend ERASE) exibida
+     como Sprite sobre o mundo, MAIS luzes com blend ADD/OVERLAY
+     (cone quente, clarão do visor, laser do boss).
+   - drawMinimap() continua idêntica (Canvas 2d no #minimap, HUD).
+   - Sem ticker do Pixi: loop.js continua dono do frame; draw() termina
+     com app.renderer.render(app.stage).
+   DETALHE DO CANVAS: dados.js já chama cv.getContext('2d') no #game na
+   carga — um canvas não pode ter contexto 2d E WebGL ao mesmo tempo.
+   Por isso ensurePixi() TROCA o elemento #game por um canvas novo com
+   o mesmo id, no mesmo lugar dentro de #stage (os listeners de
+   controls.js ficam em #stage, então nada muda para o input; o fundo
+   do menu continua #04060a, igual ao body). É a única forma de usar o
+   canvas #game com WebGL sem tocar em dados.js. */
+import * as PIXI from 'pixi.js';
+import * as Renderer2D from './renderer2d.js';
+
+/* ============ FALLBACK CANVAS 2D ============
+   O Pixi depende de WebGL. No visualizador de arquivos do celular (e
+   em qualquer WebView sem WebGL) o app.init() rejeita — e, sem fallback,
+   draw() retornava para sempre com a tela preta e só o HUD em DOM por
+   cima (o jogo em si continuava rodando). Por isso o renderer 2D
+   original vive em renderer2d.js e assume automaticamente quando:
+   (a) o init do Pixi falha; (b) o init não completa em ~2,5s de jogo;
+   (c) o render lança exceção; (d) a URL tem ?render=2d (força o 2D).
+   A volta é restaurar o canvas #game ORIGINAL (o ctx 2d de dados.js
+   continua amarrado a ele — resize() e drawMenuBg voltam a funcionar
+   sem tocar em nenhum outro arquivo) e entregar a API pública
+   (draw/buildWorldCache/...) ao renderer 2d via globalThis. */
+let fallbackActive=false, fallbackWaitStart=0;
+let fallbackForced=false;
+try{ fallbackForced=(typeof location!=='undefined' && location.search && location.search.indexOf('render=2d')!==-1); }catch(e){}
+let origCv=null; // o canvas #game original (2d), guardado antes da troca
+function activateFallback(){
+  if(fallbackActive) return;
+  fallbackActive=true;
+  try{
+    const stage=document.getElementById('stage');
+    const cur=document.getElementById('game');
+    const target=origCv||cur;
+    if(target && stage){
+      if(cur && cur!==target && cur.parentNode===stage) stage.replaceChild(target,cur);
+      else if(target && !target.parentNode) stage.appendChild(target);
+    }
+    if(target){
+      globalThis.cv=target;
+      try{ globalThis.ctx=target.getContext('2d'); }catch(e){}
+    }
+    if(typeof resize==='function'){ try{ resize(); }catch(e){} }
+    Object.assign(globalThis,Renderer2D);
+    try{ Renderer2D.buildWorldCache(); }catch(e){ console.error('[fallback] buildWorldCache falhou',e); }
+    console.warn('[fallback] Pixi indisponível — usando Canvas 2D');
+  }catch(e){ console.error('[fallback] ativação falhou',e); }
+}
+
 /* ============ CACHE DO CENÁRIO ESTÁTICO (performance) ============
    Chão, detalhes de piso, decalques, grade, paredes e coberturas NÃO
    mudam durante a missão — redesenhá-los primitiva por primitiva a cada
@@ -113,402 +180,947 @@ function buildWorldCache(){
   m.beginPath(); for(const s of walls) m.rect(s.x,s.y,s.w,s.h); m.fill(); m.stroke();
   m.fillStyle='rgba(255,190,80,.06)'; m.strokeStyle='rgba(255,205,105,.55)';
   m.beginPath(); for(const c of crates) m.rect(c.x,c.y,c.w,c.h); m.fill(); m.stroke();
+  syncWorldTextures();
 }
-/* Recorte da viewport (com margem p/ o tremor de câmera) de um cache do
-   tamanho do mundo, já dentro do contexto traduzido p/ coordenadas do mundo. */
+/* Texturas Pixi dos caches 2d: reconstruídas quando o cache é refeito
+   (spawnMission / abertura da sala trancada). Se o Pixi ainda não
+   inicializou (init é async), marca sujo e a textura nasce em
+   createScene(). */
+let worldTex=null, memTex=null, worldTexDirty=false;
+function syncWorldTextures(){
+  if(!appReady){ worldTexDirty=true; return; }
+  if(worldCache){
+    const nt=PIXI.Texture.from(worldCache);
+    if(worldTex && worldTex!==nt) worldTex.destroy(true);
+    worldTex=nt; if(worldSpr) worldSpr.texture=nt;
+  }
+  if(memoryCache){
+    const nt=PIXI.Texture.from(memoryCache);
+    if(memTex && memTex!==nt) memTex.destroy(true);
+    memTex=nt; if(memSpr) memSpr.texture=nt;
+  }
+  worldTexDirty=false;
+}
+/* ADAPTADOR (compat): no Canvas 2D isto recortava a viewport do cache;
+   no Pixi o recorte é o posicionamento do Sprite do cenário (draw()).
+   A chamada só garante a textura atual — a API e a assinatura ficam. */
 function blitWorldCache(cache,scale){
-  const mx=40;
-  const sx=clamp(Math.floor(cam.x)-mx,0,WORLD.w-1), sy=clamp(Math.floor(cam.y)-mx,0,WORLD.h-1);
-  const sw=clamp(Math.ceil(W+mx*2),1,WORLD.w-sx), sh=clamp(Math.ceil(H+mx*2),1,WORLD.h-sy);
-  ctx.drawImage(cache, sx*scale, sy*scale, sw*scale, sh*scale, sx, sy, sw, sh);
+  if(cache===worldCache || cache===memoryCache) syncWorldTextures();
 }
 
-/* ============ RENDER ============ */
 /* Frustum culling simples: fora da viewport (+80px de margem) a entidade
    nem entra no canvas — evita chamadas de desenho fora da tela. */
 function inView(x,y,m){ const mm=(typeof m==='number')?m:80; return x>=cam.x-mm && x<=cam.x+W+mm && y>=cam.y-mm && y<=cam.y+H+mm; }
+
+/* ============ SETUP PIXI ============
+   Sem ticker do Pixi e sem canvas próprio: o Application usa o canvas
+   #game (trocado por um elemento novo com o mesmo id — ver o comentário
+   no topo do arquivo) e o loop.js continua dono do frame; draw() chama
+   app.renderer.render(app.stage) manualmente. O init é async: até ele
+   completar, draw() retorna sem desenhar (o menu cobre a tela nesse
+   meio-tempo; a missão só começa depois). */
+let app=null, appReady=false, appInitStarted=false, appInitFailed=false;
+let gameCv=null; // o elemento #game de verdade (WebGL), após a troca
+function ensurePixi(){
+  if(appInitStarted) return;
+  appInitStarted=true;
+  try{
+    const oldCv=document.getElementById('game');
+    origCv=oldCv;
+    const fresh=document.createElement('canvas');
+    fresh.id='game';
+    if(oldCv && oldCv.parentNode) oldCv.parentNode.replaceChild(fresh,oldCv);
+    else document.getElementById('stage').appendChild(fresh);
+    gameCv=fresh;
+    globalThis.cv=fresh; // quem lê o global passa a ver o canvas WebGL
+    fresh.addEventListener('contextmenu',e=>e.preventDefault());
+    app=new PIXI.Application();
+    app.init({canvas:fresh, width:W, height:H, resolution:DPR, autoDensity:true,
+      backgroundAlpha:0, antialias:true, powerPreference:'high-performance', preference:'webgl'})
+    .then(()=>{ try{ createScene(); appReady=true; if(worldTexDirty) syncWorldTextures(); }catch(err){ appInitFailed=true; console.error('[pixi] createScene falhou',err); } })
+    .catch(err=>{ appInitFailed=true; console.error('[pixi] init falhou',err); });
+  }catch(err){ appInitFailed=true; console.error('[pixi] init falhou',err); }
+}
+/* Sincroniza o tamanho do renderer com W/H/DPR globais (dados.js já
+   ajusta o canvas 2d antigo; o Pixi chega aos mesmos valores — sem
+   briga, só o mesmo tamanho escrito duas vezes). A RenderTexture de
+   escuridão é recriada quando W/H muda. */
+let lastW=0, lastH=0, lastDPR=0;
+function syncSize(){
+  if(!appReady) return;
+  if(lastW!==W || lastH!==H || lastDPR!==DPR){
+    if(lastDPR!==DPR){ try{ app.renderer.resolution=DPR; }catch(e){} }
+    app.renderer.resize(W,H,DPR);
+    lastW=W; lastH=H; lastDPR=DPR;
+  }
+  if(!darkRT || darkRT.width!==W || darkRT.height!==H){
+    if(darkRT) darkRT.destroy(true);
+    darkRT=PIXI.RenderTexture.create({width:W,height:H,resolution:1});
+    darkSpr.texture=darkRT; darkSpr.width=W; darkSpr.height=H;
+  }
+}
+
+/* ============ HELPERS ============ */
+function hexToNum(hex){
+  if(typeof hex!=='string') return 0xffffff;
+  const h=hex.trim();
+  if(h[0]==='#'){
+    if(h.length===4){ const r=parseInt(h[1]+h[1],16), g=parseInt(h[2]+h[2],16), b=parseInt(h[3]+h[3],16); return (r<<16)|(g<<8)|b; }
+    const n=parseInt(h.slice(1,7),16); return isNaN(n)?0xffffff:n;
+  }
+  const m=h.match(/rgba?\(([^)]+)\)/);
+  if(m){ const p=m[1].split(','); return ((+p[0]|0)<<16)|((+p[1]|0)<<8)|(+p[2]|0); }
+  return 0xffffff;
+}
+function colorAlpha(c){
+  if(typeof c!=='string') return 1;
+  const m=c.match(/rgba?\(([^)]+)\)/);
+  if(m){ const p=m[1].split(','); return p.length>3?parseFloat(p[3]):1; }
+  return 1;
+}
+function bakeCanvas(w,h,fn){
+  const c=document.createElement('canvas'); c.width=w; c.height=h;
+  const g=c.getContext('2d'); g.translate(w/2,h/2); fn(g); return c;
+}
+/* Caminho arredondado num contexto 2d qualquer (o roundRect público
+   continua desenhando no ctx global, como antes). */
+function rrPath(g,x,y,w,h,r){ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }
+function roundRect(x,y,w,h,r){ rrPath(ctx,x,y,w,h,r); }
+function mkText(str,size,weight,fill,family){
+  const t=new PIXI.Text({text:str||'', style:{fontFamily:family||'"Chakra Petch", Inter, sans-serif', fontSize:size, fontWeight:String(weight||'700'), fill:fill||'#ffffff', align:'center'}});
+  t.anchor.set(.5); return t;
+}
+function setText(t,str,visible){
+  if(t.text!==str) t.text=str;
+  t.visible=visible!==false;
+}
+/* Pool genérico por índice: cria na primeira vez, reutiliza depois;
+   quem usa esconde o excedente no fim do frame. */
+function poolGet(pool,i,factory){ let it=pool[i]; if(!it){ it=factory(); pool.push(it); } return it; }
+function poolHideFrom(pool,i,prop){ for(let j=i;j<pool.length;j++){ const it=pool[j]; const o=prop?it[prop]:it; if(o) o.visible=false; } }
+
+/* Textura de blob radial suave (branco, alpha 1 no centro → 0 na
+   borda, com os mesmos stops do `cut` original): serve para os cortes
+   de luz da escuridão (blend ERASE), para o brilho do visor e para as
+   nuvens de vapor. Uma só textura, reutilizada em tudo. */
+const SOFT_SIZE=128;
+let softTex=null;
+function getSoftTex(){
+  if(softTex) return softTex;
+  const c=document.createElement('canvas'); c.width=SOFT_SIZE; c.height=SOFT_SIZE;
+  const g=c.getContext('2d'), cx=SOFT_SIZE/2;
+  const grd=g.createRadialGradient(cx,cx,2,cx,cx,cx);
+  grd.addColorStop(0,'rgba(255,255,255,1)');
+  grd.addColorStop(.65,'rgba(255,255,255,.75)');
+  grd.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=grd; g.fillRect(0,0,SOFT_SIZE,SOFT_SIZE);
+  softTex=PIXI.Texture.from(c);
+  return softTex;
+}
+
+/* ============ TEXTURAS DE CONE (reaproveita coneSprite) ============ */
+const coneTexCache=new WeakMap();
+function coneTexture(spr){
+  let t=coneTexCache.get(spr);
+  if(!t){ t=PIXI.Texture.from(spr); coneTexCache.set(spr,t); }
+  return t;
+}
+
+/* ============ TEXTURAS DE ARMA (reaproveita paintWeapon) ============
+   Cada arma é assada UMA VEZ num mini-canvas (escala 2x, para o sprite
+   ficar nítido) e vira Sprite — em vez de paintWeapon por frame.
+   A origem (0,0) do desenho fica no centro do canvas (anchor .5); o
+   sprite usa scale = s/2, onde s é a escala que o Canvas 2D usava. */
+const weaponTexCache={};
+function weaponTexture(key,pal){
+  const palId=pal?(pal.id||pal.steel||'skin'):'factory';
+  const ck=key+'|'+palId;
+  let tex=weaponTexCache[ck];
+  if(tex) return tex;
+  const c=bakeCanvas(160,96,(g)=>{ paintWeapon(g,key,2,pal||undefined); });
+  tex=PIXI.Texture.from(c);
+  weaponTexCache[ck]=tex;
+  return tex;
+}
+
+/* ============ PINTURA DE BOT (bake 2d → textura) ============
+   As mesmas primitivas do drawAgent original, partidas em duas
+   camadas: corpo (mochila, ombros, torso, contorno por tipo, faixa)
+   e cabeça (pele, capacete, visor) — a cabeça fica POR CIMA da arma,
+   como no original, então são dois Sprites. Botas, braços, mãos e
+   flash continuam vivos por cima, em Graphics/Sprite separados. */
+const BOT_SKINS=[['#7c2d3e','#5b1f2c','#1f2937'],['#5b3a1e','#42300f','#23272f'],['#374151','#262c36','#111827']];
+const KIND_OUTLINE={tank:'#ff3b4e',rush:'#ffb020',sniper:'#22d3ee',std:'#ff8a96'};
+const KIND_OUTLINE_CB={tank:'#ff3b4e',rush:'#fbbf24',sniper:'#38bdf8',std:'#e879f9'};
+function botKindOf(b){ return (b.weapon==='shotgun'||b.weapon==='launcher') ? 'tank' : (b.weapon==='smg'||b.weapon==='dual') ? 'rush' : b.weapon==='dmr' ? 'sniper' : 'std'; }
+function botVrOf(b,kind){ return b.r * (kind==='tank'?1.3 : kind==='rush'?.82 : kind==='sniper'?.94 : 1); }
+function paintBotBody(g,bkind,skin,vr,dead){
+  g.lineJoin='round'; g.lineCap='round';
+  g.fillStyle=dead?'#2b313c':skin[1]; rrPath(g,-15,-8,8,16,3); g.fill();
+  g.fillStyle=dead?'#4b5563':skin[0]; g.beginPath(); g.arc(0,-10.5,6.4,0,TAU); g.fill(); g.beginPath(); g.arc(0,10.5,6.4,0,TAU); g.fill();
+  if(bkind==='tank'){ g.fillRect(-vr*.62,-vr*1.02,vr*1.3,vr*2.04); }
+  else if(bkind==='sniper'){ g.beginPath(); g.ellipse(1,0,vr*1.12,vr*.72,0,0,TAU); g.fill(); }
+  g.beginPath(); g.arc(0,0,vr,0,TAU); g.fill();
+  g.fillStyle=dead?'#374151':skin[1];
+  if(bkind==='sniper'){ g.beginPath(); g.ellipse(0,0,Math.max(3,vr*1.02),Math.max(3,vr*.6),0,0,TAU); g.fill(); }
+  else { g.beginPath(); g.arc(-1,0,Math.max(3,vr-4.5),0,TAU); g.fill(); }
+  if(!dead){ g.strokeStyle=settings.colorblind?KIND_OUTLINE_CB[bkind]:KIND_OUTLINE[bkind]; g.lineWidth=3; g.beginPath(); g.arc(0,0,vr,0,TAU); g.stroke(); }
+  g.strokeStyle='rgba(255,255,255,.14)'; g.lineWidth=1.2; g.beginPath(); g.arc(-1,0,Math.max(2,vr-8),0,TAU); g.stroke();
+  if(!dead && bkind==='rush'){ g.strokeStyle='rgba(255,220,120,1)'; g.lineWidth=2.8; g.beginPath(); g.moveTo(-vr*.5,-vr*.45); g.lineTo(vr*.35,vr*.45); g.moveTo(-vr*.15,-vr*.6); g.lineTo(vr*.7,vr*.3); g.stroke(); }
+  if(!dead && bkind==='tank'){ g.strokeStyle='rgba(255,255,255,.65)'; g.lineWidth=2.2; g.strokeRect(-vr*.45,-vr*.8,vr*.9,vr*1.6); }
+  if(!dead){ g.fillStyle='rgba(255,59,78,.85)'; g.fillRect(3,-8.5,3.4,5); }
+}
+function paintBotHead(g,skin,dead){
+  g.fillStyle='#e8b58c'; g.beginPath(); g.arc(3,0,7.6,0,TAU); g.fill();
+  g.fillStyle=dead?'#111':skin[2]; g.beginPath(); g.arc(2.4,0,7,Math.PI*.55,Math.PI*1.95); g.lineTo(2.4,0); g.closePath(); g.fill();
+  g.fillStyle=dead?'#222':'#ff3b4e'; g.beginPath(); g.arc(6.8,0,3.1,0,TAU); g.fill();
+}
+const botBodyTexCache={}, botHeadTexCache={};
+function botBodyTexture(bkind,variant,vr,dead){
+  const key=bkind+'|'+variant+'|'+Math.round(vr)+'|'+(dead?'d':'a')+'|'+(settings.colorblind?'cb':'n');
+  let tex=botBodyTexCache[key];
+  if(tex) return tex;
+  const skin=BOT_SKINS[variant%BOT_SKINS.length];
+  const c=bakeCanvas(170,170,(g)=>paintBotBody(g,bkind,skin,vr,dead));
+  tex=PIXI.Texture.from(c); botBodyTexCache[key]=tex; return tex;
+}
+function botHeadTexture(variant,dead){
+  const key=variant+'|'+(dead?'d':'a');
+  let tex=botHeadTexCache[key];
+  if(tex) return tex;
+  const skin=BOT_SKINS[variant%BOT_SKINS.length];
+  const c=bakeCanvas(48,48,(g)=>paintBotHead(g,skin,dead));
+  tex=PIXI.Texture.from(c); botHeadTexCache[key]=tex; return tex;
+}
+/* Boss: corpo assado por cor do boss; cabeça é a mesma para todos. */
+function paintBossBody(g,bc){
+  g.lineJoin='round'; g.lineCap='round';
+  g.fillStyle='#14100c'; g.beginPath(); g.ellipse(-4,-11,6,4,0,0,TAU); g.fill(); g.beginPath(); g.ellipse(-4,11,6,4,0,0,TAU); g.fill();
+  g.fillStyle=bc; g.beginPath(); g.arc(0,0,23,0,TAU); g.fill();
+  g.fillStyle='#111827'; g.beginPath(); g.arc(-2,0,17,0,TAU); g.fill();
+  g.strokeStyle=bc; g.lineWidth=2; g.beginPath(); g.arc(-2,0,12,0,TAU); g.stroke();
+  g.strokeStyle=bc; g.lineWidth=6; g.lineCap='round'; g.beginPath(); g.moveTo(5,-13); g.lineTo(17,-4); g.stroke(); g.beginPath(); g.moveTo(5,13); g.lineTo(19,4); g.stroke();
+}
+function paintBossHead(g){
+  g.fillStyle='#e8b58c'; g.beginPath(); g.arc(4,0,9,0,TAU); g.fill();
+  g.fillStyle='#0b0f16'; g.beginPath(); g.arc(3,0,8.4,Math.PI*.55,Math.PI*1.95); g.lineTo(3,0); g.closePath(); g.fill();
+  g.fillStyle='#ff3b4e'; g.beginPath(); g.arc(8,0,4,0,TAU); g.fill();
+}
+const bossBodyTexCache={};
+let bossHeadTex=null;
+function bossBodyTexture(bc){
+  let tex=bossBodyTexCache[bc];
+  if(tex) return tex;
+  const c=bakeCanvas(200,200,(g)=>paintBossBody(g,bc));
+  tex=PIXI.Texture.from(c); bossBodyTexCache[bc]=tex; return tex;
+}
+function getBossHeadTexture(){
+  if(!bossHeadTex){ const c=bakeCanvas(56,56,(g)=>paintBossHead(g)); bossHeadTex=PIXI.Texture.from(c); }
+  return bossHeadTex;
+}
+
+/* ============ CENA PIXI ============
+   Ordem no stage (de baixo para cima): mundo → escuridão (Sprite da
+   RenderTexture) → memória de cenário → efeitos de tela (tint do cone,
+   brilho do visor, laser). Dentro do mundo: cenário, ripples, loot,
+   props, extração, pickups, terminal, coleta, refém, porta, bots,
+   jogador, alvo, granadas, balas, tracers, radiusFx, partículas,
+   floaters, vapor. */
+let worldLayer=null, memLayer=null, screenFx=null;
+let worldSpr=null, memSpr=null, worldBgG=null;
+let darkSpr=null, darkRT=null, darkScene=null, darkBgG=null;
+let ripplesG=null, lootLayer=null, propsLayer=null, extractC=null, pickupsLayer=null;
+let defendC=null, collectLayer=null, hostageC=null, lockedC=null, botsLayer=null;
+let playerC=null, targetG=null, grenadeG=null, bulletG=null, tracerG=null;
+let radiusG=null, partG=null, floaterLayer=null, steamLayer=null, reticleG=null;
+let laserG=null, tintSpr=null, visorGlowSpr=null, visorDotSpr=null;
+const darkErasePool=[], darkConePool=[];
+const lootPool=[], propsPool=[], pickupsPool=[], collectPool=[], floaterPool=[], steamPool=[];
+const afterPool=[];
+const botPool=new Map(), botPoolList=[];
+
+function createScene(){
+  const stage=app.stage;
+  worldLayer=new PIXI.Container(); stage.addChild(worldLayer);
+  worldBgG=new PIXI.Graphics(); worldLayer.addChild(worldBgG);
+  worldSpr=new PIXI.Sprite(PIXI.Texture.EMPTY); worldSpr.visible=false; worldLayer.addChild(worldSpr);
+  ripplesG=new PIXI.Graphics(); worldLayer.addChild(ripplesG);
+  lootLayer=new PIXI.Container(); worldLayer.addChild(lootLayer);
+  propsLayer=new PIXI.Container(); worldLayer.addChild(propsLayer);
+  extractC=makeExtractContainer(); worldLayer.addChild(extractC.c);
+  pickupsLayer=new PIXI.Container(); worldLayer.addChild(pickupsLayer);
+  defendC=makeDefendContainer(); worldLayer.addChild(defendC.c);
+  collectLayer=new PIXI.Container(); worldLayer.addChild(collectLayer);
+  hostageC=makeHostageContainer(); worldLayer.addChild(hostageC.c);
+  lockedC=makeLockedContainer(); worldLayer.addChild(lockedC.c);
+  botsLayer=new PIXI.Container(); worldLayer.addChild(botsLayer);
+  // rastro da Flecha: fica ENTRE os bots e o jogador (atrás do corpo)
+  for(let i=0;i<6;i++){ const c=new PIXI.Container(); const glow=new PIXI.Graphics(); const spr=new PIXI.Sprite(PIXI.Texture.EMPTY); spr.anchor.set(.5); c.addChild(glow); c.addChild(spr); c.visible=false; worldLayer.addChild(c); afterPool.push({c:c,glow:glow,spr:spr}); }
+  playerC=makePlayerContainer(); worldLayer.addChild(playerC.c);
+  targetG=new PIXI.Graphics(); worldLayer.addChild(targetG);
+  grenadeG=new PIXI.Graphics(); worldLayer.addChild(grenadeG);
+  bulletG=new PIXI.Graphics(); worldLayer.addChild(bulletG);
+  tracerG=new PIXI.Graphics(); worldLayer.addChild(tracerG);
+  radiusG=new PIXI.Graphics(); worldLayer.addChild(radiusG);
+  partG=new PIXI.Graphics(); worldLayer.addChild(partG);
+  floaterLayer=new PIXI.Container(); worldLayer.addChild(floaterLayer);
+  steamLayer=new PIXI.Container(); worldLayer.addChild(steamLayer);
+  reticleG=new PIXI.Graphics(); worldLayer.addChild(reticleG);
+
+  darkRT=PIXI.RenderTexture.create({width:W,height:H,resolution:1});
+  darkSpr=new PIXI.Sprite(darkRT); darkSpr.width=W; darkSpr.height=H; stage.addChild(darkSpr);
+  darkScene=new PIXI.Container();
+  darkBgG=new PIXI.Graphics(); darkScene.addChild(darkBgG);
+  const soft=getSoftTex();
+  for(let i=0;i<96;i++){ const s=new PIXI.Sprite(soft); s.anchor.set(.5); s.blendMode='erase'; s.visible=false; darkScene.addChild(s); darkErasePool.push(s); }
+  for(let i=0;i<32;i++){ const s=new PIXI.Sprite(PIXI.Texture.EMPTY); s.anchor.set(.5); s.blendMode='erase'; s.visible=false; darkScene.addChild(s); darkConePool.push(s); }
+
+  memLayer=new PIXI.Container(); stage.addChild(memLayer);
+  memSpr=new PIXI.Sprite(PIXI.Texture.EMPTY); memSpr.visible=false; memSpr.scale.set(1/MEMORY_SCALE); memLayer.addChild(memSpr);
+
+  screenFx=new PIXI.Container(); stage.addChild(screenFx);
+  tintSpr=new PIXI.Sprite(PIXI.Texture.EMPTY); tintSpr.anchor.set(.5); tintSpr.blendMode='overlay'; tintSpr.visible=false; screenFx.addChild(tintSpr);
+  visorGlowSpr=new PIXI.Sprite(soft); visorGlowSpr.anchor.set(.5); visorGlowSpr.blendMode='add'; visorGlowSpr.visible=false; screenFx.addChild(visorGlowSpr);
+  visorDotSpr=new PIXI.Sprite(soft); visorDotSpr.anchor.set(.5); visorDotSpr.blendMode='add'; visorDotSpr.visible=false; screenFx.addChild(visorDotSpr);
+  laserG=new PIXI.Graphics(); screenFx.addChild(laserG);
+
+  if(worldTex) worldSpr.texture=worldTex;
+  if(memTex) memSpr.texture=memTex;
+}
+
+function makeExtractContainer(){
+  const c=new PIXI.Container();
+  const g=new PIXI.Graphics(); c.addChild(g);
+  const t1=mkText('⬆',26,'700','#2ee06f','Inter'); t1.position.set(0,9); c.addChild(t1);
+  const t2=mkText('EXTRAÇÃO',12,'700','#2ee06f'); t2.position.set(0,0); c.addChild(t2);
+  c.visible=false; return {c:c,g:g,t1:t1,t2:t2};
+}
+function makeDefendContainer(){
+  const c=new PIXI.Container();
+  const g=new PIXI.Graphics(); c.addChild(g);
+  const hpG=new PIXI.Graphics(); c.addChild(hpG);
+  const t1=mkText('⌖',17,'700','#22d3ee','Inter'); t1.position.set(0,6); c.addChild(t1);
+  const t2=mkText('TERMINAL',10.5,'700','#e8eef6'); c.addChild(t2);
+  const timer=mkText('',12,'700','#e8eef6'); c.addChild(timer);
+  c.visible=false; return {c:c,g:g,hpG:hpG,t1:t1,t2:t2,timer:timer};
+}
+function makeHostageContainer(){
+  const c=new PIXI.Container();
+  const rotC=new PIXI.Container(); c.addChild(rotC);
+  const g=new PIXI.Graphics(); rotC.addChild(g);
+  const label=mkText('🧑 REFÉM',11,'900','#ffb020'); c.addChild(label);
+  c.visible=false; return {c:c,rotC:rotC,g:g,label:label};
+}
+function makeLockedContainer(){
+  const c=new PIXI.Container();
+  const g=new PIXI.Graphics(); c.addChild(g);
+  const t=mkText('🔒',13,'900','#ffb020','Inter'); c.addChild(t);
+  c.visible=false; return {c:c,g:g,t:t};
+}
+function makeLootItem(){
+  const c=new PIXI.Container();
+  const g=new PIXI.Graphics(); c.addChild(g);
+  const t1=mkText('?',12,'900','#ffe9a8'); t1.position.set(0,-18); c.addChild(t1);
+  const t2=mkText('LOOT',8,'700','#ffe9a8'); t2.position.set(0,21); c.addChild(t2);
+  c.visible=false; lootLayer.addChild(c);
+  return {c:c,g:g,t1:t1,t2:t2};
+}
+function makePropItem(){
+  const c=new PIXI.Container();
+  const g=new PIXI.Graphics(); c.addChild(g);
+  const t1=mkText('⚡',15,'900','#ffd27a','Inter'); t1.position.set(0,2); c.addChild(t1);
+  const t2=mkText('DISJUNTOR',7.5,'700','#ffd27a'); t2.position.set(0,26); c.addChild(t2);
+  c.visible=false; propsLayer.addChild(c);
+  return {c:c,g:g,t1:t1,t2:t2};
+}
+function makePickupItem(){
+  const c=new PIXI.Container();
+  const g=new PIXI.Graphics(); c.addChild(g);
+  const wSpr=new PIXI.Sprite(PIXI.Texture.EMPTY); wSpr.anchor.set(.5); wSpr.visible=false; c.addChild(wSpr);
+  const tName=mkText('',8.5,'700','#ffb020'); tName.position.set(0,12); c.addChild(tName);
+  const tRar=mkText('',8,'700','#ffb020'); tRar.position.set(0,-20); c.addChild(tRar);
+  const tAtt=mkText('',8,'700','#7dd7f5'); tAtt.position.set(0,23); c.addChild(tAtt);
+  c.visible=false; pickupsLayer.addChild(c);
+  return {c:c,g:g,wSpr:wSpr,tName:tName,tRar:tRar,tAtt:tAtt};
+}
+function makeCollectItem(){
+  const c=new PIXI.Container();
+  const g=new PIXI.Graphics(); c.addChild(g);
+  c.visible=false; collectLayer.addChild(c);
+  return {c:c,g:g};
+}
+function makeFloater(){
+  const t=mkText('',13,'700','#ffffff','Inter'); t.visible=false; floaterLayer.addChild(t); return t;
+}
+function makeSteamItem(){
+  const soft=getSoftTex();
+  const c=new PIXI.Container();
+  const main=new PIXI.Sprite(soft); main.anchor.set(.5); c.addChild(main);
+  const h1=new PIXI.Sprite(soft); h1.anchor.set(.5); h1.position.set(-22,-10); c.addChild(h1);
+  const h2=new PIXI.Sprite(soft); h2.anchor.set(.5); h2.position.set(24,8); c.addChild(h2);
+  c.visible=false; steamLayer.addChild(c);
+  return {c:c,main:main,h1:h1,h2:h2};
+}
+function makePlayerContainer(){
+  const c=new PIXI.Container();
+  const shadowG=new PIXI.Graphics(); c.addChild(shadowG);
+  const adrenG=new PIXI.Graphics(); c.addChild(adrenG);
+  const protG=new PIXI.Graphics(); c.addChild(protG);
+  const rotC=new PIXI.Container(); c.addChild(rotC);
+  const bootsG=new PIXI.Graphics(); rotC.addChild(bootsG);
+  const bodySpr=new PIXI.Sprite(PIXI.Texture.EMPTY); bodySpr.anchor.set(.5); rotC.addChild(bodySpr);
+  const armorG=new PIXI.Graphics(); rotC.addChild(armorG);
+  const shieldG=new PIXI.Graphics(); rotC.addChild(shieldG);
+  const armsG=new PIXI.Graphics(); rotC.addChild(armsG);
+  const wSpr=new PIXI.Sprite(PIXI.Texture.EMPTY); wSpr.anchor.set(.5); rotC.addChild(wSpr);
+  const handsG=new PIXI.Graphics(); rotC.addChild(handsG);
+  const reloadTxt=mkText('RECARREGANDO',11,'700','#ffb020','Inter'); reloadTxt.position.set(0,-26); c.addChild(reloadTxt);
+  const reloadArcG=new PIXI.Graphics(); c.addChild(reloadArcG);
+  c.visible=false;
+  return {c:c,rotC:rotC,shadowG:shadowG,adrenG:adrenG,protG:protG,bootsG:bootsG,bodySpr:bodySpr,armorG:armorG,shieldG:shieldG,armsG:armsG,wSpr:wSpr,handsG:handsG,reloadTxt:reloadTxt,reloadArcG:reloadArcG};
+}
+function makeBotContainer(){
+  const c=new PIXI.Container();
+  const shadowG=new PIXI.Graphics(); c.addChild(shadowG);
+  const bloodG=new PIXI.Graphics(); c.addChild(bloodG);
+  const rotC=new PIXI.Container(); c.addChild(rotC);
+  const bootsG=new PIXI.Graphics(); rotC.addChild(bootsG);
+  const bodySpr=new PIXI.Sprite(PIXI.Texture.EMPTY); bodySpr.anchor.set(.5); rotC.addChild(bodySpr);
+  const armsG=new PIXI.Graphics(); rotC.addChild(armsG);
+  const wSpr=new PIXI.Sprite(PIXI.Texture.EMPTY); wSpr.anchor.set(.5); rotC.addChild(wSpr);
+  const handsG=new PIXI.Graphics(); rotC.addChild(handsG);
+  const headSpr=new PIXI.Sprite(PIXI.Texture.EMPTY); headSpr.anchor.set(.5); rotC.addChild(headSpr);
+  const flashG=new PIXI.Graphics(); rotC.addChild(flashG);
+  const stunG=new PIXI.Graphics(); c.addChild(stunG);
+  const shieldG=new PIXI.Graphics(); c.addChild(shieldG);
+  const hpG=new PIXI.Graphics(); c.addChild(hpG);
+  const markerG=new PIXI.Graphics(); c.addChild(markerG);
+  const stateTxt=mkText('',15,'900','#ff3b4e','Inter'); stateTxt.position.set(0,-52); c.addChild(stateTxt);
+  const keyTxt=mkText('🔑',15,'900','#ffd27a','Inter'); keyTxt.position.set(0,-64); c.addChild(keyTxt);
+  const reloadTxt=mkText('↻',12,'900','#ffd27a','Inter'); c.addChild(reloadTxt);
+  const nameTxt=mkText('',13,'900','#ff3b4e'); nameTxt.position.set(0,-42); c.addChild(nameTxt);
+  const stunTxt=mkText('⚡ ATORDOADO',16,'900','#22d3ee','Inter'); stunTxt.position.set(0,-56); c.addChild(stunTxt);
+  const bossHpG=new PIXI.Graphics(); c.addChild(bossHpG);
+  c.visible=false; botsLayer.addChild(c);
+  return {c:c,rotC:rotC,shadowG:shadowG,bloodG:bloodG,bootsG:bootsG,bodySpr:bodySpr,armsG:armsG,wSpr:wSpr,handsG:handsG,headSpr:headSpr,flashG:flashG,stunG:stunG,shieldG:shieldG,hpG:hpG,markerG:markerG,stateTxt:stateTxt,keyTxt:keyTxt,reloadTxt:reloadTxt,nameTxt:nameTxt,stunTxt:stunTxt,bossHpG:bossHpG,bodyKey:null,used:false};
+}
+
+/* ============ RENDER ============ */
 function draw(){
-  ctx.clearRect(0,0,W,H);
+  if(fallbackActive){
+    // canvas 2d: re-sincroniza o tamanho se a viewport mudou (resize()
+    // de dados.js escreve no canvas original restaurado)
+    try{ if(origCv && (origCv.width!==Math.round(W*DPR) || origCv.height!==Math.round(H*DPR))) resize(); }catch(e){}
+    Renderer2D.draw();
+    return;
+  }
+  if(fallbackForced){ activateFallback(); return; }
+  if(!appReady){
+    if(!fallbackWaitStart) fallbackWaitStart=performance.now();
+    ensurePixi();
+    // init falhou OU não completou em ~2,5s de jogo: nunca deixar a
+    // tela preta — o Canvas 2D assume e o jogo continua jogável.
+    if(appInitFailed || (performance.now()-fallbackWaitStart>2500)){ activateFallback(); return; }
+    return; // Pixi ainda inicializando (async) — próximo frame tenta de novo
+  }
+  ensurePixi();
+  syncSize();
+  if(worldTexDirty) syncWorldTextures();
   const shx=rand(-cam.shake,cam.shake), shy=rand(-cam.shake,cam.shake);
   const ox=-cam.x+shx, oy=-cam.y+shy;
-  ctx.save(); ctx.translate(ox,oy);
+  worldLayer.position.set(ox,oy);
+  memLayer.position.set(ox,oy);
   // cenário estático (chão, detalhes, grade, paredes e coberturas):
-  // recorte da viewport do cache rasterizado 1x por missão — nada de
-  // redesenhar o piso e as paredes primitiva por primitiva por frame.
-  if(worldCache && worldCache.width===WORLD.w && worldCache.height===WORLD.h) blitWorldCache(worldCache,1);
-  else { ctx.fillStyle=mapTheme().floor; ctx.fillRect(cam.x-40,cam.y-40,W+80,H+80); }
-  // ondas dos passos: anéis fracos na posição de quem anda por perto
-  for(const r of footstepRipples){ const a=clamp(r.ttl/r.max,0,1)*.4; ctx.strokeStyle='rgba(125,215,245,'+a+')'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(r.x,r.y,r.r,0,TAU); ctx.stroke(); }
-  // caixas de loot: caixa militar dourada pulsante (aberta fica apagada)
-  for(const c of lootCrates){ if(!inView(c.x,c.y)) continue; const bobY=c.opened?0:Math.sin(c.bob)*2.5;
-    ctx.save(); ctx.translate(c.x,c.y+bobY);
-    ctx.fillStyle='rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(0,11,16,5,0,0,TAU); ctx.fill();
-    if(c.opened){ ctx.globalAlpha=.38; ctx.fillStyle='#4a3a14'; roundRect(-16,-12,32,24,4); ctx.fill(); ctx.strokeStyle='#6b5518'; ctx.lineWidth=1.5; roundRect(-16,-12,32,24,4); ctx.stroke(); ctx.fillStyle='#8a6d1f'; ctx.font='700 9px "Chakra Petch"'; ctx.textAlign='center'; ctx.fillText('ABERTA',0,3); }
-    else {
+  // Sprite da textura rasterizada 1x por missão — nada de redesenhar
+  // o piso e as paredes primitiva por primitiva por frame.
+  if(worldTex){ worldSpr.visible=true; worldBgG.clear(); }
+  else { worldSpr.visible=false; worldBgG.clear(); worldBgG.fill({color:hexToNum(mapTheme().floor),alpha:colorAlpha(mapTheme().floor)}); worldBgG.rect(cam.x-40,cam.y-40,W+80,H+80); }
+  updateRipples();
+  updateLoot();
+  updateProps();
+  updateExtract();
+  updatePickups();
+  updateDefend();
+  updateCollect();
+  updateHostage();
+  updateLockedDoor();
+  for(const bc of botPoolList) bc.used=false;
+  for(const b of bots){ if(!inView(b.x,b.y)) continue; drawAgent(b,b.dead); }
+  for(let i=botPoolList.length-1;i>=0;i--){ const bc=botPoolList[i]; if(!bc.used) bc.c.visible=false; }
+  if(botPool.size>64){ // limpeza: containers órfãos de missões antigas
+    for(let i=botPoolList.length-1;i>=0;i--){ const bc=botPoolList[i]; if(!bc.used){ botsLayer.removeChild(bc.c); bc.c.destroy({children:true}); botPoolList.splice(i,1); } }
+    for(const [b,bc] of botPool){ if(!botPoolList.includes(bc)) botPool.delete(b); }
+  }
+  if(player) drawPlayer(); else { playerC.c.visible=false; reticleG.clear(); }
+  updateTarget();
+  updateGrenades();
+  updateBullets();
+  updateTracers();
+  updateRadiusFx();
+  updateParts();
+  updateFloaters();
+  updateSteam();
+  drawDarkness(shx,shy);
+  drawMemoryOutlines(shx,shy);
+  updateScreenFx(ox,oy);
+  try{ app.renderer.render(app.stage); }
+  catch(err){ console.error('[pixi] render falhou',err); activateFallback(); }
+}
+function updateRipples(){
+  const g=ripplesG; g.clear();
+  for(const r of footstepRipples){
+    const a=clamp(r.ttl/r.max,0,1)*.4;
+    g.stroke({width:2,color:0x7dd7f5,alpha:a}); g.circle(r.x,r.y,r.r); g.stroke();
+  }
+}
+function updateLoot(){
+  let i=0;
+  for(const c of lootCrates){
+    if(!inView(c.x,c.y)) continue;
+    const it=poolGet(lootPool,i++,makeLootItem);
+    const bobY=c.opened?0:Math.sin(c.bob)*2.5;
+    it.c.visible=true; it.c.position.set(c.x,c.y+bobY);
+    const g=it.g; g.clear();
+    g.fill({color:0x000000,alpha:.45}); g.ellipse(0,11,16,5); g.fill();
+    if(c.opened){
+      g.fill({color:0x4a3a14,alpha:.38}); g.roundRect(-16,-12,32,24,4); g.fill();
+      g.stroke({width:1.5,color:0x6b5518}); g.roundRect(-16,-12,32,24,4); g.stroke();
+      setText(it.t1,'ABERTA',true); it.t1.style.fontSize=9; it.t1.style.fill='#8a6d1f'; it.t1.position.set(0,3);
+      it.t2.visible=false;
+    } else {
       const pulse=.6+Math.sin(c.bob*1.6)*.3;
-      ctx.strokeStyle='rgba(255,176,32,'+pulse+')'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,22+Math.sin(c.bob*1.6)*2,0,TAU); ctx.stroke();
-      ctx.fillStyle='#5a4310'; roundRect(-16,-12,32,24,4); ctx.fill(); ctx.strokeStyle='#ffb020'; ctx.lineWidth=1.8; roundRect(-16,-12,32,24,4); ctx.stroke();
-      ctx.fillStyle='#ffb020'; ctx.fillRect(-16,-2,32,4); ctx.fillRect(-3,-12,6,24);
-      ctx.fillStyle='#ffe9a8'; ctx.font='900 12px "Chakra Petch"'; ctx.textAlign='center'; ctx.fillText('?',0,-18);
-      ctx.font='700 8px "Chakra Petch"'; ctx.fillText('LOOT',0,21);
+      g.stroke({width:2,color:0xffb020,alpha:pulse}); g.circle(0,0,22+Math.sin(c.bob*1.6)*2); g.stroke();
+      g.fill({color:0x5a4310}); g.roundRect(-16,-12,32,24,4); g.fill();
+      g.stroke({width:1.8,color:0xffb020}); g.roundRect(-16,-12,32,24,4); g.stroke();
+      g.fill({color:0xffb020}); g.rect(-16,-2,32,4); g.fill(); g.rect(-3,-12,6,24); g.fill();
+      setText(it.t1,'?',true); it.t1.style.fontSize=12; it.t1.style.fill='#ffe9a8'; it.t1.position.set(0,-18);
+      setText(it.t2,'LOOT',true); it.t2.position.set(0,21);
     }
-    ctx.restore(); }
-  // objetos táticos do mapa: disjuntores (amarelo = ligado, vermelho
-  // piscando = ala apagada) e tubulações/extintores de vapor
-  if(typeof mapProps!=='undefined') for(const p of mapProps){
+  }
+  poolHideFrom(lootPool,i,'c');
+}
+function updateProps(){
+  if(typeof mapProps==='undefined'){ poolHideFrom(propsPool,0,'c'); return; }
+  let i=0;
+  for(const p of mapProps){
     if(!inView(p.x,p.y)) continue;
-    ctx.save(); ctx.translate(p.x,p.y);
-    ctx.fillStyle='rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(0,10,14,5,0,0,TAU); ctx.fill();
+    const it=poolGet(propsPool,i++,makePropItem);
+    it.c.visible=true; it.c.position.set(p.x,p.y);
+    const g=it.g; g.clear();
+    g.fill({color:0x000000,alpha:.45}); g.ellipse(0,10,14,5); g.fill();
     if(p.type==='breaker'){
       const off=p.offUntil>performance.now();
-      ctx.fillStyle= off?'#3f1d1d':'#2a2410'; roundRect(-13,-15,26,30,4); ctx.fill();
-      ctx.strokeStyle= off?'#ff3b4e':'#ffb020'; ctx.lineWidth=1.8; roundRect(-13,-15,26,30,4); ctx.stroke();
-      ctx.fillStyle= off?'#ff3b4e':'#ffd27a'; ctx.font='900 15px Inter'; ctx.textAlign='center';
-      ctx.fillText('⚡',0,2);
-      ctx.font='700 7.5px "Chakra Petch"'; ctx.fillText(off?'APAGADO':'DISJUNTOR',0,26);
-      if(off){ ctx.strokeStyle='rgba(255,59,78,.35)'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.arc(0,0,430*.18,0,TAU); ctx.stroke(); }
+      g.fill({color:hexToNum(off?'#3f1d1d':'#2a2410')}); g.roundRect(-13,-15,26,30,4); g.fill();
+      g.stroke({width:1.8,color:hexToNum(off?'#ff3b4e':'#ffb020')}); g.roundRect(-13,-15,26,30,4); g.stroke();
+      setText(it.t1,'⚡',true); it.t1.style.fill=off?'#ff3b4e':'#ffd27a'; it.t1.position.set(0,2);
+      setText(it.t2,off?'APAGADO':'DISJUNTOR',true); it.t2.style.fill=off?'#ff3b4e':'#ffd27a'; it.t2.position.set(0,26);
+      if(off){ g.stroke({width:1.5,color:0xff3b4e,alpha:.35}); g.circle(0,0,430*.18); g.stroke(); }
     } else {
       const cooling=p.coolUntil>performance.now();
-      ctx.fillStyle= cooling?'#233043':'#3d2f16'; roundRect(-11,-13,22,26,5); ctx.fill();
-      ctx.strokeStyle= cooling?'#5b7ba5':'#ffb020'; ctx.lineWidth=1.7; roundRect(-11,-13,22,26,5); ctx.stroke();
-      ctx.fillStyle='#e8eef6'; ctx.font='900 12px Inter'; ctx.textAlign='center'; ctx.fillText('💨',0,1);
-      ctx.fillStyle= cooling?'#8fb6dd':'#ffd27a'; ctx.font='700 7.5px "Chakra Petch"'; ctx.fillText('VAPOR',0,23);
+      g.fill({color:hexToNum(cooling?'#233043':'#3d2f16')}); g.roundRect(-11,-13,22,26,5); g.fill();
+      g.stroke({width:1.7,color:hexToNum(cooling?'#5b7ba5':'#ffb020')}); g.roundRect(-11,-13,22,26,5); g.stroke();
+      setText(it.t1,'💨',true); it.t1.style.fontSize=12; it.t1.style.fill='#e8eef6'; it.t1.position.set(0,1);
+      setText(it.t2,'VAPOR',true); it.t2.style.fill=cooling?'#8fb6dd':'#ffd27a'; it.t2.position.set(0,23);
     }
-    ctx.restore();
   }
-  // extração
-  if(extract){ const pulse=1+Math.sin(performance.now()/300)*.06;
-    ctx.strokeStyle='#2ee06f'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(extract.x,extract.y,extract.r*pulse,0,TAU); ctx.stroke();
-    ctx.fillStyle='rgba(46,224,111,.12)'; ctx.beginPath(); ctx.arc(extract.x,extract.y,extract.r*pulse,0,TAU); ctx.fill();
-    ctx.fillStyle='#2ee06f'; ctx.font='700 26px Inter'; ctx.textAlign='center'; ctx.fillText('⬆',extract.x,extract.y+9);
-    ctx.font='700 12px "Chakra Petch"'; ctx.fillText('EXTRAÇÃO',extract.x,extract.y+extract.r+18); }
-  // pickups
-  for(const p of pickups){ if(!inView(p.x,p.y)) continue; const bobY=Math.sin(p.bob)*3;
-    ctx.save(); ctx.translate(p.x,p.y+bobY);
-    ctx.fillStyle='rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(0,10,13,5,0,0,TAU); ctx.fill();
-    if(p.kind==='medkit'){ ctx.fillStyle='#e8eef6'; roundRect(-11,-11,22,22,5); ctx.fill(); ctx.fillStyle='#ff3b4e'; ctx.fillRect(-3,-8,6,16); ctx.fillRect(-8,-3,16,6); }
-    else if(p.kind==='armor'){ ctx.fillStyle='#22d3ee'; roundRect(-11,-12,22,24,5); ctx.fill(); ctx.fillStyle='#0b3542'; ctx.fillRect(-6,-12,12,7); }
-    else if(p.kind==='ammo'){ ctx.fillStyle='#8a6d1f'; roundRect(-11,-9,22,18,3); ctx.fill(); ctx.fillStyle='#ffb020'; ctx.fillRect(-11,-3,22,5); }
-    else { // arma no chão: base + miniatura real da arma + nome, na cor da raridade
+  poolHideFrom(propsPool,i,'c');
+}
+function updateExtract(){
+  const ex=extractC;
+  if(!extract){ ex.c.visible=false; return; }
+  const pulse=1+Math.sin(performance.now()/300)*.06;
+  ex.c.visible=true; ex.c.position.set(extract.x,extract.y);
+  const g=ex.g; g.clear();
+  g.stroke({width:3,color:0x2ee06f}); g.circle(0,0,extract.r*pulse); g.stroke();
+  g.fill({color:0x2ee06f,alpha:.12}); g.circle(0,0,extract.r*pulse); g.fill();
+  ex.t1.visible=true;
+  ex.t2.visible=true; ex.t2.position.set(0,extract.r+18);
+}
+function updatePickups(){
+  let i=0;
+  for(const p of pickups){
+    if(!inView(p.x,p.y)) continue;
+    const it=poolGet(pickupsPool,i++,makePickupItem);
+    const bobY=Math.sin(p.bob)*3;
+    it.c.visible=true; it.c.position.set(p.x,p.y+bobY);
+    const g=it.g; g.clear();
+    g.fill({color:0x000000,alpha:.45}); g.ellipse(0,10,13,5); g.fill();
+    it.wSpr.visible=false; it.tName.visible=false; it.tRar.visible=false; it.tAtt.visible=false;
+    if(p.kind==='medkit'){
+      g.fill({color:0xe8eef6}); g.roundRect(-11,-11,22,22,5); g.fill();
+      g.fill({color:0xff3b4e}); g.rect(-3,-8,6,16); g.fill(); g.rect(-8,-3,16,6); g.fill();
+    } else if(p.kind==='armor'){
+      g.fill({color:0x22d3ee}); g.roundRect(-11,-12,22,24,5); g.fill();
+      g.fill({color:0x0b3542}); g.rect(-6,-12,12,7); g.fill();
+    } else if(p.kind==='ammo'){
+      g.fill({color:0x8a6d1f}); g.roundRect(-11,-9,22,18,3); g.fill();
+      g.fill({color:0xffb020}); g.rect(-11,-3,22,5); g.fill();
+    } else { // arma no chão: base + miniatura real da arma + nome, na cor da raridade
       const rc=(p.rarity&&RARITIES[p.rarity])?RARITIES[p.rarity].color:'#ffb020';
-      ctx.fillStyle='rgba(10,15,24,.92)'; roundRect(-27,-15,54,30,7); ctx.fill(); ctx.strokeStyle=rc; ctx.lineWidth=1.4; roundRect(-27,-15,54,30,7); ctx.stroke();
-      ctx.save(); ctx.translate(0,-2); paintWeapon(ctx,p.weapon,.62); ctx.restore();
-      ctx.fillStyle=rc; ctx.font='700 8.5px "Chakra Petch"'; ctx.textAlign='center'; ctx.fillText(WEAPONS[p.weapon].name.toUpperCase(),0,12);
-      if(p.rarity&&p.rarity!=='comum'){ ctx.font='700 8px "Chakra Petch"'; ctx.fillText('★ '+RARITIES[p.rarity].name.toUpperCase(),0,-20); }
-      if(p.attachment&&p.attachment!=='none'&&ATTACHMENTS[p.attachment]){ ctx.fillStyle='#7dd7f5'; ctx.font='700 8px "Chakra Petch"'; ctx.fillText((ATTACHMENTS[p.attachment].icon+' '+ATTACHMENTS[p.attachment].name).toUpperCase(),0,23); } }
-    ctx.restore(); }
-  // terminal da defesa de ponto: base, anel pulsante e barra de vida
-  if(defendPoint && gameMode==='campaign'){
-    const dp=defendPoint, pulse=1+Math.sin(performance.now()/280)*.05;
-    ctx.save(); ctx.translate(dp.x,dp.y);
-    ctx.strokeStyle= missionPhase==='extract' ? '#2ee06f' : '#ffb020'; ctx.lineWidth=2.5;
-    ctx.beginPath(); ctx.arc(0,0,dp.r*pulse,0,TAU); ctx.stroke();
-    ctx.fillStyle='rgba(255,176,32,.10)'; ctx.beginPath(); ctx.arc(0,0,dp.r*pulse,0,TAU); ctx.fill();
-    ctx.fillStyle='#1c2a3f'; roundRect(-17,-17,34,34,7); ctx.fill();
-    ctx.strokeStyle='#3d5a80'; ctx.lineWidth=1.6; roundRect(-17,-17,34,34,7); ctx.stroke();
-    ctx.fillStyle= missionPhase==='extract' ? '#2ee06f' : '#22d3ee'; ctx.font='700 17px Inter'; ctx.textAlign='center'; ctx.fillText('⌖',0,6);
-    ctx.font='700 10.5px "Chakra Petch"'; ctx.fillText(missionPhase==='extract'?'SALVO':'TERMINAL',0,dp.r+15);
-    ctx.restore();
-    ctx.fillStyle='rgba(0,0,0,.65)'; ctx.fillRect(dp.x-30,dp.y-dp.r-14,60,6);
-    ctx.fillStyle= dp.hp/dp.maxhp>.35 ? '#ffb020' : '#ff3b4e'; ctx.fillRect(dp.x-30,dp.y-dp.r-14,60*clamp(dp.hp/dp.maxhp,0,1),6);
-    if(missionPhase==='clear'){ ctx.fillStyle='#e8eef6'; ctx.font='700 12px "Chakra Petch"'; ctx.textAlign='center'; ctx.fillText(Math.max(0,Math.ceil(defendTimer))+'s',dp.x,dp.y-dp.r-20); }
-  }
-  // itens de inteligência da coleta: maleta brilhante com pulso
-  for(const ci of collectItems){ if(ci.taken) continue; if(!inView(ci.x,ci.y)) continue; const bobY=Math.sin(ci.bob)*3;
-    ctx.save(); ctx.translate(ci.x,ci.y+bobY);
-    ctx.strokeStyle='rgba(255,176,32,'+(.55+Math.sin(ci.bob*1.4)*.25)+')'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,17+Math.sin(ci.bob*1.4)*2,0,TAU); ctx.stroke();
-    ctx.fillStyle='#3a2c07'; roundRect(-11,-8,22,16,3); ctx.fill(); ctx.strokeStyle='#ffb020'; ctx.lineWidth=1.6; roundRect(-11,-8,22,16,3); ctx.stroke();
-    ctx.fillStyle='#ffb020'; ctx.fillRect(-11,-1.5,22,3); ctx.fillRect(-3,-8,6,4);
-    ctx.restore(); }
-  // refém: civil de camisa laranja, mãos para cima até ser libertado
-  if(hostage){
-    const hg=hostage; ctx.save(); ctx.translate(hg.x,hg.y);
-    ctx.fillStyle='rgba(0,0,0,.42)'; ctx.beginPath(); ctx.ellipse(3,5,hg.r+3,hg.r-1,0,0,TAU); ctx.fill();
-    ctx.rotate(hg.rescued?hg.angle:0);
-    const hstep=hg.rescued?Math.sin(hg.stepPhase||0)*3:0;
-    ctx.fillStyle='#26221e'; ctx.beginPath(); ctx.ellipse(-3,-7+hstep*.4,4.4,3,0,0,TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(-3,7-hstep*.4,4.4,3,0,0,TAU); ctx.fill();
-    ctx.strokeStyle='#e07b39'; ctx.lineWidth=5; ctx.lineCap='round';
-    if(hg.rescued){ ctx.beginPath(); ctx.moveTo(4,-9); ctx.lineTo(12,-4); ctx.stroke(); ctx.beginPath(); ctx.moveTo(4,9); ctx.lineTo(12,4); ctx.stroke(); }
-    else { ctx.beginPath(); ctx.moveTo(2,-9); ctx.lineTo(-8,-15); ctx.stroke(); ctx.beginPath(); ctx.moveTo(2,9); ctx.lineTo(-8,15); ctx.stroke(); }
-    ctx.fillStyle='#e07b39'; ctx.beginPath(); ctx.arc(0,0,hg.r,0,TAU); ctx.fill();
-    ctx.fillStyle='#b85c22'; ctx.beginPath(); ctx.arc(-1,0,hg.r-4.5,0,TAU); ctx.fill();
-    ctx.fillStyle='#f2c09a'; ctx.beginPath(); ctx.arc(3,0,7.4,0,TAU); ctx.fill();
-    ctx.fillStyle='#4a3220'; ctx.beginPath(); ctx.arc(2.4,0,6.8,Math.PI*.55,Math.PI*1.95); ctx.lineTo(2.4,0); ctx.closePath(); ctx.fill();
-    ctx.rotate(hg.rescued?-hg.angle:0);
-    ctx.fillStyle= hg.rescued ? '#2ee06f' : '#ffb020'; ctx.font='900 11px "Chakra Petch"'; ctx.textAlign='center';
-    ctx.fillText(hg.rescued?'REFÉM LIVRE':'🧑 REFÉM',0,-hg.r-9);
-    ctx.restore();
-  }
-  // (paredes e coberturas já estão no worldCache, recortado acima)
-  // Porta trancada da sala do Keycard: dourada com 🔒 enquanto
-  // fechada (a porta em si já está no worldCache como parede comum;
-  // isto é só a marcação). Ao abrir, some (cache reconstruído).
-  if(typeof lockedRoom!=='undefined' && lockedRoom && !lockedRoom.opened){
-    const d=lockedRoom.door;
-    ctx.fillStyle='#2a1f08'; ctx.fillRect(d.x,d.y,d.w,d.h);
-    ctx.strokeStyle='#ffb020'; ctx.lineWidth=2; ctx.strokeRect(d.x+1,d.y+1,d.w-2,d.h-2);
-    ctx.fillStyle='#ffb020'; ctx.font='900 13px Inter'; ctx.textAlign='center';
-    ctx.fillText('🔒', d.x+d.w/2, d.y+d.h/2+5);
-  }
-  // bots: um só passe (antes eram dois); corpos e vivos desenham na
-  // ordem do array — a sobreposição eventual de um corpo sobre um bot
-  // vivo é o único efeito colateral aceito desta fusão.
-  for(const b of bots){ if(!inView(b.x,b.y)) continue; drawAgent(b,b.dead); }
-  if(player) drawPlayer();
-  // alvo travado pelo disparo automático: cantoneiras vermelhas no inimigo
-  if(player && player.autoTarget && !player.autoTarget.dead){
-    const t=player.autoTarget, rr=t.r+9, c=8, pulse=Math.sin(performance.now()/90)*1.5;
-    ctx.strokeStyle=settings.colorblind?'rgba(255,176,32,.95)':'rgba(255,59,78,.95)'; ctx.lineWidth=2.4; ctx.beginPath();
-    for(const [sx,sy] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
-      ctx.moveTo(t.x+sx*(rr+pulse), t.y+sy*(rr+pulse)-sy*c);
-      ctx.lineTo(t.x+sx*(rr+pulse), t.y+sy*(rr+pulse));
-      ctx.lineTo(t.x+sx*(rr+pulse)-sx*c, t.y+sy*(rr+pulse));
+      g.fill({color:0x0a0f18,alpha:.92}); g.roundRect(-27,-15,54,30,7); g.fill();
+      g.stroke({width:1.4,color:hexToNum(rc)}); g.roundRect(-27,-15,54,30,7); g.stroke();
+      it.wSpr.visible=true; it.wSpr.texture=weaponTexture(p.weapon,null); it.wSpr.scale.set(.62/2); it.wSpr.position.set(0,-2);
+      setText(it.tName,WEAPONS[p.weapon].name.toUpperCase(),true); it.tName.style.fill=rc;
+      if(p.rarity&&p.rarity!=='comum') setText(it.tRar,'★ '+RARITIES[p.rarity].name.toUpperCase(),true);
+      if(p.attachment&&p.attachment!=='none'&&ATTACHMENTS[p.attachment]) setText(it.tAtt,(ATTACHMENTS[p.attachment].icon+' '+ATTACHMENTS[p.attachment].name).toUpperCase(),true);
     }
-    ctx.stroke();
   }
-  // granadas no ar / no chão prestes a explodir
-  for(const g of grenades){ if(!inView(g.x,g.y)) continue; const blink=g.fuse<260?(Math.sin(performance.now()/40)>0?'#ff3b4e':'#ffb020'):'#ffb020'; ctx.fillStyle='#1f2937'; ctx.beginPath(); ctx.arc(g.x,g.y,7,0,TAU); ctx.fill(); ctx.fillStyle=blink; ctx.beginPath(); ctx.arc(g.x,g.y,3,0,TAU); ctx.fill(); ctx.strokeStyle='rgba(255,59,78,.5)'; ctx.beginPath(); ctx.arc(g.x,g.y,16+Math.sin(performance.now()/90)*3,0,TAU); ctx.stroke(); }
-  // balas
-  ctx.fillStyle='#ffe9a8';
-  for(const bl of bullets){ ctx.beginPath(); ctx.arc(bl.x,bl.y,1.7,0,TAU); ctx.fill(); ctx.strokeStyle='rgba(255,200,60,.35)'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(bl.x,bl.y); ctx.lineTo(bl.x-bl.vx*.016,bl.y-bl.vy*.016); ctx.stroke(); }
-  // rastros de tiro: linha fina atrás da cabeça do rastro, que some
-  // em ~70ms. Jogador = âmbar claro, inimigo = vermelho — dá para
-  // ler de onde veio o tiro sem olhar para a bala.
+  poolHideFrom(pickupsPool,i,'c');
+}
+function updateDefend(){
+  const dc=defendC;
+  if(!(defendPoint && gameMode==='campaign')){ dc.c.visible=false; return; }
+  const dp=defendPoint, pulse=1+Math.sin(performance.now()/280)*.05;
+  dc.c.visible=true; dc.c.position.set(dp.x,dp.y);
+  const col=missionPhase==='extract'?'#2ee06f':'#ffb020';
+  const g=dc.g; g.clear();
+  g.stroke({width:2.5,color:hexToNum(col)}); g.circle(0,0,dp.r*pulse); g.stroke();
+  g.fill({color:0xffb020,alpha:.10}); g.circle(0,0,dp.r*pulse); g.fill();
+  g.fill({color:0x1c2a3f}); g.roundRect(-17,-17,34,34,7); g.fill();
+  g.stroke({width:1.6,color:0x3d5a80}); g.roundRect(-17,-17,34,34,7); g.stroke();
+  setText(dc.t1,'⌖',true); dc.t1.style.fill=missionPhase==='extract'?'#2ee06f':'#22d3ee';
+  setText(dc.t2,missionPhase==='extract'?'SALVO':'TERMINAL',true); dc.t2.position.set(0,dp.r+15);
+  const hpG=dc.hpG; hpG.clear();
+  hpG.fill({color:0x000000,alpha:.65}); hpG.rect(-30,-dp.r-14,60,6); hpG.fill();
+  hpG.fill({color:hexToNum(dp.hp/dp.maxhp>.35?'#ffb020':'#ff3b4e')}); hpG.rect(-30,-dp.r-14,60*clamp(dp.hp/dp.maxhp,0,1),6); hpG.fill();
+  if(missionPhase==='clear'){ setText(dc.timer,Math.max(0,Math.ceil(defendTimer))+'s',true); dc.timer.position.set(0,-dp.r-20); }
+  else dc.timer.visible=false;
+}
+function updateCollect(){
+  let i=0;
+  for(const ci of collectItems){
+    if(ci.taken) continue; if(!inView(ci.x,ci.y)) continue;
+    const it=poolGet(collectPool,i++,makeCollectItem);
+    const bobY=Math.sin(ci.bob)*3;
+    it.c.visible=true; it.c.position.set(ci.x,ci.y+bobY);
+    const g=it.g; g.clear();
+    g.stroke({width:2,color:0xffb020,alpha:.55+Math.sin(ci.bob*1.4)*.25}); g.circle(0,0,17+Math.sin(ci.bob*1.4)*2); g.stroke();
+    g.fill({color:0x3a2c07}); g.roundRect(-11,-8,22,16,3); g.fill();
+    g.stroke({width:1.6,color:0xffb020}); g.roundRect(-11,-8,22,16,3); g.stroke();
+    g.fill({color:0xffb020}); g.rect(-11,-1.5,22,3); g.fill(); g.rect(-3,-8,6,4); g.fill();
+  }
+  poolHideFrom(collectPool,i,'c');
+}
+function updateHostage(){
+  const hc=hostageC;
+  if(!hostage){ hc.c.visible=false; return; }
+  const hg=hostage;
+  hc.c.visible=true; hc.c.position.set(hg.x,hg.y);
+  hc.rotC.rotation=hg.rescued?hg.angle:0;
+  const g=hc.g; g.clear();
+  g.fill({color:0x000000,alpha:.42}); g.ellipse(3,5,hg.r+3,hg.r-1); g.fill();
+  const hstep=hg.rescued?Math.sin(hg.stepPhase||0)*3:0;
+  g.fill({color:0x26221e}); g.ellipse(-3,-7+hstep*.4,4.4,3); g.fill(); g.ellipse(-3,7-hstep*.4,4.4,3); g.fill();
+  g.stroke({width:5,color:0xe07b39}); g.lineCap='round';
+  if(hg.rescued){ g.moveTo(4,-9); g.lineTo(12,-4); g.moveTo(4,9); g.lineTo(12,4); }
+  else { g.moveTo(2,-9); g.lineTo(-8,-15); g.moveTo(2,9); g.lineTo(-8,15); }
+  g.stroke();
+  g.fill({color:0xe07b39}); g.circle(0,0,hg.r); g.fill();
+  g.fill({color:0xb85c22}); g.circle(-1,0,hg.r-4.5); g.fill();
+  g.fill({color:0xf2c09a}); g.circle(3,0,7.4); g.fill();
+  g.fill({color:0x4a3220}); g.moveTo(2.4,0); g.arc(2.4,0,6.8,Math.PI*.55,Math.PI*1.95); g.closePath(); g.fill();
+  setText(hc.label,hg.rescued?'REFÉM LIVRE':'🧑 REFÉM',true);
+  hc.label.style.fill=hg.rescued?'#2ee06f':'#ffb020';
+  hc.label.position.set(0,-hg.r-9);
+}
+function updateLockedDoor(){
+  const lc=lockedC;
+  if(!(typeof lockedRoom!=='undefined' && lockedRoom && !lockedRoom.opened)){ lc.c.visible=false; return; }
+  const d=lockedRoom.door;
+  lc.c.visible=true; lc.c.position.set(d.x+d.w/2,d.y+d.h/2);
+  const g=lc.g; g.clear();
+  g.fill({color:0x2a1f08}); g.rect(-d.w/2,-d.h/2,d.w,d.h); g.fill();
+  g.stroke({width:2,color:0xffb020}); g.rect(-d.w/2+1,-d.h/2+1,d.w-2,d.h-2); g.stroke();
+  lc.t.visible=true; lc.t.position.set(0,5);
+}
+function updateTarget(){
+  const g=targetG; g.clear();
+  if(!(player && player.autoTarget && !player.autoTarget.dead)) return;
+  const t=player.autoTarget, rr=t.r+9, c=8, pulse=Math.sin(performance.now()/90)*1.5;
+  g.stroke({width:2.4,color:hexToNum(settings.colorblind?'#ffb020':'#ff3b4e'),alpha:.95});
+  for(const [sx,sy] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
+    g.moveTo(t.x+sx*(rr+pulse), t.y+sy*(rr+pulse)-sy*c);
+    g.lineTo(t.x+sx*(rr+pulse), t.y+sy*(rr+pulse));
+    g.lineTo(t.x+sx*(rr+pulse)-sx*c, t.y+sy*(rr+pulse));
+  }
+  g.stroke();
+}
+function updateGrenades(){
+  const g=grenadeG; g.clear();
+  for(const gr of grenades){
+    if(!inView(gr.x,gr.y)) continue;
+    const blink=gr.fuse<260?(Math.sin(performance.now()/40)>0?'#ff3b4e':'#ffb020'):'#ffb020';
+    g.fill({color:0x1f2937}); g.circle(gr.x,gr.y,7); g.fill();
+    g.fill({color:hexToNum(blink)}); g.circle(gr.x,gr.y,3); g.fill();
+    g.stroke({width:1,color:0xff3b4e,alpha:.5}); g.circle(gr.x,gr.y,16+Math.sin(performance.now()/90)*3); g.stroke();
+  }
+}
+function updateBullets(){
+  const g=bulletG; g.clear();
+  for(const bl of bullets){
+    g.fill({color:0xffe9a8}); g.circle(bl.x,bl.y,1.7); g.fill();
+    g.stroke({width:1,color:0xffc83c,alpha:.35}); g.moveTo(bl.x,bl.y); g.lineTo(bl.x-bl.vx*.016,bl.y-bl.vy*.016); g.stroke();
+  }
+}
+function updateTracers(){
+  const g=tracerG; g.clear();
   for(const t of tracers){
     const a=clamp(t.ttl/t.max,0,1);
-    ctx.strokeStyle= t.from==='p' ? 'rgba(255,233,168,'+(a*.9)+')' : 'rgba(255,138,150,'+(a*.9)+')';
-    ctx.lineWidth=2; ctx.beginPath();
-    ctx.moveTo(t.x-t.vx*.05, t.y-t.vy*.05); ctx.lineTo(t.x,t.y); ctx.stroke();
+    g.stroke({width:2,color:t.from==='p'?0xffe9a8:0xff8a96,alpha:a*.9});
+    g.moveTo(t.x-t.vx*.05, t.y-t.vy*.05); g.lineTo(t.x,t.y); g.stroke();
   }
-  // raios de habilidade/explosão marcados no chão: anel claro que esvazia
+}
+function updateRadiusFx(){
+  const g=radiusG; g.clear();
   for(const rf of radiusFx){
     if(rf.type==='emp'){
-      /* Onda de choque EMP do Lince: 2 anéis concêntricos expandindo
-         rápido + arcos elétricos em zigue-zague até os bots atordoados.
-         O zigue-zague usa rand() por frame de propósito: o tremor é o
-         que vende o arco elétrico. Máx. 6 arcos, sem alocação. */
       const pr=1-clamp(rf.ttl/rf.max,0,1), fa=(1-pr)*.9;
-      ctx.lineWidth=2.5;
-      ctx.strokeStyle='rgba(34,211,238,'+fa+')';
-      ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r*(.3+.7*pr),0,TAU); ctx.stroke();
-      ctx.strokeStyle='rgba(192,132,252,'+(fa*.8)+')';
-      ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r*(.15+.7*pr),0,TAU); ctx.stroke();
-      ctx.fillStyle='rgba(34,211,238,'+(fa*.06)+')';
-      ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r*(.3+.7*pr),0,TAU); ctx.fill();
+      g.stroke({width:2.5,color:0x22d3ee,alpha:fa}); g.circle(rf.x,rf.y,rf.r*(.3+.7*pr)); g.stroke();
+      g.stroke({width:2.5,color:0xc084fc,alpha:fa*.8}); g.circle(rf.x,rf.y,rf.r*(.15+.7*pr)); g.stroke();
+      g.fill({color:0x22d3ee,alpha:fa*.06}); g.circle(rf.x,rf.y,rf.r*(.3+.7*pr)); g.fill();
       let arcs=0;
       for(const b of bots){
         if(arcs>=6) break;
         if(b.dead || !(b.stunT>0)) continue;
         if(Math.hypot(b.x-rf.x,b.y-rf.y)>rf.r+40) continue;
         arcs++;
-        ctx.strokeStyle='rgba(192,132,252,'+fa+')'; ctx.lineWidth=1.6;
-        ctx.beginPath(); ctx.moveTo(rf.x,rf.y);
+        g.stroke({width:1.6,color:0xc084fc,alpha:fa});
+        g.moveTo(rf.x,rf.y);
         for(let s=1;s<4;s++){
           const t=s/4;
-          ctx.lineTo(rf.x+(b.x-rf.x)*t+rand(-14,14), rf.y+(b.y-rf.y)*t+rand(-14,14));
+          g.lineTo(rf.x+(b.x-rf.x)*t+rand(-14,14), rf.y+(b.y-rf.y)*t+rand(-14,14));
         }
-        ctx.lineTo(b.x,b.y); ctx.stroke();
+        g.lineTo(b.x,b.y); g.stroke();
       }
       continue;
     }
-    const a=clamp(rf.ttl/rf.max,0,1); ctx.strokeStyle='rgba(255,209,102,'+(0.25+a*0.55)+')'; ctx.lineWidth=2; ctx.setLineDash([10,7]); ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r,0,TAU); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle='rgba(255,176,32,'+(a*0.05)+')'; ctx.beginPath(); ctx.arc(rf.x,rf.y,rf.r,0,TAU); ctx.fill();
+    const a=clamp(rf.ttl/rf.max,0,1);
+    // anel tracejado (o Canvas 2D usava setLineDash; aqui são arcos segmentados)
+    const segs=14;
+    g.stroke({width:2,color:0xffd166,alpha:0.25+a*0.55});
+    for(let s=0;s<segs;s++){
+      const a0=(s/segs)*TAU, a1=a0+(TAU/segs)*.58;
+      g.moveTo(rf.x+Math.cos(a0)*rf.r, rf.y+Math.sin(a0)*rf.r);
+      g.arc(rf.x,rf.y,rf.r,a0,a1);
+    }
+    g.stroke();
+    g.fill({color:0xffb020,alpha:a*0.05}); g.circle(rf.x,rf.y,rf.r); g.fill();
   }
-  // partículas
-  for(const p of parts){ ctx.globalAlpha=clamp(p.ttl/p.max,0,1); ctx.fillStyle=p.color; ctx.fillRect(p.x-p.size/2,p.y-p.size/2,p.size,p.size); }
-  ctx.globalAlpha=1;
-  for(const f of floaters){ ctx.globalAlpha=clamp(f.ttl/900,0,1); ctx.fillStyle=f.color; ctx.font='700 13px Inter'; ctx.textAlign='center'; ctx.fillText(f.txt,f.x,f.y); }
-  ctx.globalAlpha=1;
-  // nuvens de vapor POR CIMA das entidades: nuvem densa esconde os dois
-  // lados — quem está dentro/s atrás dela some para o outro lado (a
-  // regra de visão losBlockedFull faz o bloqueio valer no combate).
-  if(typeof steamClouds!=='undefined') for(const c of steamClouds){
+}
+function updateParts(){
+  const g=partG; g.clear();
+  for(const p of parts){
+    g.fill({color:hexToNum(p.color),alpha:clamp(p.ttl/p.max,0,1)});
+    g.rect(p.x-p.size/2,p.y-p.size/2,p.size,p.size); g.fill();
+  }
+}
+function updateFloaters(){
+  let i=0;
+  for(const f of floaters){
+    const t=poolGet(floaterPool,i++,makeFloater);
+    t.visible=true; t.position.set(f.x,f.y); t.alpha=clamp(f.ttl/900,0,1);
+    if(t.text!==f.txt) t.text=f.txt;
+    t.style.fill=f.color;
+  }
+  poolHideFrom(floaterPool,i);
+}
+function updateSteam(){
+  if(typeof steamClouds==='undefined'){ poolHideFrom(steamPool,0,'c'); return; }
+  let i=0;
+  for(const c of steamClouds){
+    const it=poolGet(steamPool,i++,makeSteamItem);
     const fade=clamp(c.ttl/1400,0,1), a=.88*Math.min(1,fade+0.25);
-    const grd=ctx.createRadialGradient(c.x,c.y,6,c.x,c.y,c.r);
-    grd.addColorStop(0,'rgba(203,213,225,'+a+')'); grd.addColorStop(.62,'rgba(160,175,195,'+(a*.92)+')'); grd.addColorStop(1,'rgba(140,155,175,0)');
-    ctx.fillStyle=grd; ctx.beginPath(); ctx.arc(c.x,c.y,c.r,0,TAU); ctx.fill();
-    ctx.fillStyle='rgba(226,232,240,'+(a*.5)+')';
-    ctx.beginPath(); ctx.arc(c.x-22,c.y-10,c.r*.42,0,TAU); ctx.fill();
-    ctx.beginPath(); ctx.arc(c.x+24,c.y+8,c.r*.38,0,TAU); ctx.fill();
+    it.c.visible=true; it.c.position.set(c.x,c.y);
+    const sc=(c.r*2)/SOFT_SIZE;
+    it.main.scale.set(sc); it.main.alpha=a; it.main.tint=0xcbd5e1;
+    it.h1.scale.set(sc*.42); it.h1.alpha=a*.5; it.h1.tint=0xe2e8f0;
+    it.h2.scale.set(sc*.38); it.h2.alpha=a*.5; it.h2.tint=0xe2e8f0;
   }
-  ctx.restore();
-  drawDarkness(shx,shy);
-  drawMemoryOutlines(shx,shy);
+  poolHideFrom(steamPool,i,'c');
 }
-/* Memória visual do cenário: FORA do cone o mapa continua escuro, mas
-   paredes e coberturas ganham um contorno fraco para o jogador navegar
-   sem tentativa e erro. Só geometria estática — inimigos, pickups e
-   qualquer coisa viva continuam invisíveis fora do cone. */
-function drawMemoryOutlines(shx,shy){
-  const ox=-cam.x+shx, oy=-cam.y+shy;
-  ctx.save(); ctx.translate(ox,oy);
-  // preenchimento fantasma + contorno NÍTIDO: fora do cone o cenário tem
-  // que ser legível de relance no celular, não um sussurro de 17% de alpha.
-  // Os contornos vêm do memoryCache (rasterizado 1x por missão, em meia
-  // resolução): por frame é só o recorte da viewport com drawImage.
-  if(memoryCache) blitWorldCache(memoryCache,MEMORY_SCALE);
-  ctx.restore();
-}
-function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
-const BOT_SKINS=[['#7c2d3e','#5b1f2c','#1f2937'],['#5b3a1e','#42300f','#23272f'],['#374151','#262c36','#111827']];
+
+/* ============ BOTS E JOGADOR ============ */
 /* COR DE CONTORNO POR TIPO TÁTICO — a silhueta se lê pela COR antes
    da forma: tanque = vermelho, rush = amarelo, atirador = ciano,
    padrão = rosa. Só troca de strokeStyle, sem custo novo. No modo
    daltonismo as cores mudam para a paleta segura, e o marcador de
    forma acima do bot (quadrado/triângulo/divisas/losango) continua
    valendo como segundo canal — a leitura não depende só de cor. */
-const KIND_OUTLINE={tank:'#ff3b4e',rush:'#ffb020',sniper:'#22d3ee',std:'#ff8a96'};
-const KIND_OUTLINE_CB={tank:'#ff3b4e',rush:'#fbbf24',sniper:'#38bdf8',std:'#e879f9'};
 function drawAgent(b,dead){
-  if(b.isBoss && !dead){
-    ctx.save(); ctx.translate(b.x,b.y);
-    ctx.fillStyle='rgba(0,0,0,.5)'; ctx.beginPath(); ctx.ellipse(4,7,30,20,0,0,TAU); ctx.fill();
-    if(b.cloakT>0) ctx.globalAlpha=.28;
-    if(b.shieldT>0){ ctx.strokeStyle='rgba(34,211,238,.9)'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(0,0,36,0,TAU); ctx.stroke(); ctx.fillStyle='rgba(34,211,238,.12)'; ctx.beginPath(); ctx.arc(0,0,36,0,TAU); ctx.fill(); }
-    ctx.rotate(b.angle);
-    const bc=b.bossDef?b.bossDef.color:'#ff3b4e';
-    ctx.fillStyle='#14100c'; ctx.beginPath(); ctx.ellipse(-4,-11,6,4,0,0,TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(-4,11,6,4,0,0,TAU); ctx.fill();
-    ctx.fillStyle=bc; ctx.beginPath(); ctx.arc(0,0,23,0,TAU); ctx.fill();
-    ctx.fillStyle='#111827'; ctx.beginPath(); ctx.arc(-2,0,17,0,TAU); ctx.fill();
-    ctx.strokeStyle=bc; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(-2,0,12,0,TAU); ctx.stroke();
-    ctx.strokeStyle=bc; ctx.lineWidth=6; ctx.lineCap='round'; ctx.beginPath(); ctx.moveTo(5,-13); ctx.lineTo(17,-4); ctx.stroke(); ctx.beginPath(); ctx.moveTo(5,13); ctx.lineTo(19,4); ctx.stroke();
-    ctx.save(); ctx.translate(15,0); paintWeapon(ctx,b.weapon,.78); ctx.restore();
-    ctx.fillStyle='#e8b58c'; ctx.beginPath(); ctx.arc(4,0,9,0,TAU); ctx.fill();
-    ctx.fillStyle='#0b0f16'; ctx.beginPath(); ctx.arc(3,0,8.4,Math.PI*.55,Math.PI*1.95); ctx.lineTo(3,0); ctx.closePath(); ctx.fill();
-    ctx.fillStyle='#ff3b4e'; ctx.beginPath(); ctx.arc(8,0,4,0,TAU); ctx.fill();
-    // flash de dano do boss (só fora da camuflagem — o flash não pode
-    // revelar a Fantasma escondida)
-    if(b.cloakT<=0 && b._hitFlashT>performance.now()){ ctx.globalAlpha=.75; ctx.fillStyle='#ffffff'; ctx.beginPath(); ctx.arc(0,0,23,0,TAU); ctx.fill(); ctx.globalAlpha=1; }
-    ctx.rotate(-b.angle); ctx.fillStyle=bc; ctx.font='900 13px "Chakra Petch"'; ctx.textAlign='center'; ctx.fillText('👑 '+b.bossDef.name,0,-42);
-    if(b.stunT>0){ ctx.fillStyle='#22d3ee'; ctx.font='900 16px Inter'; ctx.fillText('⚡ ATORDOADO',0,-56); }
-    ctx.restore();
-    ctx.fillStyle='rgba(0,0,0,.65)'; ctx.fillRect(b.x-30,b.y-36,60,6); ctx.fillStyle='#ff3b4e'; ctx.fillRect(b.x-30,b.y-36,60*clamp(b.hp/b.maxhp,0,1),6);
-    return;
-  }
-  const skin=BOT_SKINS[b.variant%BOT_SKINS.length];
+  if(!appReady) return;
+  let bc=botPool.get(b);
+  if(!bc){ bc=makeBotContainer(); botPool.set(b,bc); botPoolList.push(bc); }
+  bc.used=true;
+  const c=bc.c;
+  c.visible=true; c.position.set(b.x,b.y);
+  if(b.isBoss && !dead){ updateBoss(bc,b); return; }
   // Tipo tático pela arma — lido pela SILHUETA antes da barra de vida:
   // escopeta/lança-granadas = TANQUE (largo, placa quadrada), SMG/duplas
   // = RUSH (enxuto, listras diagonais), DMR = ATIRADOR (estreito, cano
   // longo, triângulo), resto = padrão (losango).
-  const bkind = (b.weapon==='shotgun'||b.weapon==='launcher') ? 'tank' : (b.weapon==='smg'||b.weapon==='dual') ? 'rush' : b.weapon==='dmr' ? 'sniper' : 'std';
-  const vr = b.r * (bkind==='tank'?1.3 : bkind==='rush'?.82 : bkind==='sniper'?.94 : 1);
-  ctx.save(); ctx.translate(b.x,b.y);
-  if(b.stunT>0){ ctx.strokeStyle='rgba(34,211,238,.8)'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,b.r+8,0,TAU); ctx.stroke(); }
-  // sombra
-  ctx.fillStyle='rgba(0,0,0,.42)'; ctx.beginPath(); ctx.ellipse(3,5,b.r+3,b.r-1,0,0,TAU); ctx.fill();
-  if(dead){ ctx.rotate(b.angle+1.2); ctx.globalAlpha=.8; ctx.fillStyle='#3a1520'; ctx.beginPath(); ctx.arc(0,0,b.r+6,0,TAU); ctx.fill(); }
-  ctx.rotate(b.angle);
+  const skin=BOT_SKINS[b.variant%BOT_SKINS.length];
+  const bkind=botKindOf(b);
+  const vr=botVrOf(b,bkind);
+  const bodyKey=bkind+'|'+b.variant+'|'+Math.round(vr)+'|'+(dead?'d':'a')+'|'+(settings.colorblind?'cb':'n');
+  if(bc.bodyKey!==bodyKey){
+    bc.bodySpr.texture=botBodyTexture(bkind,b.variant,vr,dead);
+    bc.headSpr.texture=botHeadTexture(b.variant,dead);
+    bc.bodyKey=bodyKey;
+  }
+  bc.rotC.rotation=dead?b.angle+1.2:b.angle;
+  bc.rotC.alpha=1;
+  c.alpha=1;
+  const sh=bc.shadowG; sh.clear();
+  sh.fill({color:0x000000,alpha:.42}); sh.ellipse(3,5,b.r+3,b.r-1); sh.fill();
+  const bl=bc.bloodG; bl.clear();
+  if(dead){ bl.fill({color:0x3a1520,alpha:.8}); bl.circle(0,0,b.r+6); bl.fill(); }
   const step=Math.sin(b.stepPhase||0)*3.2;
-  // botas (alternam ao andar)
-  ctx.fillStyle='#14100c'; ctx.beginPath(); ctx.ellipse(-3,-7.5+step*.4,4.6,3.2,0,0,TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(-3,7.5-step*.4,4.6,3.2,0,0,TAU); ctx.fill();
-  // mochila atrás
-  ctx.fillStyle=dead?'#2b313c':skin[1]; roundRect(-15,-8,8,16,3); ctx.fill();
-  // ombros / colete
-  ctx.fillStyle=dead?'#4b5563':skin[0]; ctx.beginPath(); ctx.arc(0,-10.5,6.4,0,TAU); ctx.fill(); ctx.beginPath(); ctx.arc(0,10.5,6.4,0,TAU); ctx.fill();
-  // torso blindado com placas — a FORMA muda por tipo
-  if(bkind==='tank'){ ctx.fillRect(-vr*.62,-vr*1.02,vr*1.3,vr*2.04); }
-  else if(bkind==='sniper'){ ctx.beginPath(); ctx.ellipse(1,0,vr*1.12,vr*.72,0,0,TAU); ctx.fill(); }
-  ctx.beginPath(); ctx.arc(0,0,vr,0,TAU); ctx.fill();
-  ctx.fillStyle=dead?'#374151':skin[1];
-  if(bkind==='sniper'){ ctx.beginPath(); ctx.ellipse(0,0,Math.max(3,vr*1.02),Math.max(3,vr*.6),0,0,TAU); ctx.fill(); }
-  else { ctx.beginPath(); ctx.arc(-1,0,Math.max(3,vr-4.5),0,TAU); ctx.fill(); }
-  // contorno CLARO do inimigo: é o que separa o bot do cenário no cone
-  // — e a COR dele diz o tipo de relance (ver KIND_OUTLINE acima)
-  if(!dead){ ctx.strokeStyle=settings.colorblind?KIND_OUTLINE_CB[bkind]:KIND_OUTLINE[bkind]; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(0,0,vr,0,TAU); ctx.stroke(); }
-  ctx.strokeStyle='rgba(255,255,255,.14)'; ctx.lineWidth=1.2; ctx.beginPath(); ctx.arc(-1,0,Math.max(2,vr-8),0,TAU); ctx.stroke();
-  if(!dead && bkind==='rush'){ ctx.strokeStyle='rgba(255,220,120,1)'; ctx.lineWidth=2.8; ctx.beginPath(); ctx.moveTo(-vr*.5,-vr*.45); ctx.lineTo(vr*.35,vr*.45); ctx.moveTo(-vr*.15,-vr*.6); ctx.lineTo(vr*.7,vr*.3); ctx.stroke(); } // listras do rush
-  if(!dead && bkind==='tank'){ ctx.strokeStyle='rgba(255,255,255,.65)'; ctx.lineWidth=2.2; ctx.strokeRect(-vr*.45,-vr*.8,vr*.9,vr*1.6); } // placa do tanque
-  if(!dead){ ctx.fillStyle='rgba(255,59,78,.85)'; ctx.fillRect(3,-8.5,3.4,5); } // faixa de identificação
-  // braços até a arma
-  ctx.strokeStyle=dead?'#3a4150':skin[0]; ctx.lineWidth=5; ctx.lineCap='round';
-  ctx.beginPath(); ctx.moveTo(4,-9); ctx.lineTo(13,-3.4); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(4,9); ctx.lineTo(16,3); ctx.stroke();
-  // arma (miniatura real do tipo que o bot carrega; DMR com cano maior)
-  ctx.save(); ctx.translate(11,0); paintWeapon(ctx,b.weapon,bkind==='sniper'?.72:bkind==='tank'?.6:.52); ctx.restore();
-  if(!dead && b.reloading>0){ ctx.rotate(-b.angle); ctx.fillStyle='#ffd27a'; ctx.font='900 12px Inter'; ctx.textAlign='center'; ctx.fillText('↻',0,-vr-6); ctx.rotate(b.angle); } // bot recarregando = janela aberta
-  // mãos + cabeça com capacete e visor
-  ctx.fillStyle='#e8b58c'; ctx.beginPath(); ctx.arc(13,-3.2,3.1,0,TAU); ctx.fill(); ctx.beginPath(); ctx.arc(16,2.8,3.1,0,TAU); ctx.fill();
-  ctx.fillStyle='#e8b58c'; ctx.beginPath(); ctx.arc(3,0,7.6,0,TAU); ctx.fill();
-  ctx.fillStyle=dead?'#111':skin[2]; ctx.beginPath(); ctx.arc(2.4,0,7,Math.PI*.55,Math.PI*1.95); ctx.lineTo(2.4,0); ctx.closePath(); ctx.fill();
-  ctx.fillStyle=dead?'#222':'#ff3b4e'; ctx.beginPath(); ctx.arc(6.8,0,3.1,0,TAU); ctx.fill(); // visor
-  // flash de dano: o bot pisca branco por ~80ms ao tomar tiro
-  // (_hitFlashT é marcado em damage(), jogo.js)
-  if(!dead && b._hitFlashT>performance.now()){ ctx.globalAlpha=.75; ctx.fillStyle='#ffffff'; ctx.beginPath(); ctx.arc(0,0,vr,0,TAU); ctx.fill(); ctx.globalAlpha=1; }
-  ctx.restore();
-  if(!dead){ // mini barra de vida quando ferido
-    if(b.hp<b.maxhp){ ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillRect(b.x-16,b.y-26,32,4); ctx.fillStyle=settings.colorblind?'#fbbf24':'#ff3b4e'; ctx.fillRect(b.x-16,b.y-26,32*clamp(b.hp/b.maxhp,0,1),4); }
-    // marcador de FORMA por tipo, acima do bot: quadrado=tanque,
-    // triângulo=atirador, divisas=rush, losango=padrão (não depende de cor)
-    ctx.save(); ctx.translate(b.x,b.y-40); ctx.strokeStyle=settings.colorblind?KIND_OUTLINE_CB[bkind]:KIND_OUTLINE[bkind]; ctx.lineWidth=2.6; ctx.beginPath();
-    if(bkind==='tank'){ ctx.rect(-7,-7,14,14); }
-    else if(bkind==='sniper'){ ctx.moveTo(0,-8); ctx.lineTo(8,7); ctx.lineTo(-8,7); ctx.closePath(); }
-    else if(bkind==='rush'){ ctx.moveTo(-8,-5); ctx.lineTo(0,1); ctx.lineTo(8,-5); ctx.moveTo(-8,2); ctx.lineTo(0,8); ctx.lineTo(8,2); }
-    else { ctx.moveTo(0,-8); ctx.lineTo(7,0); ctx.lineTo(0,8); ctx.lineTo(-7,0); ctx.closePath(); }
-    ctx.stroke(); ctx.restore();
-    if(b.state==='engage'){ ctx.fillStyle=settings.colorblind?'#fbbf24':'#ff3b4e'; ctx.font='900 15px Inter'; ctx.textAlign='center'; ctx.fillText('!',b.x,b.y-52); }
-    else if(b.state==='alert'){ ctx.fillStyle='#ffb020'; ctx.font='900 15px Inter'; ctx.textAlign='center'; ctx.fillText('?',b.x,b.y-52); }
-    // Portador do Keycard: brilho dourado discreto (🔑 pulsante) acima
-    // do bot — é o único sinal de quem destrava a sala trancada.
+  const bo=bc.bootsG; bo.clear();
+  bo.fill({color:0x14100c}); bo.ellipse(-3,-7.5+step*.4,4.6,3.2); bo.fill(); bo.ellipse(-3,7.5-step*.4,4.6,3.2); bo.fill();
+  const ar=bc.armsG; ar.clear();
+  ar.stroke({width:5,color:hexToNum(dead?'#3a4150':skin[0])}); ar.lineCap='round';
+  ar.moveTo(4,-9); ar.lineTo(13,-3.4); ar.moveTo(4,9); ar.lineTo(16,3); ar.stroke();
+  bc.wSpr.texture=weaponTexture(b.weapon,null);
+  bc.wSpr.scale.set((bkind==='sniper'?.72:bkind==='tank'?.6:.52)/2);
+  bc.wSpr.position.set(11,0);
+  const ha=bc.handsG; ha.clear();
+  ha.fill({color:0xe8b58c}); ha.circle(13,-3.2,3.1); ha.fill(); ha.circle(16,2.8,3.1); ha.fill();
+  const fl=bc.flashG; fl.clear();
+  if(!dead && b._hitFlashT>performance.now()){ fl.fill({color:0xffffff,alpha:.75}); fl.circle(0,0,vr); fl.fill(); }
+  const st=bc.stunG; st.clear();
+  if(b.stunT>0){ st.stroke({width:2,color:0x22d3ee,alpha:.8}); st.circle(0,0,b.r+8); st.stroke(); }
+  bc.shieldG.clear(); bc.nameTxt.visible=false; bc.stunTxt.visible=false; bc.bossHpG.clear();
+  const hp=bc.hpG; hp.clear();
+  if(!dead && b.hp<b.maxhp){
+    hp.fill({color:0x000000,alpha:.6}); hp.rect(-16,-26,32,4); hp.fill();
+    hp.fill({color:hexToNum(settings.colorblind?'#fbbf24':'#ff3b4e')}); hp.rect(-16,-26,32*clamp(b.hp/b.maxhp,0,1),4); hp.fill();
+  }
+  const mk=bc.markerG; mk.clear();
+  if(!dead){
+    mk.stroke({width:2.6,color:hexToNum(settings.colorblind?KIND_OUTLINE_CB[bkind]:KIND_OUTLINE[bkind])});
+    if(bkind==='tank'){ mk.rect(-7,-47,14,14); }
+    else if(bkind==='sniper'){ mk.poly([0,-48, 8,-33, -8,-33],true); }
+    else if(bkind==='rush'){ mk.moveTo(-8,-45); mk.lineTo(0,-39); mk.lineTo(8,-45); mk.moveTo(-8,-38); mk.lineTo(0,-32); mk.lineTo(8,-38); }
+    else { mk.poly([0,-48, 7,-40, 0,-32, -7,-40],true); }
+    mk.stroke();
+    if(b.state==='engage'){ setText(bc.stateTxt,'!',true); bc.stateTxt.style.fill=settings.colorblind?'#fbbf24':'#ff3b4e'; }
+    else if(b.state==='alert'){ setText(bc.stateTxt,'?',true); bc.stateTxt.style.fill='#ffb020'; }
+    else bc.stateTxt.visible=false;
     if(b.keycard){
       const kp=.6+Math.sin(performance.now()/160)*.4;
-      ctx.fillStyle='rgba(255,210,122,'+kp+')'; ctx.font='900 15px Inter'; ctx.textAlign='center';
-      ctx.fillText('🔑',b.x,b.y-64);
-    }
+      bc.keyTxt.visible=true; bc.keyTxt.alpha=kp;
+    } else bc.keyTxt.visible=false;
+    if(b.reloading>0){ setText(bc.reloadTxt,'↻',true); bc.reloadTxt.position.set(0,-vr-6); }
+    else bc.reloadTxt.visible=false;
+  } else {
+    mk.clear(); bc.stateTxt.visible=false; bc.keyTxt.visible=false; bc.reloadTxt.visible=false;
   }
 }
+function updateBoss(bc,b){
+  const bcol=b.bossDef?b.bossDef.color:'#ff3b4e';
+  const bodyKey='boss|'+bcol;
+  if(bc.bodyKey!==bodyKey){
+    bc.bodySpr.texture=bossBodyTexture(bcol);
+    bc.headSpr.texture=getBossHeadTexture();
+    bc.bodyKey=bodyKey;
+  }
+  bc.rotC.rotation=b.angle;
+  const cloak=b.cloakT>0;
+  bc.rotC.alpha=cloak?.28:1;
+  bc.c.alpha=1;
+  const sh=bc.shadowG; sh.clear();
+  sh.fill({color:0x000000,alpha:.5}); sh.ellipse(4,7,30,20); sh.fill();
+  bc.bloodG.clear();
+  const bo=bc.bootsG; bo.clear(); // as botas do boss já vêm no corpo assado
+  const sg=bc.shieldG; sg.clear();
+  if(b.shieldT>0){
+    sg.stroke({width:3,color:0x22d3ee,alpha:.9}); sg.circle(0,0,36); sg.stroke();
+    sg.fill({color:0x22d3ee,alpha:.12}); sg.circle(0,0,36); sg.fill();
+    sg.alpha=cloak?.28:1;
+  }
+  const ar=bc.armsG; ar.clear(); // os braços do boss já vêm no corpo assado
+  bc.wSpr.texture=weaponTexture(b.weapon,null);
+  bc.wSpr.scale.set(.78/2); bc.wSpr.position.set(15,0);
+  const ha=bc.handsG; ha.clear();
+  const fl=bc.flashG; fl.clear();
+  if(!cloak && b._hitFlashT>performance.now()){ fl.fill({color:0xffffff,alpha:.75}); fl.circle(0,0,23); fl.fill(); }
+  bc.stunG.clear(); bc.hpG.clear(); bc.markerG.clear();
+  bc.stateTxt.visible=false; bc.keyTxt.visible=false; bc.reloadTxt.visible=false;
+  setText(bc.nameTxt,'👑 '+b.bossDef.name,true);
+  bc.nameTxt.style.fill=bcol; bc.nameTxt.alpha=cloak?.28:1;
+  if(b.stunT>0){ setText(bc.stunTxt,'⚡ ATORDOADO',true); bc.stunTxt.alpha=cloak?.28:1; }
+  else bc.stunTxt.visible=false;
+  const hp=bc.bossHpG; hp.clear();
+  hp.fill({color:0x000000,alpha:.65}); hp.rect(-30,-36,60,6); hp.fill();
+  hp.fill({color:0xff3b4e}); hp.rect(-30,-36,60*clamp(b.hp/b.maxhp,0,1),6); hp.fill();
+}
 function drawPlayer(){
+  if(!appReady || !player) return;
   const p=player, hpal=effectiveHeroPalette(p.hero||selectedHero);
   /* Rastro cinético da Flecha: as imagens-fantasma ficam ATRÁS do corpo,
      desenhadas antes de qualquer coisa do jogador. */
   drawAfterimages();
-  ctx.save(); ctx.translate(p.x,p.y);
-  ctx.fillStyle='rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(3,5,p.r+3,p.r-1,0,0,TAU); ctx.fill();
-  if(p.adrenT>0){ ctx.strokeStyle='rgba(46,224,111,.7)'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,p.r+6+Math.sin(performance.now()/90)*2,0,TAU); ctx.stroke(); }
-  if(p.rollT>0){ ctx.rotate(p.rollT*18); ctx.globalAlpha=.92; }
-  if(spawnProt>0){ ctx.strokeStyle='rgba(34,211,238,.7)'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,p.r+7+Math.sin(performance.now()/120)*2,0,TAU); ctx.stroke(); }
-  ctx.rotate(p.angle);
+  const pc=playerC, c=pc.c;
+  c.visible=true; c.position.set(p.x,p.y);
+  const sh=pc.shadowG; sh.clear();
+  sh.fill({color:0x000000,alpha:.45}); sh.ellipse(3,5,p.r+3,p.r-1); sh.fill();
+  const ad=pc.adrenG; ad.clear();
+  if(p.adrenT>0){ ad.stroke({width:2,color:0x2ee06f,alpha:.7}); ad.circle(0,0,p.r+6+Math.sin(performance.now()/90)*2); ad.stroke(); }
+  const pr=pc.protG; pr.clear();
+  if(spawnProt>0){ pr.stroke({width:2,color:0x22d3ee,alpha:.7}); pr.circle(0,0,p.r+7+Math.sin(performance.now()/120)*2); pr.stroke(); }
+  pc.rotC.rotation=p.angle+(p.rollT>0?p.rollT*18:0);
+  pc.rotC.alpha=p.rollT>0?.92:1;
   const step=Math.sin(p.stepPhase||0)*3.2;
-  // botas (alternam ao andar) — sob o corpo, como antes
-  ctx.fillStyle='#0d1512'; ctx.beginPath(); ctx.ellipse(-3,-7.5+step*.4,4.6,3.2,0,0,TAU); ctx.fill(); ctx.beginPath(); ctx.ellipse(-3,7.5-step*.4,4.6,3.2,0,0,TAU); ctx.fill();
+  const bo=pc.bootsG; bo.clear();
+  bo.fill({color:0x0d1512}); bo.ellipse(-3,-7.5+step*.4,4.6,3.2); bo.fill(); bo.ellipse(-3,7.5-step*.4,4.6,3.2); bo.fill();
   // porte do herói: Muralha maior, Flecha mais enxuto — o sprite
   // assado (96x96, raio pal.r) é escalado para o raio em campo (vr)
   const vr=p.r*((hpal.r||34)/34);
-  const spr=heroSprite(p.hero||selectedHero), sc=vr/(hpal.r||34);
-  ctx.drawImage(spr.img,-48*sc,-48*sc,96*sc,96*sc);
-  if(p.armor>0){ ctx.strokeStyle='rgba(34,211,238,.75)'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,vr-1.5,-.7,.7); ctx.stroke(); } // brilho do colete extra
+  const sc=vr/(hpal.r||34);
+  pc.bodySpr.texture=heroTexture(p.hero||selectedHero);
+  pc.bodySpr.scale.set(sc);
+  const am=pc.armorG; am.clear();
+  if(p.armor>0){ am.stroke({width:2,color:0x22d3ee,alpha:.75}); am.arc(0,0,vr-1.5,-.7,.7); am.stroke(); }
   /* Escudo hexagonal da Muralha: arco frontal de ~110° (3 segmentos com
      folga entre eles), orientado para a mira — substitui o círculo liso.
      As faíscas ao bloquear um tiro já existem em damage() (jogo.js). */
+  const sg=pc.shieldG; sg.clear();
   if(p.shieldT>0){
-    ctx.fillStyle='rgba(34,211,238,.10)';
-    ctx.beginPath(); ctx.moveTo(0,0); ctx.arc(0,0,vr+10,-0.96,0.96); ctx.closePath(); ctx.fill();
-    ctx.lineWidth=6; ctx.strokeStyle='rgba(34,211,238,.25)';
-    ctx.beginPath(); ctx.arc(0,0,vr+10,-0.96,0.96); ctx.stroke();
-    ctx.lineWidth=2.5; ctx.strokeStyle='rgba(190,242,255,.95)';
-    ctx.beginPath();
-    for(const [a0,a1] of [[-0.96,-0.33],[-0.26,0.26],[0.33,0.96]]){ ctx.moveTo(Math.cos(a0)*(vr+10),Math.sin(a0)*(vr+10)); ctx.arc(0,0,vr+10,a0,a1); }
-    ctx.stroke();
+    sg.fill({color:0x22d3ee,alpha:.10}); sg.moveTo(0,0); sg.arc(0,0,vr+10,-0.96,0.96); sg.closePath(); sg.fill();
+    sg.stroke({width:6,color:0x22d3ee,alpha:.25}); sg.arc(0,0,vr+10,-0.96,0.96); sg.stroke();
+    sg.stroke({width:2.5,color:0xbef2ff,alpha:.95});
+    for(const [a0,a1] of [[-0.96,-0.33],[-0.26,0.26],[0.33,0.96]]){
+      sg.moveTo(Math.cos(a0)*(vr+10),Math.sin(a0)*(vr+10)); sg.arc(0,0,vr+10,a0,a1);
+    }
+    sg.stroke();
   }
-  // braços
-  ctx.strokeStyle=hpal.torso; ctx.lineWidth=5; ctx.lineCap='round';
-  ctx.beginPath(); ctx.moveTo(4,-9); ctx.lineTo(13,-3.4); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(4,9); ctx.lineTo(16,3); ctx.stroke();
+  const ar=pc.armsG; ar.clear();
+  ar.stroke({width:5,color:hexToNum(hpal.torso)}); ar.lineCap='round';
+  ar.moveTo(4,-9); ar.lineTo(13,-3.4); ar.moveTo(4,9); ar.lineTo(16,3); ar.stroke();
   // arma atual com recuo: volta alguns px para trás no instante do tiro
   const recT=p.lastShot?clamp(1-(performance.now()-p.lastShot)/90,0,1):0;
   const rec=recT*((WEAPONS[p.weapon]&&WEAPONS[p.weapon].kick)||2)*1.4;
-  ctx.save(); ctx.translate(11-rec,0); paintWeapon(ctx,p.weapon,.55,weaponSkinPalette()); ctx.restore();
-  // mãos (a cabeça/capacete/visor já vêm no sprite assado)
-  ctx.fillStyle='#f2c09a'; ctx.beginPath(); ctx.arc(13,-3.2,3.1,0,TAU); ctx.fill(); ctx.beginPath(); ctx.arc(16,2.8,3.1,0,TAU); ctx.fill();
-  if(p.reloading>0){ ctx.rotate(-p.angle); ctx.fillStyle='#ffb020'; ctx.font='700 11px Inter'; ctx.textAlign='center'; ctx.fillText('RECARREGANDO',0,-26); }
-  ctx.restore();
+  pc.wSpr.texture=weaponTexture(p.weapon,weaponSkinPalette());
+  pc.wSpr.scale.set(.55/2); pc.wSpr.position.set(11-rec,0);
+  const ha=pc.handsG; ha.clear();
+  ha.fill({color:0xf2c09a}); ha.circle(13,-3.2,3.1); ha.fill(); ha.circle(16,2.8,3.1); ha.fill();
+  if(p.reloading>0) pc.reloadTxt.visible=true; else pc.reloadTxt.visible=false;
+  const ra=pc.reloadArcG; ra.clear();
   if(p.reloading>0 && p.reloadTotal){ // arco de recarga em volta do personagem: a janela de vulnerabilidade, legível sem olhar o HUD
     const rp=clamp(1-p.reloading/p.reloadTotal,0,1);
-    ctx.strokeStyle='rgba(0,0,0,.55)'; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(p.x,p.y,p.r+13,0,TAU); ctx.stroke();
-    ctx.strokeStyle='#ffb020'; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(p.x,p.y,p.r+13,-Math.PI/2,-Math.PI/2+rp*TAU); ctx.stroke();
+    ra.stroke({width:4,color:0x000000,alpha:.55}); ra.circle(0,0,p.r+13); ra.stroke();
+    ra.stroke({width:4,color:0xffb020}); ra.arc(0,0,p.r+13,-Math.PI/2,-Math.PI/2+rp*TAU); ra.stroke();
   }
-  // retícula
-  if(!isTouch){ const mx=mouse.x,my=mouse.y; ctx.strokeStyle=p.autoTarget?'rgba(255,59,78,.95)':'rgba(255,255,255,.85)'; ctx.lineWidth=1.6;
-    ctx.beginPath(); ctx.arc(mx,my,player.aiming?7:11,0,TAU); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(mx,my-16); ctx.lineTo(mx,my-6); ctx.moveTo(mx,my+6); ctx.lineTo(mx,my+16); ctx.moveTo(mx-16,my); ctx.lineTo(mx-6,my); ctx.moveTo(mx+6,my); ctx.lineTo(mx+16,my); ctx.stroke(); }
+  // retícula (mesma posição do original: coordenadas de tela tratadas
+  // como mundo — o comportamento é idêntico ao Canvas 2D)
+  const rt=reticleG; rt.clear();
+  if(!isTouch){
+    const mx=mouse.x,my=mouse.y;
+    rt.stroke({width:1.6,color:hexToNum(p.autoTarget?'#ff3b4e':'#ffffff'),alpha:p.autoTarget?.95:.85});
+    rt.circle(mx,my,player.aiming?7:11); rt.stroke();
+    rt.moveTo(mx,my-16); rt.lineTo(mx,my-6); rt.moveTo(mx,my+6); rt.lineTo(mx,my+16);
+    rt.moveTo(mx-16,my); rt.lineTo(mx-6,my); rt.moveTo(mx+6,my); rt.lineTo(mx+16,my); rt.stroke();
+  }
 }
 /* Rastro cinético da Flecha: até 6 imagens-fantasma do corpo assado,
    gravadas a cada ~40ms enquanto a Adrenalina ou o rolamento duram.
@@ -519,19 +1131,18 @@ function drawAfterimages(){
   if(!player || player.hero!=='flecha' || typeof afterimages==='undefined') return;
   const pal=effectiveHeroPalette('flecha');
   const vr=player.r*((pal.r||34)/34), sc=vr/(pal.r||34);
-  const spr=heroSprite('flecha');
-  for(const s of afterimages){
-    if(s.ttl<=0) continue;
+  const tex=heroTexture('flecha');
+  for(let i=0;i<afterPool.length;i++){
+    const slot=afterPool[i], s=afterimages[i];
+    if(!s || s.ttl<=0){ slot.c.visible=false; continue; }
     const a=clamp(s.ttl/s.max,0,1)*.25;
-    ctx.save(); ctx.translate(s.x,s.y); ctx.rotate(s.angle);
-    ctx.globalAlpha=a; ctx.fillStyle='#22d3ee';
-    ctx.beginPath(); ctx.ellipse(0,0,player.r*1.15,player.r*.85,0,0,TAU); ctx.fill();
-    ctx.globalAlpha=a;
-    ctx.drawImage(spr.img,-48*sc,-48*sc,96*sc,96*sc);
-    ctx.restore();
+    slot.c.visible=true; slot.c.position.set(s.x,s.y); slot.c.rotation=s.angle;
+    const g=slot.glow; g.clear();
+    g.fill({color:0x22d3ee,alpha:a}); g.ellipse(0,0,player.r*1.15,player.r*.85); g.fill();
+    slot.spr.texture=tex; slot.spr.scale.set(sc); slot.spr.alpha=a;
   }
-  ctx.globalAlpha=1;
 }
+
 /* ============ SPRITES DE LUZ DO CONE (performance) ============
    A luz difusa do cone era rasterizada TODA FRAME em fatias com gradiente
    radial: 30 fatias do jogador + 18 por bot (com ~16-20 bots, ~360
@@ -578,96 +1189,110 @@ function drawConeSprite(g2,spr,sx,sy,range,angle){
   g2.drawImage(spr,-range,-range,range*2,range*2);
   g2.restore();
 }
-/* Escuridão + cones de tiro (visão = cone da arma, sem lanterna) */
+/* Escuridão + cones de tiro (visão = cone da arma, sem lanterna) —
+   VERSÃO PIXI: em vez do canvas `dark` com destination-out, a cena de
+   escuridão (retângulo escuro + blobs/cones com blend ERASE) é
+   renderizada numa RenderTexture e exibida como Sprite sobre o mundo.
+   O blob suave tem os mesmos stops do `cut` original (alpha forte no
+   centro, .75x a 65%, 0 na borda), então cada corte equivale ao
+   gradiente radial de antes — só que na GPU, sem gradiente por frame. */
 function drawDarkness(shx,shy){
+  if(!appReady) return;
   const ox=-cam.x+shx, oy=-cam.y+shy;
-  dctx.clearRect(0,0,W,H);
-  dctx.fillStyle= hasModifier('dark') ? 'rgba(1,2,5,0.988)' : 'rgba(2,3,7,0.965)'; dctx.fillRect(0,0,W,H);
-  dctx.globalCompositeOperation='destination-out';
-  const cut=(sx,sy,r,a0,a1,strong)=>{
-    const g=dctx.createRadialGradient(sx,sy,10,sx,sy,r);
-    g.addColorStop(0,'rgba(0,0,0,'+strong+')'); g.addColorStop(.65,'rgba(0,0,0,'+(strong*.75)+')'); g.addColorStop(1,'rgba(0,0,0,0)');
-    dctx.fillStyle=g; dctx.beginPath(); dctx.moveTo(sx,sy); dctx.arc(sx,sy,r,a0,a1); dctx.closePath(); dctx.fill();
+  const bg=darkBgG; bg.clear();
+  bg.fill({color:0x020307, alpha: hasModifier('dark') ? 0.988 : 0.965});
+  bg.rect(0,0,W,H); bg.fill();
+  let ei=0;
+  const erase=(x,y,r,a)=>{
+    const s=darkErasePool[ei++]; if(!s) return;
+    s.visible=true; s.position.set(x,y); s.scale.set((r*2)/SOFT_SIZE); s.alpha=a;
   };
-  // ILUMINAÇÃO DO CONE SEM NENHUMA LINHA: luz difusa de verdade — o alpha
-  // cai suavemente (smoothstep) ao se afastar do eixo do cone, somado a
-  // uma queda radial longa; não existe borda definida em direção nenhuma,
-  // só o brilho que apaga aos poucos. A forma vem do sprite cacheado
-  // (coneSprite): um drawImage girado por cone, em vez das fatias com
-  // gradiente recalculadas a cada frame.
+  let ci=0;
+  const eraseCone=(x,y,range,half,angle,peak)=>{
+    const s=darkConePool[ci++]; if(!s) return;
+    s.texture=coneTexture(coneSprite(range,half,'0,0,0',peak));
+    s.visible=true; s.position.set(x,y); s.rotation=angle; s.scale.set(2);
+  };
   // visão ao redor do jogador (curta, em todas as direções)
-  cut(player.x+ox,player.y+oy,hasModifier('dark')?62:86,-Math.PI,Math.PI,.96);
-  // cone de tiro do jogador — forma e alcance da arma equipada
-  const pc=playerCone();
-  drawConeSprite(dctx, coneSprite(pc.range,pc.half,'0,0,0',1), player.x+ox, player.y+oy, pc.range, player.angle);
+  if(player){
+    erase(player.x+ox,player.y+oy,hasModifier('dark')?62:86,.96);
+    // cone de tiro do jogador — forma e alcance da arma equipada
+    const pc=playerCone();
+    eraseCone(player.x+ox,player.y+oy,pc.range,pc.half,player.angle,1);
+  }
   // cones de tiro dos bots — cada um com a forma da arma dele
   for(const b of bots){ if(b.dead)continue;
-    if(b.isBoss && b.cloakT>0){ cut(b.x+ox,b.y+oy,34,-Math.PI,Math.PI,.35); continue; } // Fantasma camuflada quase some no escuro
-    cut(b.x+ox,b.y+oy,b.isBoss?74:58,-Math.PI,Math.PI,.85);
+    if(b.isBoss && b.cloakT>0){ erase(b.x+ox,b.y+oy,34,.35); continue; } // Fantasma camuflada quase some no escuro
+    erase(b.x+ox,b.y+oy,b.isBoss?74:58,.85);
     const bc=(typeof botCone==='function')?botCone(b):coneFor(b.weapon,false); // disjuntor desligado encolhe o cone visível do bot
-    drawConeSprite(dctx, coneSprite(bc.range,bc.half,'0,0,0',.92), b.x+ox, b.y+oy, bc.range, b.angle);
+    eraseCone(b.x+ox,b.y+oy,bc.range,bc.half,b.angle,.92);
   }
   // clarões e brilhos
-  for(const f of flashes){ const s=f.r*(f.ttl/f.max); cut(f.x+ox,f.y+oy,s,-Math.PI,Math.PI,.95); }
-  for(const p of pickups) cut(p.x+ox,p.y+oy,40,-Math.PI,Math.PI,.55);
-  if(extract) cut(extract.x+ox,extract.y+oy,120,-Math.PI,Math.PI,.8);
-  if(hostage) cut(hostage.x+ox,hostage.y+oy,52,-Math.PI,Math.PI,.6);
-  if(defendPoint) cut(defendPoint.x+ox,defendPoint.y+oy,95,-Math.PI,Math.PI,.75);
-  for(const ci of collectItems){ if(!ci.taken) cut(ci.x+ox,ci.y+oy,46,-Math.PI,Math.PI,.6); }
-  for(const c of (typeof lootCrates!=='undefined'?lootCrates:[])){ if(!c.opened) cut(c.x+ox,c.y+oy,52,-Math.PI,Math.PI,.62); }
+  for(const f of flashes){ const s=f.r*(f.ttl/f.max); erase(f.x+ox,f.y+oy,s,.95); }
+  for(const p of pickups) erase(p.x+ox,p.y+oy,40,.55);
+  if(extract) erase(extract.x+ox,extract.y+oy,120,.8);
+  if(hostage) erase(hostage.x+ox,hostage.y+oy,52,.6);
+  if(defendPoint) erase(defendPoint.x+ox,defendPoint.y+oy,95,.75);
+  for(const ci2 of collectItems){ if(!ci2.taken) erase(ci2.x+ox,ci2.y+oy,46,.6); }
+  for(const c of (typeof lootCrates!=='undefined'?lootCrates:[])){ if(!c.opened) erase(c.x+ox,c.y+oy,52,.62); }
   // painéis táticos têm uma luzinha própria: dá para achar o disjuntor e
   // a tubulação no escuro sem revelar mais nada ao redor
-  for(const p of (typeof mapProps!=='undefined'?mapProps:[])){ cut(p.x+ox,p.y+oy,p.type==='breaker'?44:36,-Math.PI,Math.PI,.6); }
+  for(const p of (typeof mapProps!=='undefined'?mapProps:[])){ erase(p.x+ox,p.y+oy,p.type==='breaker'?44:36,.6); }
   // A porta trancada também tem uma luzinha própria: dá para achar a
   // sala no escuro sem revelar o que tem dentro.
-  if(typeof lockedRoom!=='undefined' && lockedRoom && !lockedRoom.opened){ const d=lockedRoom.door; cut(d.x+d.w/2+ox,d.y+d.h/2+oy,64,-Math.PI,Math.PI,.6); }
+  if(typeof lockedRoom!=='undefined' && lockedRoom && !lockedRoom.opened){ const d=lockedRoom.door; erase(d.x+d.w/2+ox,d.y+d.h/2+oy,64,.6); }
   // Rua à Noite: postes acesos criam bolsões de luz fixos no mapa
-  if(currentMapId==='rua'){ for(let lx=420; lx<WORLD.w; lx+=760) for(let ly=300; ly<WORLD.h; ly+=620){ cut(lx+ox,ly+oy,120,-Math.PI,Math.PI,.5); } }
+  if(currentMapId==='rua'){ for(let lx=420; lx<WORLD.w; lx+=760) for(let ly=300; ly<WORLD.h; ly+=620){ erase(lx+ox,ly+oy,120,.5); } }
   // Laboratório: luz fria fraca no corredor central
-  if(currentMapId==='lab'){ cut(WORLD.w/2+ox,WORLD.h/2+oy,170,-Math.PI,Math.PI,.28); }
-  dctx.globalCompositeOperation='source-over';
-  ctx.drawImage(dark,0,0,W,H);
-  /* Luz do visor no escuro: um ponto de luz (r ~18) na cor do visor do
-     herói, centrado na boca do capacete — o capacete brilha sutilmente
-     na escuridão, sem revelar nada ao redor. Um gradiente radial por
-     frame, só enquanto o jogador está vivo. */
+  if(currentMapId==='lab'){ erase(WORLD.w/2+ox,WORLD.h/2+oy,170,.28); }
+  for(let i=ei;i<darkErasePool.length;i++) darkErasePool[i].visible=false;
+  for(let i=ci;i<darkConePool.length;i++) darkConePool[i].visible=false;
+  app.renderer.render(darkScene,{renderTexture:darkRT, clear:true});
+  darkSpr.visible=true;
+}
+/* Memória visual do cenário: FORA do cone o mapa continua escuro, mas
+   paredes e coberturas ganham um contorno fraco para o jogador navegar
+   sem tentativa e erro. Só geometria estática — inimigos, pickups e
+   qualquer coisa viva continuam invisíveis fora do cone.
+   VERSÃO PIXI: o memoryCache vira Sprite na camada memLayer (acima da
+   escuridão); a posição da camada já é a da câmera (draw()). */
+function drawMemoryOutlines(shx,shy){
+  if(!appReady) return;
+  memSpr.visible=!!memTex;
+}
+/* Efeitos de tela (DEPOIS da escuridão, como no original): luz do visor
+   no escuro, tingimento quente do cone (blend OVERLAY) e laser do boss. */
+function updateScreenFx(ox,oy){
   if(player && !player.dead && typeof heroVisorColor==='function'){
     const vc=heroVisorColor(player.hero||selectedHero);
     const vx=player.x+ox+Math.cos(player.angle)*7, vy=player.y+oy+Math.sin(player.angle)*7;
-    const vg=ctx.createRadialGradient(vx,vy,1,vx,vy,18);
-    vg.addColorStop(0,hexA(vc,.5)); vg.addColorStop(1,hexA(vc,0));
-    ctx.fillStyle=vg; ctx.beginPath(); ctx.arc(vx,vy,18,0,TAU); ctx.fill();
-    ctx.fillStyle=hexA(vc,.9); ctx.beginPath(); ctx.arc(vx,vy,2.6,0,TAU); ctx.fill();
-  }
-  // Tingimento quente da luz do cone — também SEM fatia dura e também via
-  // sprite cacheado (antes: mais 30 fatias com gradiente em composite
-  // 'overlay' por frame). O cone inteiro continua sendo só iluminação
-  // que apaga aos poucos, sem borda, sem arco e sem contorno. A
-  // intensidade vem das Configurações e a luz esquenta/clareia de leve
-  // por um instante quando um inimigo entra no cone.
-  const coneOp=(typeof settings!=='undefined' && typeof settings.coneOpacity==='number')?settings.coneOpacity:.55;
-  const pulse=conePulseT>0?clamp(conePulseT/300,0,1):0; // pulso curto quando um inimigo ENTRA no cone
-  const locked=!!(player.autoTarget && !player.autoTarget.dead);
-  const baseA=0.02+coneOp*0.07+pulse*0.05+(locked?0.02:0);
-  ctx.save(); ctx.translate(ox,oy); ctx.globalCompositeOperation='overlay';
-  ctx.globalAlpha=clamp(baseA*1.35,0,.22);
-  const tintSpr=coneSprite(pc.range,pc.half, locked?'255,170,150':'255,205,130', .55);
-  ctx.translate(player.x,player.y); ctx.rotate(player.angle);
-  ctx.drawImage(tintSpr,-pc.range,-pc.range,pc.range*2,pc.range*2);
-  ctx.restore();
+    visorGlowSpr.visible=true; visorGlowSpr.position.set(vx,vy); visorGlowSpr.tint=hexToNum(vc); visorGlowSpr.alpha=.5; visorGlowSpr.scale.set(36/SOFT_SIZE);
+    visorDotSpr.visible=true; visorDotSpr.position.set(vx,vy); visorDotSpr.tint=hexToNum(vc); visorDotSpr.alpha=.9; visorDotSpr.scale.set(5.2/SOFT_SIZE);
+  } else { visorGlowSpr.visible=false; visorDotSpr.visible=false; }
+  if(player){
+    const pc=playerCone();
+    const coneOp=(typeof settings!=='undefined' && typeof settings.coneOpacity==='number')?settings.coneOpacity:.55;
+    const pulse=conePulseT>0?clamp(conePulseT/300,0,1):0; // pulso curto quando um inimigo ENTRA no cone
+    const locked=!!(player.autoTarget && !player.autoTarget.dead);
+    const baseA=0.02+coneOp*0.07+pulse*0.05+(locked?0.02:0);
+    tintSpr.texture=coneTexture(coneSprite(pc.range,pc.half, locked?'255,170,150':'255,205,130', .55));
+    tintSpr.visible=true; tintSpr.position.set(player.x+ox,player.y+oy); tintSpr.rotation=player.angle; tintSpr.scale.set(2);
+    tintSpr.alpha=clamp(baseA*1.35,0,.22);
+  } else tintSpr.visible=false;
   // LASER DO BOSS SNIPER (Fantasma): desenhado DEPOIS da escuridão
   // (em coordenadas de tela), senão a escuridão o esconderia — e o
   // jogador precisa VÊ-LO para rolar no timing certo. Linha fina
   // vermelha pulsante na direção travada, com brilho e ponto na boca.
+  const lg=laserG; lg.clear();
   for(const b of bots){
     if(b.isBoss && !b.dead && b.laserT>0){
       const a=b.laserAng||b.angle, len=720;
       const lp=.45+Math.sin(performance.now()/60)*.3;
-      ctx.strokeStyle='rgba(255,59,78,'+lp+')'; ctx.lineWidth=2;
-      ctx.beginPath(); ctx.moveTo(b.x+ox,b.y+oy); ctx.lineTo(b.x+Math.cos(a)*len+ox, b.y+Math.sin(a)*len+oy); ctx.stroke();
-      ctx.strokeStyle='rgba(255,59,78,.16)'; ctx.lineWidth=7;
-      ctx.beginPath(); ctx.moveTo(b.x+ox,b.y+oy); ctx.lineTo(b.x+Math.cos(a)*len+ox, b.y+Math.sin(a)*len+oy); ctx.stroke();
-      ctx.fillStyle='#ff3b4e'; ctx.beginPath(); ctx.arc(b.x+Math.cos(a)*30+ox, b.y+Math.sin(a)*30+oy, 4, 0, TAU); ctx.fill();
+      lg.stroke({width:2,color:0xff3b4e,alpha:lp});
+      lg.moveTo(b.x+ox,b.y+oy); lg.lineTo(b.x+Math.cos(a)*len+ox, b.y+Math.sin(a)*len+oy); lg.stroke();
+      lg.stroke({width:7,color:0xff3b4e,alpha:.16});
+      lg.moveTo(b.x+ox,b.y+oy); lg.lineTo(b.x+Math.cos(a)*len+ox, b.y+Math.sin(a)*len+oy); lg.stroke();
+      lg.fill({color:0xff3b4e}); lg.circle(b.x+Math.cos(a)*30+ox, b.y+Math.sin(a)*30+oy, 4); lg.fill();
     }
   }
 }
