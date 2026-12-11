@@ -180,7 +180,10 @@ function heroSprite(heroKey){
   let spr=heroSpriteCache[key];
   if(!spr){
     const keys=Object.keys(heroSpriteCache);
-    if(keys.length>12) delete heroSpriteCache[keys[0]];
+    if(keys.length>12){ const oldSpr=heroSpriteCache[keys[0]]; delete heroSpriteCache[keys[0]];
+      // textura Pixi do sprite evictado morre junto (senão vaza GPU)
+      try{ const oldTex=heroTextureCache.get(oldSpr.img); if(oldTex) oldTex.destroy(true); }catch(e){}
+    }
     const c=document.createElement('canvas'); c.width=HERO_SPR_SIZE; c.height=HERO_SPR_SIZE;
     const g=c.getContext('2d');
     g.translate(HERO_SPR_SIZE/2,HERO_SPR_SIZE/2);

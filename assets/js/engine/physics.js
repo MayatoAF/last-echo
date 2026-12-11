@@ -72,6 +72,20 @@ function collide(e){
   }
   e.x=clamp(e.x,e.r,game.WORLD.w-e.r); e.y=clamp(e.y,e.r,game.WORLD.h-e.r);
 }
+/* Movimento com substeps: um frame longo (FPS baixo, dt no teto de
+   0,05s) move o rolar 620*0,05 = 31px de uma vez — mais que a
+   espessura da parede (26px). O collide() discreto então empurrava o
+   jogador para o OUTRO lado (tunelamento: rolar atravessava parede).
+   Fatiar o deslocamento em passos de no máximo ~6px e colidir a cada
+   passo mantém o centro sempre do lado certo, sem mudar distância nem
+   sensação em FPS normal (lá o passo já é menor que isso). */
+function moveWithCollision(e,dx,dy,maxStep){
+  const step=maxStep||6;
+  const d=Math.hypot(dx,dy);
+  const n=Math.max(1,Math.ceil(d/step));
+  const sx=dx/n, sy=dy/n;
+  for(let i=0;i<n;i++){ e.x+=sx; e.y+=sy; collide(e); }
+}
 function losBlocked(x1,y1,x2,y2){
   // Só os sólidos das células sob a caixa do segmento podem cruzá-lo.
   const near=solidsInRect(x1,y1,x2,y2,_gridOut);
@@ -145,5 +159,5 @@ function dynNear(map,x,y,rad,out){
   }
   return out;
 }
-export { solids, buildWallGrid, solidsInRect, solidAt, collide, losBlocked, losBlockedFull, steamBlocksSegment, segRect, segSeg, GRID_CELL, dynBuild, dynNear, dynBots, dynProps, _dynOut };
-Object.assign(globalThis,{solids,buildWallGrid,solidAt,collide,losBlocked,losBlockedFull,steamBlocksSegment,dynBuild,dynNear,dynBots,dynProps,_dynOut});
+export { solids, buildWallGrid, solidsInRect, solidAt, collide, moveWithCollision, losBlocked, losBlockedFull, steamBlocksSegment, segRect, segSeg, GRID_CELL, dynBuild, dynNear, dynBots, dynProps, _dynOut };
+Object.assign(globalThis,{solids,buildWallGrid,solidAt,collide,moveWithCollision,losBlocked,losBlockedFull,steamBlocksSegment,dynBuild,dynNear,dynBots,dynProps,_dynOut});

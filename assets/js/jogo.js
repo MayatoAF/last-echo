@@ -655,11 +655,11 @@ function playerUpdate(dt){
   }
   const v=intent.moveVec;
   if(game.player.rollT>0){
-    game.player.rollT-=dt; game.player.x+=game.player.rollDirX*620*dt; game.player.y+=game.player.rollDirY*620*dt; collide(game.player); game.player.stepPhase+=dt*22;
+    game.player.rollT-=dt; moveWithCollision(game.player,game.player.rollDirX*620*dt,game.player.rollDirY*620*dt); game.player.stepPhase+=dt*22;
     spawnParts(game.player.x,game.player.y,1,'#22d3ee',60,180);
   } else {
     const spd=game.player.speed*(game.player.aiming?.55:1)*(game.player.adrenT>0?1.45:1);
-    game.player.x+=v.x*spd*dt; game.player.y+=v.y*spd*dt; collide(game.player);
+    moveWithCollision(game.player,v.x*spd*dt,v.y*spd*dt);
   }
   if(Math.hypot(v.x,v.y)>0.1){
     game.player.stepPhase+=dt*10;

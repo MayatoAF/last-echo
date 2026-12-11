@@ -546,11 +546,22 @@ function drawAfterimages(){
    único drawImage girado, que a GPU faz de graça. */
 const CONE_SPR_SCALE=0.5; // sprite em meia resolução: a luz é difusa, o upscale não aparece
 const coneSpriteCache={};
+/* Quantização do cone: o fechamento gradual da mira (aimBlend) varia
+   range/half CONTINUAMENTE, e o dedo no meio curso cruza o limiar de
+   aiming o tempo todo — com a chave fina antiga, quase todo frame
+   assava um sprite novo + upload de textura nunca destruída: FPS
+   caindo progressivamente até travar. Agora range/half caem em faixas
+   (24px / 0,03 rad): a varredura inteira do blend usa meia dúzia de
+   sprites cacheados, e quem desenha estica o sprite para o alcance
+   exato (spr._bakeRange). Visual idêntico: a luz é difusa. */
 function coneSprite(range,half,rgb,peak){
-  const key=Math.round(range)+'|'+Math.round(half*200)+'|'+rgb+'|'+Math.round(peak*100);
+  const rq=Math.max(48,Math.round(range/24)*24), hq=Math.round(half/0.03)*0.03;
+  const key=rq+'|'+Math.round(hq*1000)+'|'+rgb+'|'+Math.round(peak*100);
   let spr=coneSpriteCache[key];
   if(spr) return spr;
-  const keys=Object.keys(coneSpriteCache); if(keys.length>28) delete coneSpriteCache[keys[0]];
+  const keys=Object.keys(coneSpriteCache);
+  if(keys.length>=48){ const oldSpr=coneSpriteCache[keys[0]]; delete coneSpriteCache[keys[0]]; }
+  range=rq; half=hq;
   const R=Math.max(24,range*CONE_SPR_SCALE), S=Math.ceil(R*2);
   spr=document.createElement('canvas'); spr.width=S; spr.height=S;
   const g2=spr.getContext('2d'), c=S/2;
@@ -572,6 +583,7 @@ function coneSprite(range,half,rgb,peak){
     g2.beginPath(); g2.moveTo(c,c); g2.arc(c,c,R,aC-step*0.6,aC+step*0.6); g2.closePath(); g2.fill();
   }
   g2.globalAlpha=1;
+  spr._bakeRange=rq;
   coneSpriteCache[key]=spr;
   return spr;
 }

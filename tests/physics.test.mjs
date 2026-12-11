@@ -100,3 +100,38 @@ describe('physics: segRect/segSeg', () => {
     assert.equal(phys.segSeg(0, 0, 10, 0, 0, 5, 10, 5), false);
   });
 });
+
+describe('physics: moveWithCollision (substeps, sem tunelamento)', () => {
+  it('rolar com frame longo (31px) não atravessa parede de 26px', () => {
+    // parede vertical x=200..226 (espessura real do jogo), jogador r=17
+    // encostado na face esquerda; um frame de dt=0,05 no rolar = 31px
+    game.walls = [wall(200, 0, 26, 600)];
+    game.crates = [];
+    game.solidsCache = null;
+    phys.buildWallGrid();
+    const e = { x: 200 - 17, y: 300, r: 17 };
+    for (let i = 0; i < 10; i++) phys.moveWithCollision(e, 31, 0); // frames longos seguidos
+    assert.ok(e.x <= 200 - 17 + 0.01, `atravessou a parede: x=${e.x}`);
+  });
+  it('deslocamento livre chega inteiro ao destino (sem encurtar o rolar)', () => {
+    game.walls = [];
+    game.crates = [];
+    game.solidsCache = null;
+    phys.buildWallGrid();
+    const e = { x: 100, y: 100, r: 17 };
+    phys.moveWithCollision(e, 31, 0);
+    assert.ok(Math.abs(e.x - 131) < 1e-9, `x=${e.x}`);
+    phys.moveWithCollision(e, 0, -31);
+    assert.ok(Math.abs(e.y - 69) < 1e-9, `y=${e.y}`);
+  });
+  it('desliza ao longo da parede em diagonal sem entrar nela', () => {
+    game.walls = [wall(200, 0, 26, 600)];
+    game.crates = [];
+    game.solidsCache = null;
+    phys.buildWallGrid();
+    const e = { x: 200 - 17, y: 100, r: 17 };
+    for (let i = 0; i < 10; i++) phys.moveWithCollision(e, 22, 22);
+    assert.ok(e.x <= 200 - 17 + 0.01, `entrou na parede: x=${e.x}`);
+    assert.ok(e.y > 250, `não deslizou: y=${e.y}`);
+  });
+});
