@@ -122,6 +122,78 @@ function steamBlocksSegment(x1,y1,x2,y2){
 }
 function losBlockedFull(x1,y1,x2,y2){ return losBlocked(x1,y1,x2,y2) || steamBlocksSegment(x1,y1,x2,y2); }
 
+/* ============ POLÍGONO DE VISIBILIDADE (oclusão da luz) ============
+   A luz do cone atravessava paredes/caixotes: o sprite difuso era
+   apagado da escuridão sem recorte nenhum. Agora cada cone (e o
+   brilho curto ao redor do agente) é recortado por este polígono:
+   raios do agente aos vértices dos sólidos próximos (± epsilon,
+   para enxergar "ao redor" da quina) + raios regulares pelo setor;
+   cada raio para no sólido mais próximo. Detalhe importante: o
+   raio penetra até a face de TRÁS do sólido atingido — assim a
+   face/top do objeto fica iluminado (a luz bate nele) e a sombra
+   começa atrás dele, em vez de o objeto inteiro ficar escuro.
+   Buffers reutilizados: zero alocação por chamada além do `out`
+   do chamador (pool nos renderers). half>=PI = círculo completo
+   (brilho ao redor); senão setor [angle-half, angle+half] com a
+   origem como primeiro vértice. Pontos em coordenadas de mundo,
+   lista plana [x0,y0,x1,y1,...]. */
+const _visSolids=[], _visNear=[], _visAngles=[];
+function visibilityPolygon(x,y,range,angle,half,out){
+  out.length=0;
+  const full=half>=Math.PI;
+  const cand=solidsInRect(x-range,y-range,x+range,y+range,_visSolids);
+  _visNear.length=0;
+  for(const s of cand){
+    const nx=clamp(x,s.x,s.x+s.w), ny=clamp(y,s.y,s.y+s.h);
+    const dcx=nx-x, dcy=ny-y;
+    if(dcx*dcx+dcy*dcy>range*range) continue; // nem o ponto mais próximo alcança a luz
+    if(!full){
+      const cx=s.x+s.w/2-x, cy=s.y+s.h/2-y, cd=Math.hypot(cx,cy);
+      const diag=Math.hypot(s.w,s.h)/2;
+      let da=Math.atan2(cy,cx)-angle;
+      while(da>Math.PI)da-=Math.PI*2; while(da<-Math.PI)da+=Math.PI*2;
+      if(Math.abs(da)>half+Math.asin(Math.min(1,diag/Math.max(cd,1)))) continue;
+    }
+    _visNear.push(s);
+  }
+  const angs=_visAngles; angs.length=0;
+  const span=full?Math.PI*2:half*2;
+  const steps=full?72:Math.max(16,Math.ceil(span/0.045));
+  for(let i=0;i<=steps;i++) angs.push(-span/2+span*i/steps);
+  const EPS=0.0007;
+  for(const s of _visNear){
+    for(let c=0;c<4;c++){
+      const px=(c&1)?s.x+s.w:s.x, py=(c&2)?s.y+s.h:s.y;
+      const dx=px-x, dy=py-y;
+      if(dx*dx+dy*dy>(range+80)*(range+80)) continue;
+      let da=Math.atan2(dy,dx)-angle;
+      while(da>Math.PI)da-=Math.PI*2; while(da<-Math.PI)da+=Math.PI*2;
+      if(!full && Math.abs(da)>half+0.02) continue;
+      angs.push(da-EPS,da,da+EPS);
+    }
+  }
+  angs.sort((a,b)=>a-b);
+  if(!full) out.push(x,y);
+  for(let i=0;i<angs.length;i++){
+    let rel=angs[i];
+    if(!full) rel=clamp(rel,-half,half);
+    const a=angle+rel, dx=Math.cos(a), dy=Math.sin(a);
+    const idx=dx!==0?1/dx:1e9, idy=dy!==0?1/dy:1e9;
+    let bestIn=range, best=range;
+    for(const s of _visNear){
+      // ray x AABB (slab): tIn = entrada, tOut = saída
+      let t1=(s.x-x)*idx, t2=(s.x+s.w-x)*idx;
+      let tIn=Math.min(t1,t2), tOut=Math.max(t1,t2);
+      t1=(s.y-y)*idy; t2=(s.y+s.h-y)*idy;
+      tIn=Math.max(tIn,Math.min(t1,t2)); tOut=Math.min(tOut,Math.max(t1,t2));
+      if(tOut<tIn || tIn<0 || tIn>=bestIn) continue;
+      bestIn=tIn; best=Math.min(range,tOut);
+    }
+    out.push(x+dx*best,y+dy*best);
+  }
+  return out;
+}
+
 /* ============ GRID TRANSITÓRIO DE ENTIDADES DINÂMICAS ============
    O grid de paredes é estático (montado no genMap), mas bots e
    mapProps se movem — o loop de balas varria TODOS eles por bala.
@@ -159,5 +231,5 @@ function dynNear(map,x,y,rad,out){
   }
   return out;
 }
-export { solids, buildWallGrid, solidsInRect, solidAt, collide, moveWithCollision, losBlocked, losBlockedFull, steamBlocksSegment, segRect, segSeg, GRID_CELL, dynBuild, dynNear, dynBots, dynProps, _dynOut };
-Object.assign(globalThis,{solids,buildWallGrid,solidAt,collide,moveWithCollision,losBlocked,losBlockedFull,steamBlocksSegment,dynBuild,dynNear,dynBots,dynProps,_dynOut});
+export { solids, buildWallGrid, solidsInRect, solidAt, collide, moveWithCollision, losBlocked, losBlockedFull, visibilityPolygon, steamBlocksSegment, segRect, segSeg, GRID_CELL, dynBuild, dynNear, dynBots, dynProps, _dynOut };
+Object.assign(globalThis,{solids,buildWallGrid,solidAt,collide,moveWithCollision,losBlocked,losBlockedFull,visibilityPolygon,steamBlocksSegment,dynBuild,dynNear,dynBots,dynProps,_dynOut});

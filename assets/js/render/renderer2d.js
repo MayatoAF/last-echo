@@ -4,6 +4,7 @@
    textos do canvas. A memória de cenário fora do cone usa cache próprio
    em meia resolução. */
 import { game } from '../store.js';
+import { visibilityPolygon } from '../engine/physics.js';
 
 /* ============ CACHE DO CENÁRIO ESTÁTICO (performance) ============
    Chão, detalhes de piso, decalques, grade, paredes e coberturas NÃO
@@ -546,6 +547,7 @@ function drawAfterimages(){
    único drawImage girado, que a GPU faz de graça. */
 const CONE_SPR_SCALE=0.5; // sprite em meia resolução: a luz é difusa, o upscale não aparece
 const coneSpriteCache={};
+const _playerConePts2=[]; // polígono do cone do jogador (tint reutiliza)
 /* Quantização do cone: o fechamento gradual da mira (aimBlend) varia
    range/half CONTINUAMENTE, e o dedo no meio curso cruza o limiar de
    aiming o tempo todo — com a chave fina antiga, quase todo frame
@@ -598,28 +600,56 @@ function drawDarkness(shx,shy){
   game.dctx.clearRect(0,0,game.W,game.H);
   game.dctx.fillStyle= hasModifier('dark') ? 'rgba(1,2,5,0.988)' : 'rgba(2,3,7,0.965)'; game.dctx.fillRect(0,0,game.W,game.H);
   game.dctx.globalCompositeOperation='destination-out';
-  const cut=(sx,sy,r,a0,a1,strong)=>{
+  const cut=(sx,sy,r,a0,a1,strong,pts)=>{
     const g=game.dctx.createRadialGradient(sx,sy,10,sx,sy,r);
     g.addColorStop(0,'rgba(0,0,0,'+strong+')'); g.addColorStop(.65,'rgba(0,0,0,'+(strong*.75)+')'); g.addColorStop(1,'rgba(0,0,0,0)');
+    game.dctx.save();
+    if(pts && pts.length>=6){ // oclusão: a luz para na parede/caixote
+      game.dctx.beginPath();
+      game.dctx.moveTo(pts[0]+ox,pts[1]+oy);
+      for(let i=2;i<pts.length;i+=2) game.dctx.lineTo(pts[i]+ox,pts[i+1]+oy);
+      game.dctx.closePath(); game.dctx.clip();
+    }
     game.dctx.fillStyle=g; game.dctx.beginPath(); game.dctx.moveTo(sx,sy); game.dctx.arc(sx,sy,r,a0,a1); game.dctx.closePath(); game.dctx.fill();
+    game.dctx.restore();
   };
+  const clipPts=(pts)=>{
+    game.dctx.beginPath();
+    game.dctx.moveTo(pts[0]+ox,pts[1]+oy);
+    for(let i=2;i<pts.length;i+=2) game.dctx.lineTo(pts[i]+ox,pts[i+1]+oy);
+    game.dctx.closePath(); game.dctx.clip();
+  };
+  const _visA=[], _visB=[];
   // ILUMINAÇÃO DO CONE SEM NENHUMA LINHA: luz difusa de verdade — o alpha
   // cai suavemente (smoothstep) ao se afastar do eixo do cone, somado a
   // uma queda radial longa; não existe borda definida em direção nenhuma,
   // só o brilho que apaga aos poucos. A forma vem do sprite cacheado
   // (coneSprite): um drawImage girado por cone, em vez das fatias com
-  // gradiente recalculadas a cada frame.
+  // gradiente recalculadas a cada frame. O recorte de oclusão
+  // (visibilityPolygon) só corta onde parede/caixote bloqueia.
   // visão ao redor do jogador (curta, em todas as direções)
-  cut(game.player.x+ox,game.player.y+oy,hasModifier('dark')?62:86,-Math.PI,Math.PI,.96);
+  const surround=hasModifier('dark')?62:86;
+  cut(game.player.x+ox,game.player.y+oy,surround,-Math.PI,Math.PI,.96,
+    visibilityPolygon(game.player.x,game.player.y,surround,0,Math.PI,_visA));
   // cone de tiro do jogador — forma e alcance da arma equipada
   const pc=playerCone();
+  visibilityPolygon(game.player.x,game.player.y,pc.range,game.player.angle,pc.half,_playerConePts2);
+  game.dctx.save(); clipPts(_playerConePts2);
   drawConeSprite(game.dctx, coneSprite(pc.range,pc.half,'0,0,0',1), game.player.x+ox, game.player.y+oy, pc.range, game.player.angle);
-  // cones de tiro dos bots — cada um com a forma da arma dele
+  game.dctx.restore();
+  // cones de tiro dos bots — cada um com a forma da arma dele, também
+  // ocluídos; bot longe da tela é pulado (visual idêntico)
   for(const b of game.bots){ if(b.dead)continue;
-    if(b.isBoss && b.cloakT>0){ cut(b.x+ox,b.y+oy,34,-Math.PI,Math.PI,.35); continue; } // Fantasma camuflada quase some no escuro
-    cut(b.x+ox,b.y+oy,b.isBoss?74:58,-Math.PI,Math.PI,.85);
     const bc=(typeof botCone==='function')?botCone(b):coneFor(b.weapon,false); // disjuntor desligado encolhe o cone visível do bot
-    drawConeSprite(game.dctx, coneSprite(bc.range,bc.half,'0,0,0',.92), b.x+ox, b.y+oy, bc.range, b.angle);
+    const sx=b.x+ox, sy=b.y+oy, reach=Math.max(bc.range,90);
+    if(sx<-reach||sy<-reach||sx>game.W+reach||sy>game.H+reach) continue;
+    if(b.isBoss && b.cloakT>0){ cut(sx,sy,34,-Math.PI,Math.PI,.35,visibilityPolygon(b.x,b.y,34,0,Math.PI,_visA)); continue; } // Fantasma camuflada quase some no escuro
+    const bSurround=b.isBoss?74:58;
+    cut(sx,sy,bSurround,-Math.PI,Math.PI,.85,visibilityPolygon(b.x,b.y,bSurround,0,Math.PI,_visA));
+    visibilityPolygon(b.x,b.y,bc.range,b.angle,bc.half,_visB);
+    game.dctx.save(); clipPts(_visB);
+    drawConeSprite(game.dctx, coneSprite(bc.range,bc.half,'0,0,0',.92), sx, sy, bc.range, b.angle);
+    game.dctx.restore();
   }
   // clarões e brilhos
   for(const f of game.flashes){ const s=f.r*(f.ttl/f.max); cut(f.x+ox,f.y+oy,s,-Math.PI,Math.PI,.95); }
@@ -663,7 +693,11 @@ function drawDarkness(shx,shy){
   const pulse=game.conePulseT>0?clamp(game.conePulseT/300,0,1):0; // pulso curto quando um inimigo ENTRA no cone
   const locked=!!(game.player.autoTarget && !game.player.autoTarget.dead);
   const baseA=0.02+coneOp*0.07+pulse*0.05+(locked?0.02:0);
-  game.ctx.save(); game.ctx.translate(ox,oy); game.ctx.globalCompositeOperation='overlay';
+  game.ctx.save(); game.ctx.translate(ox,oy);
+  if(_playerConePts2.length>=6){ game.ctx.beginPath(); game.ctx.moveTo(_playerConePts2[0],_playerConePts2[1]);
+    for(let i=2;i<_playerConePts2.length;i+=2) game.ctx.lineTo(_playerConePts2[i],_playerConePts2[i+1]);
+    game.ctx.closePath(); game.ctx.clip(); }
+  game.ctx.globalCompositeOperation='overlay';
   game.ctx.globalAlpha=clamp(baseA*1.35,0,.22);
   const tintSpr=coneSprite(pc.range,pc.half, locked?'255,170,150':'255,205,130', .55);
   game.ctx.translate(game.player.x,game.player.y); game.ctx.rotate(game.player.angle);

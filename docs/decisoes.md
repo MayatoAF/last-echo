@@ -210,3 +210,19 @@ paredes/caixas simplificadas e o objetivo da missão (refém,
 terminal, itens de coleta). Funciona em campanha, Contrato
 Diário e Sobrevivência — em sobrevivência não há extração nem
 objetivo, então só aparecem jogador, paredes e inimigos vistos.
+
+## Oclusão da luz do cone (`visibilityPolygon`, physics.js)
+
+A luz do cone atravessava paredes e caixotes (relato jogando no
+celular): o sprite difuso era apagado da escuridão sem recorte.
+Agora cada cone — e o brilho curto ao redor do agente, jogador e
+bots — é recortado por um polígono de visibilidade calculado por
+raycasting aos vértices dos sólidos próximos (grid espacial, só
+quem está no alcance). O raio penetra até a face de trás do sólido
+atingido: a face/top do objeto fica iluminado (a luz bate nele) e
+a sombra começa atrás dele. No Pixi o recorte é máscara (Graphics
+em pool, sem textura nova por frame — o churn de sprite do cone
+continua proibido); no fallback 2D é `clip()` no canvas da
+escuridão. O tingimento quente do cone usa o mesmo polígono.
+Bots fora da tela são pulados (visual idêntico). Custo medido:
+~36µs por cone em mapa denso (Node), buffers reutilizados.

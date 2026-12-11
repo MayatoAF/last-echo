@@ -135,3 +135,50 @@ describe('physics: moveWithCollision (substeps, sem tunelamento)', () => {
     assert.ok(e.y > 250, `não deslizou: y=${e.y}`);
   });
 });
+
+describe('physics: visibilityPolygon (oclusão da luz do cone)', () => {
+  function pointInPoly(px, py, pts) {
+    let inside = false;
+    for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) {
+      const xi = pts[i], yi = pts[i + 1], xj = pts[j], yj = pts[j + 1];
+      if (((yi > py) !== (yj > py)) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  it('ponto atrás da parede fica fora; na frente e dentro dela, dentro', () => {
+    game.walls = [wall(200, 460, 26, 80)]; // parede vertical à frente do jogador
+    game.crates = [];
+    game.solidsCache = null;
+    phys.buildWallGrid();
+    const pts = phys.visibilityPolygon(100, 500, 430, 0, 0.5, []);
+    assert.equal(pointInPoly(180, 500, pts), true);  // chão antes da parede: iluminado
+    assert.equal(pointInPoly(213, 500, pts), true);  // dentro da parede: a luz bate nela
+    assert.equal(pointInPoly(300, 500, pts), false); // atrás da parede: sombra
+    assert.equal(pointInPoly(420, 370, pts), true);  // ao lado, fora da sombra: iluminado
+  });
+  it('caixote também projeta sombra e o top dele fica iluminado', () => {
+    game.walls = [];
+    game.crates = [wall(200, 470, 60, 60)];
+    game.solidsCache = null;
+    phys.buildWallGrid();
+    const pts = phys.visibilityPolygon(100, 500, 430, 0, 0.5, []);
+    assert.equal(pointInPoly(230, 500, pts), true);  // top do caixote
+    assert.equal(pointInPoly(320, 500, pts), false); // sombra atrás
+  });
+  it('sem sólidos, o setor inteiro está visível até o alcance', () => {
+    game.walls = []; game.crates = []; game.solidsCache = null;
+    phys.buildWallGrid();
+    const pts = phys.visibilityPolygon(100, 500, 430, 0, 0.5, []);
+    assert.equal(pointInPoly(500, 500, pts), true);
+    assert.equal(pointInPoly(560, 500, pts), false); // além do alcance
+  });
+  it('círculo completo (brilho ao redor) também é ocluído', () => {
+    game.walls = [wall(140, 400, 26, 200)];
+    game.crates = []; game.solidsCache = null;
+    phys.buildWallGrid();
+    const pts = phys.visibilityPolygon(100, 500, 86, 0, Math.PI, []);
+    assert.equal(pointInPoly(130, 500, pts), true);
+    assert.equal(pointInPoly(180, 500, pts), false); // atrás da parede, mesmo perto
+    assert.equal(pointInPoly(40, 500, pts), true);   // atrás do jogador, livre
+  });
+});

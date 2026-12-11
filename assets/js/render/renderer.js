@@ -3,6 +3,7 @@
    detalhes (troca do canvas #game, RenderTexture da escuridão):
    docs/decisoes.md. */
 import { game } from '../store.js';
+import { visibilityPolygon } from '../engine/physics.js';
 
 /* Pixi carregado por import dinâmico (render/pixi-loader.js) a
    partir do arquivo local em assets/vendor/ — o import estático
@@ -412,7 +413,10 @@ let defendC=null, collectLayer=null, hostageC=null, lockedC=null, botsLayer=null
 let playerC=null, targetG=null, grenadeG=null, bulletG=null, tracerG=null;
 let radiusG=null, partG=null, floaterLayer=null, steamLayer=null, reticleG=null;
 let laserG=null, tintSpr=null, visorGlowSpr=null, visorDotSpr=null;
-const darkErasePool=[], darkConePool=[];
+const darkErasePool=[], darkConePool=[], darkMaskPool=[];
+let tintMaskG=null;
+const _visPtsPool=[]; for(let i=0;i<48;i++) _visPtsPool.push([]);
+const _playerConePts=[]; // dedicado: o tint reutiliza no mesmo frame
 const lootPool=[], propsPool=[], pickupsPool=[], collectPool=[], floaterPool=[], steamPool=[];
 const afterPool=[];
 const botPool=new Map(), botPoolList=[];
@@ -452,12 +456,16 @@ function createScene(){
   const soft=getSoftTex();
   for(let i=0;i<96;i++){ const s=new PIXI.Sprite(soft); s.anchor.set(.5); s.blendMode='erase'; s.visible=false; darkScene.addChild(s); darkErasePool.push(s); }
   for(let i=0;i<32;i++){ const s=new PIXI.Sprite(PIXI.Texture.EMPTY); s.anchor.set(.5); s.blendMode='erase'; s.visible=false; darkScene.addChild(s); darkConePool.push(s); }
+  // Máscaras de oclusão: recortam cada cone/brilho pelo polígono de
+  // visibilidade (a luz para na parede/caixote, sombra atrás).
+  for(let i=0;i<48;i++){ const g=new PIXI.Graphics(); darkScene.addChild(g); darkMaskPool.push(g); }
 
   memLayer=new PIXI.Container(); stage.addChild(memLayer);
   memSpr=new PIXI.Sprite(PIXI.Texture.EMPTY); memSpr.visible=false; memSpr.scale.set(1/MEMORY_SCALE); memLayer.addChild(memSpr);
 
   screenFx=new PIXI.Container(); stage.addChild(screenFx);
   tintSpr=new PIXI.Sprite(PIXI.Texture.EMPTY); tintSpr.anchor.set(.5); tintSpr.blendMode='overlay'; tintSpr.visible=false; screenFx.addChild(tintSpr);
+  tintMaskG=new PIXI.Graphics(); screenFx.addChild(tintMaskG);
   visorGlowSpr=new PIXI.Sprite(soft); visorGlowSpr.anchor.set(.5); visorGlowSpr.blendMode='add'; visorGlowSpr.visible=false; screenFx.addChild(visorGlowSpr);
   visorDotSpr=new PIXI.Sprite(soft); visorDotSpr.anchor.set(.5); visorDotSpr.blendMode='add'; visorDotSpr.visible=false; screenFx.addChild(visorDotSpr);
   laserG=new PIXI.Graphics(); screenFx.addChild(laserG);
@@ -1193,31 +1201,53 @@ function drawDarkness(shx,shy){
   const bg=darkBgG; bg.clear();
   bg.fill({color:0x020307, alpha: hasModifier('dark') ? 0.988 : 0.965});
   bg.rect(0,0,game.W,game.H); bg.fill();
-  let ei=0;
-  const erase=(x,y,r,a)=>{
+  let ei=0, mi=0;
+  // Recorta um sprite de luz pelo polígono de visibilidade (mundo);
+  // a máscara é desenhada em coords de mundo e deslocada p/ a tela.
+  const applyMask=(spr,pts)=>{
+    const g=darkMaskPool[mi++];
+    if(!g || !pts || pts.length<6){ spr.mask=null; return; }
+    g.clear(); g.poly(pts); g.fill({color:0xffffff});
+    g.position.set(ox,oy);
+    spr.mask=g;
+  };
+  const erase=(x,y,r,a,pts)=>{
     const s=darkErasePool[ei++]; if(!s) return;
     s.visible=true; s.position.set(x,y); s.scale.set((r*2)/SOFT_SIZE); s.alpha=a;
+    applyMask(s,pts||null);
   };
   let ci=0;
-  const eraseCone=(x,y,range,half,angle,peak)=>{
+  const eraseCone=(x,y,range,half,angle,peak,pts)=>{
     const s=darkConePool[ci++]; if(!s) return;
     const spr=coneSprite(range,half,'0,0,0',peak);
     s.texture=coneTexture(spr);
     s.visible=true; s.position.set(x,y); s.rotation=angle; s.scale.set(2*range/(spr._bakeRange||range));
+    applyMask(s,pts||null);
   };
+  let vi=0;
+  const visPts=(x,y,range,angle,half)=>visibilityPolygon(x,y,range,angle,half,_visPtsPool[vi++%_visPtsPool.length]);
   // visão ao redor do jogador (curta, em todas as direções)
+  _playerConePts.length=0;
   if(game.player){
-    erase(game.player.x+ox,game.player.y+oy,hasModifier('dark')?62:86,.96);
+    const surround=hasModifier('dark')?62:86;
+    erase(game.player.x+ox,game.player.y+oy,surround,.96,
+      visPts(game.player.x,game.player.y,surround,0,Math.PI));
     // cone de tiro do jogador — forma e alcance da arma equipada
     const pc=playerCone();
-    eraseCone(game.player.x+ox,game.player.y+oy,pc.range,pc.half,game.player.angle,1);
+    visibilityPolygon(game.player.x,game.player.y,pc.range,game.player.angle,pc.half,_playerConePts);
+    eraseCone(game.player.x+ox,game.player.y+oy,pc.range,pc.half,game.player.angle,1,_playerConePts);
   }
-  // cones de tiro dos bots — cada um com a forma da arma dele
+  // cones de tiro dos bots — cada um com a forma da arma dele, também
+  // ocluídos; bot longe da tela não apaga escuridão nenhuma (culling:
+  // visual idêntico, sem gastar polígono/máscara à toa)
   for(const b of game.bots){ if(b.dead)continue;
-    if(b.isBoss && b.cloakT>0){ erase(b.x+ox,b.y+oy,34,.35); continue; } // Fantasma camuflada quase some no escuro
-    erase(b.x+ox,b.y+oy,b.isBoss?74:58,.85);
     const bc=(typeof botCone==='function')?botCone(b):coneFor(b.weapon,false); // disjuntor desligado encolhe o cone visível do bot
-    eraseCone(b.x+ox,b.y+oy,bc.range,bc.half,b.angle,.92);
+    const sx=b.x+ox, sy=b.y+oy, reach=Math.max(bc.range,90);
+    if(sx<-reach||sy<-reach||sx>game.W+reach||sy>game.H+reach) continue;
+    if(b.isBoss && b.cloakT>0){ erase(sx,sy,34,.35,visPts(b.x,b.y,34,0,Math.PI)); continue; } // Fantasma camuflada quase some no escuro
+    const surround=b.isBoss?74:58;
+    erase(sx,sy,surround,.85,visPts(b.x,b.y,surround,0,Math.PI));
+    eraseCone(sx,sy,bc.range,bc.half,b.angle,.92,visPts(b.x,b.y,bc.range,b.angle,bc.half));
   }
   // clarões e brilhos
   for(const f of game.flashes){ const s=f.r*(f.ttl/f.max); erase(f.x+ox,f.y+oy,s,.95); }
@@ -1237,8 +1267,8 @@ function drawDarkness(shx,shy){
   if(game.currentMapId==='rua'){ for(let lx=420; lx<game.WORLD.w; lx+=760) for(let ly=300; ly<game.WORLD.h; ly+=620){ erase(lx+ox,ly+oy,120,.5); } }
   // Laboratório: luz fria fraca no corredor central
   if(game.currentMapId==='lab'){ erase(game.WORLD.w/2+ox,game.WORLD.h/2+oy,170,.28); }
-  for(let i=ei;i<darkErasePool.length;i++) darkErasePool[i].visible=false;
-  for(let i=ci;i<darkConePool.length;i++) darkConePool[i].visible=false;
+  for(let i=ei;i<darkErasePool.length;i++){ darkErasePool[i].visible=false; darkErasePool[i].mask=null; }
+  for(let i=ci;i<darkConePool.length;i++){ darkConePool[i].visible=false; darkConePool[i].mask=null; }
   app.renderer.render(darkScene,{renderTexture:darkRT, clear:true});
   darkSpr.visible=true;
 }
@@ -1271,7 +1301,11 @@ function updateScreenFx(ox,oy){
     tintSpr.texture=coneTexture(tintConeSpr);
     tintSpr.visible=true; tintSpr.position.set(game.player.x+ox,game.player.y+oy); tintSpr.rotation=game.player.angle; tintSpr.scale.set(2*pc.range/(tintConeSpr._bakeRange||pc.range));
     tintSpr.alpha=clamp(baseA*1.35,0,.22);
-  } else tintSpr.visible=false;
+    if(tintMaskG && _playerConePts && _playerConePts.length>=6){
+      tintMaskG.clear(); tintMaskG.poly(_playerConePts); tintMaskG.fill({color:0xffffff});
+      tintMaskG.position.set(ox,oy); tintSpr.mask=tintMaskG;
+    } else tintSpr.mask=null;
+  } else { tintSpr.visible=false; tintSpr.mask=null; }
   // LASER DO BOSS SNIPER (Fantasma): desenhado DEPOIS da escuridão
   // (em coordenadas de tela), senão a escuridão o esconderia — e o
   // jogador precisa VÊ-LO para rolar no timing certo. Linha fina
