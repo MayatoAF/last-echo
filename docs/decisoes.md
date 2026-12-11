@@ -488,7 +488,7 @@ A variante não ganha vida extra: a fórmula de vida é a de sempre.
 |---|---|---|
 | Bruto Sísmico | Onda de choque: anel 58–178px em volta dele (colado ou fora escapa), 26 de dano | Anel até 205px |
 | Fantasma Gêmea | 2 clones translúcidos de DMR (46 de vida, sem drop/XP) | 3 clones |
-| Juggernaut Aríete | Investida blindada: retângulo largo e lento, 30 de dano | — (só o teto de minions não se aplica) |
+| Juggernaut Aríete | Investida blindada: retângulo largo e lento, 30 de dano | Retângulo ainda mais largo (128px) |
 | Víbora Peçonhenta | Poça de veneno no ponto marcado (4,2s, tick de 3,5/0,5s) | 2 poças |
 | Titã Comandante | Invoca 2 minions (rusher/padrão, sem drop) | 3 minions |
 

@@ -503,7 +503,7 @@ function botUpdate(b,dt){
         }
         if(vk==='ram' && dp>110 && dp<500 && los){
           b.variantCd=7000;
-          startBossTele(b,'ram',{ang:toP,len:clamp(dp+140,280,560),width:112});
+          startBossTele(b,'ram',{ang:toP,len:clamp(dp+140,280,560),width:b.bossTier>=2?128:112});
           return;
         }
         if(vk==='venom' && dp<520 && los){
