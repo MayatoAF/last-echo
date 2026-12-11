@@ -329,24 +329,41 @@ function weaponTexture(key,pal){
    como no original, então são dois Sprites. Botas, braços, mãos e
    flash continuam vivos por cima, em Graphics/Sprite separados. */
 const BOT_SKINS=[['#7c2d3e','#5b1f2c','#1f2937'],['#5b3a1e','#42300f','#23272f'],['#374151','#262c36','#111827']];
-const KIND_OUTLINE={tank:'#ff3b4e',rush:'#ffb020',sniper:'#22d3ee',std:'#ff8a96'};
-const KIND_OUTLINE_CB={tank:'#ff3b4e',rush:'#fbbf24',sniper:'#38bdf8',std:'#e879f9'};
-function botKindOf(b){ return (b.weapon==='shotgun'||b.weapon==='launcher') ? 'tank' : (b.weapon==='smg'||b.weapon==='dual') ? 'rush' : b.weapon==='dmr' ? 'sniper' : 'std'; }
-function botVrOf(b,kind){ return b.r * (kind==='tank'?1.3 : kind==='rush'?.82 : kind==='sniper'?.94 : 1); }
+/* Cor/silhueta/marcador por ARQUÉTIPO (Frente 2): pesado vermelho
+   quadrado, rusher âmbar divisas, atirador ciano triângulo, padrão
+   rosa losango, granadeiro laranja círculo+canistros, suporte índigo
+   cruz+antena (verde-lima no daltonismo). Forma além de cor: a
+   leitura não depende só da paleta. Mesmo desenho no renderer2d. */
+const KIND_OUTLINE={padrao:'#ff8a96',rusher:'#ffb020',atirador:'#22d3ee',pesado:'#ff3b4e',granadeiro:'#ff7a45',suporte:'#818cf8'};
+const KIND_OUTLINE_CB={padrao:'#e879f9',rusher:'#fbbf24',atirador:'#38bdf8',pesado:'#ff3b4e',granadeiro:'#fb923c',suporte:'#a3e635'};
+function botKindOf(b){
+  if(b.archetype && KIND_OUTLINE[b.archetype]) return b.archetype;
+  return b.weapon==='dmr' ? 'atirador' : b.weapon==='shotgun' ? 'rusher' : 'padrao';
+}
+function botVrOf(b,kind){ return b.r * (kind==='pesado'?1.12 : kind==='rusher'?.95 : kind==='atirador'?.94 : kind==='granadeiro'?1.02 : 1); }
 function paintBotBody(g,bkind,skin,vr,dead){
   g.lineJoin='round'; g.lineCap='round';
   g.fillStyle=dead?'#2b313c':skin[1]; rrPath(g,-15,-8,8,16,3); g.fill();
   g.fillStyle=dead?'#4b5563':skin[0]; g.beginPath(); g.arc(0,-10.5,6.4,0,TAU); g.fill(); g.beginPath(); g.arc(0,10.5,6.4,0,TAU); g.fill();
-  if(bkind==='tank'){ g.fillRect(-vr*.62,-vr*1.02,vr*1.3,vr*2.04); }
-  else if(bkind==='sniper'){ g.beginPath(); g.ellipse(1,0,vr*1.12,vr*.72,0,0,TAU); g.fill(); }
+  if(bkind==='pesado'){ g.fillRect(-vr*.62,-vr*1.02,vr*1.3,vr*2.04); }
+  else if(bkind==='atirador'){ g.beginPath(); g.ellipse(1,0,vr*1.12,vr*.72,0,0,TAU); g.fill(); }
   g.beginPath(); g.arc(0,0,vr,0,TAU); g.fill();
   g.fillStyle=dead?'#374151':skin[1];
-  if(bkind==='sniper'){ g.beginPath(); g.ellipse(0,0,Math.max(3,vr*1.02),Math.max(3,vr*.6),0,0,TAU); g.fill(); }
+  if(bkind==='atirador'){ g.beginPath(); g.ellipse(0,0,Math.max(3,vr*1.02),Math.max(3,vr*.6),0,0,TAU); g.fill(); }
   else { g.beginPath(); g.arc(-1,0,Math.max(3,vr-4.5),0,TAU); g.fill(); }
   if(!dead){ g.strokeStyle=game.settings.colorblind?KIND_OUTLINE_CB[bkind]:KIND_OUTLINE[bkind]; g.lineWidth=3; g.beginPath(); g.arc(0,0,vr,0,TAU); g.stroke(); }
   g.strokeStyle='rgba(255,255,255,.14)'; g.lineWidth=1.2; g.beginPath(); g.arc(-1,0,Math.max(2,vr-8),0,TAU); g.stroke();
-  if(!dead && bkind==='rush'){ g.strokeStyle='rgba(255,220,120,1)'; g.lineWidth=2.8; g.beginPath(); g.moveTo(-vr*.5,-vr*.45); g.lineTo(vr*.35,vr*.45); g.moveTo(-vr*.15,-vr*.6); g.lineTo(vr*.7,vr*.3); g.stroke(); }
-  if(!dead && bkind==='tank'){ g.strokeStyle='rgba(255,255,255,.65)'; g.lineWidth=2.2; g.strokeRect(-vr*.45,-vr*.8,vr*.9,vr*1.6); }
+  if(!dead && bkind==='rusher'){ g.strokeStyle='rgba(255,220,120,1)'; g.lineWidth=2.8; g.beginPath(); g.moveTo(-vr*.5,-vr*.45); g.lineTo(vr*.35,vr*.45); g.moveTo(-vr*.15,-vr*.6); g.lineTo(vr*.7,vr*.3); g.stroke(); }
+  if(!dead && bkind==='pesado'){ g.strokeStyle='rgba(255,255,255,.65)'; g.lineWidth=2.2; g.strokeRect(-vr*.45,-vr*.8,vr*.9,vr*1.6); }
+  if(!dead && bkind==='granadeiro'){ // dois canistros redondos nas costas
+    g.fillStyle='#3a2415'; g.beginPath(); g.arc(-vr*.82,-vr*.48,4.6,0,TAU); g.fill(); g.beginPath(); g.arc(-vr*.82,vr*.48,4.6,0,TAU); g.fill();
+    g.strokeStyle='rgba(255,122,69,.95)'; g.lineWidth=1.8; g.beginPath(); g.arc(-vr*.82,-vr*.48,4.6,0,TAU); g.stroke(); g.beginPath(); g.arc(-vr*.82,vr*.48,4.6,0,TAU); g.stroke();
+  }
+  if(!dead && bkind==='suporte'){ // antena de rádio + cruz no torso
+    g.strokeStyle='rgba(129,140,248,.95)'; g.lineWidth=2; g.beginPath(); g.moveTo(-vr*.4,-vr*.55); g.lineTo(-vr*1.05,-vr*1.15); g.stroke();
+    g.fillStyle='#a5b4fc'; g.beginPath(); g.arc(-vr*1.05,-vr*1.15,2.6,0,TAU); g.fill();
+    g.strokeStyle='rgba(255,255,255,.8)'; g.lineWidth=2.4; g.beginPath(); g.moveTo(-2,-6); g.lineTo(-2,6); g.moveTo(-8,0); g.lineTo(4,0); g.stroke();
+  }
   if(!dead){ g.fillStyle='rgba(255,59,78,.85)'; g.fillRect(3,-8.5,3.4,5); }
 }
 function paintBotHead(g,skin,dead){
@@ -836,6 +853,14 @@ function updateTarget(){
 function updateGrenades(){
   const g=grenadeG; g.clear();
   for(const gr of game.grenades){
+    // Granada do granadeiro em voo: círculo de impacto continua
+    // visível no ponto telegrafado até explodir.
+    if(gr.enemyGrenade && inView(gr.tx,gr.ty)){
+      const pulse=.55+.45*Math.sin(performance.now()/70);
+      g.circle(gr.tx,gr.ty,gr.blastR||92); g.fill({color:0x991b1b,alpha:.16+.08*pulse});
+      g.stroke({width:2.6,color:0xff3b4e,alpha:.65+.35*pulse}); g.circle(gr.tx,gr.ty,gr.blastR||92); g.stroke();
+      g.fill({color:0xff3b4e,alpha:.95}); g.circle(gr.tx,gr.ty,3.2); g.fill();
+    }
     if(!inView(gr.x,gr.y)) continue;
     const blink=gr.fuse<260?(Math.sin(performance.now()/40)>0?'#ff3b4e':'#ffb020'):'#ffb020';
     g.fill({color:0x1f2937}); g.circle(gr.x,gr.y,7); g.fill();
@@ -928,12 +953,10 @@ function updateSteam(){
 }
 
 /* ============ BOTS E JOGADOR ============ */
-/* COR DE CONTORNO POR TIPO TÁTICO — a silhueta se lê pela COR antes
-   da forma: tanque = vermelho, rush = amarelo, atirador = ciano,
-   padrão = rosa. Só troca de strokeStyle, sem custo novo. No modo
-   daltonismo as cores mudam para a paleta segura, e o marcador de
-   forma acima do bot (quadrado/triângulo/divisas/losango) continua
-   valendo como segundo canal — a leitura não depende só de cor. */
+/* COR DE CONTORNO POR ARQUÉTIPO — a silhueta se lê pela cor E pela
+   forma (placa/listras/estreito/canistros/antena) e pelo marcador
+   acima do bot (quadrado/divisas/triângulo/losango/círculo/cruz).
+   No modo daltonismo a paleta muda e a forma continua valendo. */
 function drawAgent(b,dead){
   if(!appReady) return;
   let bc=botPool.get(b);
@@ -942,10 +965,10 @@ function drawAgent(b,dead){
   const c=bc.c;
   c.visible=true; c.position.set(b.x,b.y);
   if(b.isBoss && !dead){ updateBoss(bc,b); return; }
-  // Tipo tático pela arma — lido pela SILHUETA antes da barra de vida:
-  // escopeta/lança-granadas = TANQUE (largo, placa quadrada), SMG/duplas
-  // = RUSH (enxuto, listras diagonais), DMR = ATIRADOR (estreito, cano
-  // longo, triângulo), resto = padrão (losango).
+  // Arquétipo lido pela SILHUETA antes da barra de vida: pesado largo
+  // com placa, rusher enxuto com listras, atirador estreito de cano
+  // longo, granadeiro com canistros, suporte com antena/cruz, padrão
+  // redondo. Marcador de forma acima reforça (ver KIND_OUTLINE).
   const skin=BOT_SKINS[b.variant%BOT_SKINS.length];
   const bkind=botKindOf(b);
   const vr=botVrOf(b,bkind);
@@ -969,7 +992,7 @@ function drawAgent(b,dead){
   ar.stroke({width:5,color:hexToNum(dead?'#3a4150':skin[0])}); ar.lineCap='round';
   ar.moveTo(4,-9); ar.lineTo(13,-3.4); ar.moveTo(4,9); ar.lineTo(16,3); ar.stroke();
   bc.wSpr.texture=weaponTexture(b.weapon,null);
-  bc.wSpr.scale.set((bkind==='sniper'?.72:bkind==='tank'?.6:.52)/2);
+  bc.wSpr.scale.set((bkind==='atirador'?.72:bkind==='pesado'?.6:.52)/2);
   bc.wSpr.position.set(11,0);
   const ha=bc.handsG; ha.clear();
   ha.fill({color:0xe8b58c}); ha.circle(13,-3.2,3.1); ha.fill(); ha.circle(16,2.8,3.1); ha.fill();
@@ -986,11 +1009,24 @@ function drawAgent(b,dead){
   const mk=bc.markerG; mk.clear();
   if(!dead){
     mk.stroke({width:2.6,color:hexToNum(game.settings.colorblind?KIND_OUTLINE_CB[bkind]:KIND_OUTLINE[bkind])});
-    if(bkind==='tank'){ mk.rect(-7,-47,14,14); }
-    else if(bkind==='sniper'){ mk.poly([0,-48, 8,-33, -8,-33],true); }
-    else if(bkind==='rush'){ mk.moveTo(-8,-45); mk.lineTo(0,-39); mk.lineTo(8,-45); mk.moveTo(-8,-38); mk.lineTo(0,-32); mk.lineTo(8,-38); }
+    if(bkind==='pesado'){ mk.rect(-7,-47,14,14); }
+    else if(bkind==='atirador'){ mk.poly([0,-48, 8,-33, -8,-33],true); }
+    else if(bkind==='rusher'){ mk.moveTo(-8,-45); mk.lineTo(0,-39); mk.lineTo(8,-45); mk.moveTo(-8,-38); mk.lineTo(0,-32); mk.lineTo(8,-38); }
+    else if(bkind==='granadeiro'){ mk.circle(0,-40,7.5); }
+    else if(bkind==='suporte'){ mk.moveTo(0,-48); mk.lineTo(0,-32); mk.moveTo(-8,-40); mk.lineTo(8,-40); }
     else { mk.poly([0,-48, 7,-40, 0,-32, -7,-40],true); }
     mk.stroke();
+    if(bkind==='granadeiro'){ mk.fill({color:hexToNum(game.settings.colorblind?KIND_OUTLINE_CB[bkind]:KIND_OUTLINE[bkind])}); mk.circle(0,-40,2.4); mk.fill(); }
+    // Telegráfia da granada: círculo de impacto no ponto travado,
+    // pulsando e fechando conforme a preparação avança.
+    if(b.grenadeWindupT>0){
+      const gx=b.grenadeTx-b.x, gy=b.grenadeTy-b.y, k=1-Math.max(0,Math.min(1,b.grenadeWindupT/900));
+      const pulse=.55+.45*Math.sin(performance.now()/70);
+      mk.circle(gx,gy,92); mk.fill({color:0x991b1b,alpha:.16+.08*pulse});
+      mk.stroke({width:2.6,color:0xff3b4e,alpha:.65+.35*pulse}); mk.circle(gx,gy,92); mk.stroke();
+      mk.stroke({width:2,color:0xffb020,alpha:.9}); mk.circle(gx,gy,92*(1-k)+6); mk.stroke();
+      mk.fill({color:0xff3b4e,alpha:.95}); mk.circle(gx,gy,3.2); mk.fill();
+    }
     if(b.state==='engage'){ setText(bc.stateTxt,'!',true); bc.stateTxt.style.fill=game.settings.colorblind?'#fbbf24':'#ff3b4e'; }
     else if(b.state==='alert'){ setText(bc.stateTxt,'?',true); bc.stateTxt.style.fill='#ffb020'; }
     else bc.stateTxt.visible=false;

@@ -335,3 +335,107 @@ squad-ai.js); `dados.js` guarda números/descrições e `jogo.js` /
   que já existia) e não desbloqueia na campanha. Mapa, arma,
   modificador e loot seguem a mesma seed; só o mapeamento do herói
   do dia mudou (hash % 6 em vez de % 4).
+
+## Arquétipos de bot e escala de missão — Frente 2 (archetypes.js)
+
+Antes, todo bot comum tinha o mesmo corpo (vida 55–85, raio 15,
+velocidade 105–130) e o "tipo" era só silhueta/cor pela arma; a
+dificuldade escalava linear na vida (1 + missão×0,06) e no total
+(4+2×missão, teto 16). Agora a lógica pura vive em
+`assets/js/entities/archetypes.js` (testável em Node, como
+squad-ai.js): arquétipo define corpo/arma/comportamento base, o
+papel do esquadrão continua valendo por cima, e a dificuldade
+cresce mais pela **composição** do que pela vida.
+
+### Os 6 arquétipos (números base, antes de dificuldade/missão)
+
+| Arquétipo | Vida | Veloc. | Raio | Arma | Ideal | Papel |
+|---|---|---|---|---|---|---|
+| Padrão | 60–80 | 108–128 | 15 | pistola/SMG/fuzil/duplas (lançador da missão 6) | 280 | padrão |
+| Rusher | 38–50 | 158–178 | 13 | escopeta | 120 | rush (pinça) |
+| Atirador | 48–62 | 100–118 | 14 | DMR | 460 | atirador (segura atrás) |
+| Pesado | 175–215 | 72–86 | 19 | fuzil (lançador às vezes da missão 7) | 230 | tanque (frente) |
+| Granadeiro | 58–74 | 102–120 | 15 | fuzil + granada | 340 | padrão (atrás da linha) |
+| Suporte | 62–78 | 108–126 | 15 | pistola (SMG da missão 5) | 330 | padrão (atrás da linha) |
+
+- **Mapeamento arquétipo→papel**: pesado=tanque, rusher=rush,
+  atirador=atirador, padrão/granadeiro/suporte=padrão (flancos
+  internos; granadeiro/suporte com ideal 330–340 ficam atrás).
+  Pinça, cobertura, recuo e aprendizado intactos; interceptador de
+  fuga é rusher/padrão (granadeiro/suporte não cortam caminho).
+  Aprendizado de arma curta afasta pouco rusher/pesado
+  (`shortAdapt` 40/45 contra 130 do padrão): o trabalho deles é
+  perto. Bot sem arquétipo (legado/teste) usa o critério antigo
+  pela arma.
+- **Rusher** cola (ideal 120, recuo radial fraco) e morre com
+  2 tiros de pistola. Teto de velocidade de bot comum em 210:
+  rusher × Fantasma × "Bots acelerados" passaria do jogador (235).
+- **Atirador** recua forte (radial −1,15, inclusive segurando
+  posição em esquadrão) para manter os ~460px da DMR.
+- **Pesado** é a ameaça de frente: 2,5× a vida do padrão, devagar
+  e grande — o alvo que segura o cone enquanto o resto flanqueia.
+- **Granadeiro**: granada **telegrafada**, nunca surpresa. Vendo o
+  jogador a 220–500px e fora de cooldown, ele para por 900ms com o
+  círculo de impacto visível no ponto **travado** no início da
+  preparação (aviso no feed + som), depois a granada voa ~550ms até
+  lá: dano 34 (×dificuldade) em raio 92 — menos que a do Titã
+  (38/105). Cooldown próprio de 6,5s, primeiro lançamento só após
+  2,8–4,6s, **uma preparação por vez no mapa**, e EMP/camuflagem
+  cancelam a preparação. Ficar parado pune; sair do círculo sempre
+  escapa. Reusa `game.grenades`/`explodeAt` (voo em arco até o
+  ponto, sem pool novo — volume é baixíssimo).
+- **Suporte** integra com o rádio sem telepatia: relatos dele têm
+  45% do atraso e 45% mais alcance (a partir dele, como qualquer
+  relato), ele relata com throttle menor (550ms) e **repete uma
+  única vez** o relato que chega nele para os aliados ao redor
+  (confiança ×0,9; relato repetido não repete de novo). Quem está
+  longe continua sem saber de nada.
+- **Visual** (dois renderers, mesmo desenho): cor + silhueta +
+  marcador de forma por arquétipo — pesado vermelho/quadrado/placa,
+  rusher âmbar/divisas/listras, atirador ciano/triângulo/estreito,
+  padrão rosa/losango, granadeiro laranja/círculo+canistros nas
+  costas, suporte índigo/cruz+antena (verde-lima no daltonismo).
+  Texturas de corpo continuam assadas e cacheadas por
+  tipo/variante/raio — nenhum sprite por frame.
+- Drop continua sendo a arma do bot — agora coerente com o
+  arquétipo (rusher dropa escopeta, atirador DMR etc.). Abate
+  silencioso, marca do Lince, camuflagem do Furtivo e torreta do
+  Engenheiro funcionam contra todos (nenhuma regra especial).
+
+### Curva de composição (campanha)
+
+Arquétipos entram um por vez, sem parede; total trava em 16
+(performance) e a vida escala mais suave que o linear antigo
+(`1 + min(missão−1,12)×0,035 + …`: missão 10 = 1,32 contra 1,60
+antes), porque a composição já endurece a missão.
+
+| Missão | Total | Composição (padrão/rusher/atirador/pesado/granadeiro/suporte) | Vida × |
+|---|---|---|---|
+| 1 | 5 | 4/1/–/–/–/– | 1,00 |
+| 2 | 6 | 4/1/1/–/–/– | 1,04 |
+| 3 | 8 | 4/2/1/–/–/1 | 1,07 |
+| 4 | 9 | 4/2/1/1/–/1 | 1,11 |
+| 5 | 11 | 4/2/2/1/1/1 | 1,14 |
+| 6 | 12 | 4/3/2/1/1/1 | 1,18 |
+| 7 | 13 | 4/3/2/2/1/1 | 1,21 |
+| 8 | 14 | 4/3/2/2/2/1 | 1,25 |
+| 9 | 15 | 4/4/2/2/2/1 | 1,28 |
+| 10 | 16 | 4/4/3/2/2/1 | 1,32 |
+| 11–16 | 16 | padrão encolhe até 2; pesado/granadeiro ≤3, suporte ≤2 | 1,35–1,48 |
+
+A lista é embaralhada no spawn (o pesado não nasce sempre no mesmo
+lugar da fila). Reforços da Defesa de ponto: 3 bots sem
+pesado/granadeiro (atirador entra da missão 4) — o terminal já é o
+alvo.
+
+### Sobrevivência e Contrato Diário
+
+- **Sobrevivência**: mesma composição (onda w ≈ missão w) com total
+  maior — alvo `min(5+(w−1)×2, 20)` (onda 1 = missão 1, 5 bots;
+  onda 5 = 13, como antes), reforço padrão/rusher até o alvo, boss
+  a cada 5 ondas como sempre. Vida da onda mais suave:
+  `1+(w−1)×0,055` até a onda 10 (antes 1+w×0,09).
+- **Contrato Diário**: composição de "missão 2" (6 bots, já com
+  atirador) sorteada com a seed do dia (`seed + '-bots'`): mesmos
+  inimigos para todo mundo, junto de mapa/herói/arma/loot. Textos
+  do menu/feed atualizados para dizer isso.

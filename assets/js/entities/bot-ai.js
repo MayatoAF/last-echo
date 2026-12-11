@@ -4,7 +4,8 @@
    de quina (whiskers) e detector de travamento com unstuck. */
 import { game } from '../store.js';
 import { createBrain, tuningFor, queueReport, deliverReports, ageBrain,
-  clusterSquads, assignSquad, observePlayer, adaptations } from './squad-ai.js';
+  clusterSquads, assignSquad, observePlayer, adaptations, idealDistance, roleForBot } from './squad-ai.js';
+import { ARCHETYPES, archetypeOf, BOT_SPEED_CAP, GRENADE, grenadierCanThrow } from './archetypes.js';
 
 /* ============ IA DE ESQUADRÃO: ligação com o jogo ============
    A lógica pura (rádio, formação, aprendizado) vive em squad-ai.js;
@@ -138,6 +139,8 @@ function aiBreakContact(x,y){
   brain.reports.length=0;
   for(const b of game.bots){
     if(b.dead||b.isBoss) continue;
+    // Preparação de granada em andamento é cancelada: o alvo sumiu.
+    if(b.grenadeWindupT>0){ b.grenadeWindupT=0; b.grenadeCd=Math.max(b.grenadeCd||0,GRENADE.cancelCdMs); }
     b.intel=null;
     if(b.state==='engage'||b.state==='alert'){
       b.state='alert'; b.lastSeen={x:x,y:y};
@@ -147,14 +150,23 @@ function aiBreakContact(x,y){
   }
 }
 
-function spawnBot(wk,hpMult,speedMult,minDist){
+/* Spawn de bot comum por ARQUÉTIPO (Frente 2): corpo (vida/raio/
+   velocidade), arma e comportamento base vêm de archetypes.js;
+   dificuldade e multiplicador da missão/onda escalam por cima.
+   spec = {archetype, weapon} da composição (jogo.js). */
+function spawnBot(spec,hpMult,speedMult,minDist){
   const D=DIFFS[game.diffIdx];
+  const arch=(spec&&ARCHETYPES[spec.archetype])?spec.archetype:'padrao';
+  const def=archetypeOf(arch);
+  const wk=(spec&&WEAPONS[spec.weapon])?spec.weapon:def.weapons[0];
   const s=freeSpot(minDist||560);
-  const hp=Math.round(rand(55,85)*D.eHp*(hpMult||1));
-  const b={x:s.x,y:s.y,r:15,hp:hp,maxhp:hp,angle:rand(0,TAU),
-    weapon:wk, mag:WEAPONS[wk].mag, reloading:0, lastShot:rand(0,400), burst:0, burstWait:0,
+  const hp=Math.round(rand(def.hp[0],def.hp[1])*D.eHp*(hpMult||1));
+  const speed=Math.min(BOT_SPEED_CAP, rand(def.speed[0],def.speed[1])*D.eSpeed*(speedMult||1)*modifierSpeedMult());
+  const b={x:s.x,y:s.y,r:def.r,hp:hp,maxhp:hp,angle:rand(0,TAU),
+    archetype:arch, weapon:wk, mag:WEAPONS[wk].mag, reloading:0, lastShot:rand(0,400), burst:0, burstWait:0,
     state:'patrol', tx:s.x, ty:s.y, waitT:rand(0,1500), lastSeen:null, alertT:0, react:0, intel:null, ai:null, radioT:0, markT:0, _aiId:_aiNextId++, _sepX:0, _sepY:0, strafe:Math.random()<.5?1:-1, strafeT:0,
-    speed:rand(105,130)*D.eSpeed*(speedMult||1)*modifierSpeedMult(), dead:false, stepPhase:rand(0,TAU),
+    grenadeCd:rand(GRENADE.initialCdMs[0],GRENADE.initialCdMs[1]), grenadeWindupT:0, grenadeTx:0, grenadeTy:0,
+    speed:speed, dead:false, stepPhase:rand(0,TAU),
     variant:randi(0,2), stuckT:0, targetT:0, lastPX:s.x, lastPY:s.y, sampleT:0, avoidT:0, avoidAng:0};
   game.bots.push(b); return b;
 }
@@ -274,7 +286,10 @@ function botUpdate(b,dt){
   if(b.dead) return;
   const D=DIFFS[game.diffIdx];
   if(b.reloading>0){ b.reloading-=dt*1000; if(b.reloading<=0){ const need=WEAPONS[b.weapon].mag-b.mag, take=Math.min(need, 999); b.mag+=take; } }
-  if(b.stunT>0){ b.stunT-=dt*1000; if(Math.random()<dt*8) spawnParts(b.x+rand(-10,10),b.y-12,1,'#22d3ee',60,200); return; }
+  if(b.stunT>0){ b.stunT-=dt*1000;
+    // EMP no meio da preparação: a granada NÃO sai (janela de reação).
+    if(b.grenadeWindupT>0){ b.grenadeWindupT=0; b.grenadeCd=Math.max(b.grenadeCd||0,GRENADE.cancelCdMs); }
+    if(Math.random()<dt*8) spawnParts(b.x+rand(-10,10),b.y-12,1,'#22d3ee',60,200); return; }
   if(b.isBoss){
     if(b.cloakT>0)b.cloakT-=dt*1000; if(b.shieldT>0)b.shieldT-=dt*1000;
     b.abilityCd-=dt*1000*(b.phase2?1.8:1); // fase 2: habilidades com cooldown bem menor
@@ -344,13 +359,46 @@ function botUpdate(b,dt){
     const brain=aiBrain();
     b.intel={x:game.player.x,y:game.player.y,conf:1,t:brain.t,kind:'seen'};
     b.radioT-=dt*1000;
-    if(b.radioT<=0){ b.radioT=900; queueReport(brain,b,game.player.x,game.player.y,1,'seen'); }
+    if(b.radioT<=0){ b.radioT=(b.archetype==='suporte'?550:900); queueReport(brain,b,game.player.x,game.player.y,1,'seen'); }
   } else if(b.state==='engage'){
     b.alertT-=dt*1000;
     b.react=Math.max(0,(b.react||0)-dt*600); // decai gradualmente ao perder visão
     if(b.alertT<=0){ b.state='alert'; b.react=0; }
   } else {
     b.react=0;
+  }
+
+  /* GRANADEIRO (Frente 2): cooldown próprio; vendo o jogador a
+     220–500px, entra em preparação telegrafada de 900ms PARADO
+     (círculo no ponto alvo, aviso no feed/som) e só então lança —
+     o ponto fica travado no início, sair do círculo sempre escapa.
+     Um bombardeio por vez no mapa. A decisão pura é
+     grenadierCanThrow (archetypes.js); o voo/explosão reusam
+     game.grenades/explodeAt (jogo.js). */
+  let grenadeHold=false;
+  if(b.archetype==='granadeiro' && !b.isBoss){
+    if(b.grenadeCd>0) b.grenadeCd-=dt*1000;
+    if(b.grenadeWindupT>0){
+      grenadeHold=true;
+      b.grenadeWindupT-=dt*1000;
+      if(b.grenadeWindupT<=0){
+        b.grenadeWindupT=0; b.grenadeCd=GRENADE.cooldownMs;
+        game.grenades.push({x:b.x,y:b.y,tx:b.grenadeTx,ty:b.grenadeTy,
+          sx:b.x,sy:b.y,t:0,dur:GRENADE.flightMs,
+          vx:0,vy:0,fuse:GRENADE.flightMs,fromPlayer:false,r:7,
+          blastR:GRENADE.blastR,dmg:Math.round(GRENADE.dmg*D.eDmg),enemyGrenade:true});
+        if(dist(b,game.player)<620) beep(520,.09,.12);
+      }
+    } else if(grenadierCanThrow({archetype:b.archetype,sees:sees,dist:dist(b,game.player),
+        cdMs:b.grenadeCd,windupMs:b.grenadeWindupT,stunned:b.stunT>0,dead:b.dead,
+        playerDead:!game.player||game.player.dead,
+        othersWindingUp:game.bots.filter(o=>o!==b&&!o.dead&&o.grenadeWindupT>0).length})){
+      b.grenadeWindupT=GRENADE.windupMs;
+      b.grenadeTx=game.player.x; b.grenadeTy=game.player.y; // ponto TRAVADO
+      grenadeHold=true;
+      feed('💣 Granadeiro preparando uma granada — saia do círculo!');
+      beep(760,.1,.13,'square'); setTimeout(()=>beep(760,.1,.13,'square'),260);
+    }
   }
 
   let mx=0,my=0,desired=null;
@@ -370,7 +418,7 @@ function botUpdate(b,dt){
     }
     b.strafeT-=dt*1000; if(b.strafeT<=0){ b.strafe*=-1; b.strafeT=rand(600,1400); }
     const ai=b.ai, coord=tuningFor(game.diffIdx).coord;
-    const ideal = ai?ai.ideal:(b.weapon==='shotgun'?170 : b.weapon==='dmr'?430 : 280);
+    const ideal = ai?ai.ideal:idealDistance(roleForBot(b),b.weapon,null,b.archetype);
     if(ai&&(ai.order==='retreat'||ai.order==='intercept'||ai.order==='flank')&&ai.squadSize>1){
       // Ordens de esquadrão: ir ao ponto de formação (pinça/recuo/
       // interceptação), mirando no alvo enquanto se move.
@@ -379,13 +427,18 @@ function botUpdate(b,dt){
       else { mx=Math.cos(desired+Math.PI/2)*b.strafe*.4; my=Math.sin(desired+Math.PI/2)*b.strafe*.4; }
     } else if(ai&&ai.order==='hold'&&ai.squadSize>1){
       // Cobertura: segura a posição (só ajusta a distância) e atira.
-      let radial = d>ideal+70?0.7 : d<ideal-70?-0.7 : 0;
+      // Atirador segurando posição RECUA de verdade se o jogador cola.
+      let radial = d>ideal+70?0.7 : d<ideal-70?(b.archetype==='atirador'&&d<340?-1.15:-0.7) : 0;
       mx=Math.cos(desired)*radial + Math.cos(desired+Math.PI/2)*b.strafe*.3;
       my=Math.sin(desired)*radial + Math.sin(desired+Math.PI/2)*b.strafe*.3;
     } else {
-      let radial = d>ideal+50?1 : d<ideal-50?-0.8 : 0;
-      mx=Math.cos(desired)*radial + Math.cos(desired+Math.PI/2)*b.strafe*.55;
-      my=Math.sin(desired)*radial + Math.sin(desired+Math.PI/2)*b.strafe*.55;
+      // Radial por arquétipo: rusher quase não recua (cola), atirador
+      // recua forte para manter os ~460px, o resto como sempre.
+      const back = b.archetype==='rusher'?-0.35 : b.archetype==='atirador'?-1.15 : -0.8;
+      const strafeAmt = b.archetype==='atirador'?0.35 : 0.55;
+      let radial = d>ideal+50?1 : d<ideal-50?back : 0;
+      mx=Math.cos(desired)*radial + Math.cos(desired+Math.PI/2)*b.strafe*strafeAmt;
+      my=Math.sin(desired)*radial + Math.sin(desired+Math.PI/2)*b.strafe*strafeAmt;
       // Puxão suave para o ponto de formação (não empilhar, manter arco).
       if(ai&&ai.squadSize>1){
         const fx=ai.tx-b.x, fy=ai.ty-b.y, fd=Math.hypot(fx,fy);
@@ -395,7 +448,7 @@ function botUpdate(b,dt){
     if(b._sepX||b._sepY){ mx+=b._sepX*0.8; my+=b._sepY*0.8; }
     // atira — SÓ com o jogador dentro do cone da arma do bot (botSeesPlayer
     // já garante ângulo + alcance do cone; aqui é a trava final do disparo)
-    if(sees && b.react>D.eReact*(hasModifier('fast')?0.55:1) && targetInCone(b.x,b.y,b.angle,game.player.x,game.player.y,botCone(b),80) && !losBlockedFull(b.x,b.y,game.player.x,game.player.y)){
+    if(!grenadeHold && sees && b.react>D.eReact*(hasModifier('fast')?0.55:1) && targetInCone(b.x,b.y,b.angle,game.player.x,game.player.y,botCone(b),80) && !losBlockedFull(b.x,b.y,game.player.x,game.player.y)){
       if(b.burstWait>0){ b.burstWait-=dt*1000; }
       else { shoot(b,false); b.burst++; const w=WEAPONS[b.weapon], maxBurst=w.auto?randi(3,6):1; if(b.burst>=maxBurst){ b.burst=0; b.burstWait=rand(380,800)/ (game.diffIdx===2?1.5:1); } }
     }
@@ -422,6 +475,7 @@ function botUpdate(b,dt){
       else { desired=Math.atan2(b.ty-b.y,b.tx-b.x); mx=Math.cos(desired)*.7; my=Math.sin(desired)*.7; b.targetT+=dt*1000; }
     }
   }
+  if(grenadeHold){ mx=0; my=0; desired=Math.atan2(b.grenadeTy-b.y,b.grenadeTx-b.x); }
   if(desired!==null) b.angle+=clamp(angDiff(desired,b.angle),-dt*4.2,dt*4.2);
   if(b.avoidT>0) b.avoidT-=dt*1000;
   const ml=Math.hypot(mx,my);

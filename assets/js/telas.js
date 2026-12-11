@@ -27,7 +27,7 @@ function refreshMenuMeta(){
   const dBadge=$('dailyBadge'), dSub=$('dailySub');
   const dRec=(typeof dailyRecordFor==='function')?dailyRecordFor(dailyDateStr()):null;
   if(dBadge){ if(dRec && dRec.completed){ dBadge.textContent='✓ HOJE'; dBadge.classList.remove('hidden'); } else if(dRec && dRec.attempts>0){ dBadge.textContent=dRec.attempts+' tentativa(s)'; dBadge.classList.remove('hidden'); } else { dBadge.textContent='HOJE'; dBadge.classList.remove('hidden'); } }
-  if(dSub) dSub.textContent = (dRec && dRec.completed) ? ('Contrato de hoje cumprido · '+fmtMissionTime(dRec.bestTime)+' · '+dRec.bestScore+' pts — jogue de novo para melhorar') : 'Uma missão única por dia — mesmo mapa, herói, arma e loot para todos';
+  if(dSub) dSub.textContent = (dRec && dRec.completed) ? ('Contrato de hoje cumprido · '+fmtMissionTime(dRec.bestTime)+' · '+dRec.bestScore+' pts — jogue de novo para melhorar') : 'Uma missão única por dia — mesmo mapa, herói, arma, loot e inimigos para todos';
   const rBadge=$('rewardsBadge'), rSub=$('rewardsSub');
   const achCount=ACHIEVEMENTS.filter(a=>game.achievements[a.id]).length;
   if(rBadge){ if(achCount>0){ rBadge.textContent=achCount+'/'+ACHIEVEMENTS.length; rBadge.classList.remove('hidden'); } else rBadge.classList.add('hidden'); }

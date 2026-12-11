@@ -4,6 +4,9 @@ import { game } from './store.js';
 import { stepHearingRadius, operadorCdAfterKill, flechaRollFinishesReload, muralhaRegenTick,
   linceMarkTick, camoDurationFor, turretDurationFor, turretDmgFor, TURRET_RANGE, TURRET_ROF,
   recordHeroStat } from './systems/hero-rules.js';
+import { missionComposition, missionHpMult, waveComposition, waveHpMult,
+  reinforceComposition, DAILY_COMPOSITION_MISSION } from './entities/archetypes.js';
+import { mulberry32 } from './engine/rng.js';
 /* Last Echo — JOGO (módulo): estado da partida, jogador, spawn de missão,
    sobrevivência, combate, fluxo de objetivos e HUD. O loop principal vive
    em engine/loop.js, a IA em entities/bot-ai.js, a renderização em
@@ -142,11 +145,19 @@ function spawnMission(n){
   game._runHero=game.player.hero; game._runEnded=false;
   recordHeroStat(game.heroStats, game._runHero, 'played'); persistHeroStats();
   game.extract=null; game.missionDone=false; game.spawnProt=2.2;
-  const count=Math.min(4+n*2, 16);
-  const wpool=['pistol','pistol','smg','smg','rifle','shotgun','rifle','dmr','dual','dual','launcher'];
-  for(let i=0;i<count;i++){
-    const wk = n<2 ? (i<2?'smg':'pistol') : wpool[randi(0, Math.min(wpool.length-1, 2+n))];
-    spawnBot(wk, 1+n*.06, 1, 560);
+  // Composição por arquétipos (Frente 2, entities/archetypes.js):
+  // quantos e quais bots vêm da curva de missão — arquétipos novos
+  // entram um por vez e a vida escala mais suave que o linear antigo.
+  // No Contrato Diário a composição é sorteada com a seed do dia
+  // (mesmos inimigos para todo mundo), como mapa/herói/arma/loot.
+  // Sobrevivência onda 1 = composição da missão 1 (fácil); as ondas
+  // seguintes usam waveComposition em spawnSurvivalWave.
+  if(daily){
+    const rng=mulberry32(hashSeedStr(game.dailyConfig.seed+'-bots')||1);
+    for(const spec of missionComposition(DAILY_COMPOSITION_MISSION,rng))
+      spawnBot(spec, missionHpMult(DAILY_COMPOSITION_MISSION), 1, 560);
+  } else {
+    for(const spec of missionComposition(n)) spawnBot(spec, missionHpMult(n), 1, 560);
   }
   // pickups iniciais: SÓ suprimentos (kit, munição, colete) — NENHUMA arma
   // solta pelo mapa. Arma nova só vem de duas fontes: drop de inimigo
@@ -191,7 +202,7 @@ function spawnMission(n){
   if(daily){
     const dh=HEROES[game.dailyConfig.hero]||HEROES.operador;
     showBanner('📅 Contrato Diário — '+game.dailyConfig.date, dh.icon+' '+dh.name+' · '+WEAPONS[game.dailyConfig.weapon].name+' · '+mapTheme().name+(game.activeModifier?(' · '+game.activeModifier.icon+' '+game.activeModifier.name):' · Sem modificador'));
-    feed('📅 Contrato Diário '+game.dailyConfig.date+' — herói, arma, mapa e loot travados pela seed do dia');
+    feed('📅 Contrato Diário '+game.dailyConfig.date+' — herói, arma, mapa, loot e inimigos travados pela seed do dia');
   } else if(game.gameMode==='survival'){
     showBanner('🌊 Onda '+game.survivalWave+' · '+mapTheme().name, 'Sobrevivência em '+mapTheme().icon+' '+mapTheme().name+' — elimine todos os bots da onda'+(game.activeModifier?(' · '+game.activeModifier.icon+' '+game.activeModifier.name+': '+game.activeModifier.desc):''));
   } else {
@@ -211,10 +222,12 @@ function spawnSurvivalWave(){
   if(hasModifier('novest')) game.player.armor=0;
   game.bots=game.bots.filter(b=>!b.dead); game.bossRef=null; game.missionPhase='clear'; game.missionDone=false; game.extract=null;
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.remove('on');
-  const wpool=['pistol','smg','smg','rifle','shotgun','rifle','dmr','dual','launcher'];
-  const count=Math.min(3+game.survivalWave*2, 20);
-  const hpMult = game.survivalWave<=10 ? (1+game.survivalWave*0.09) : (1.9 + Math.log2(game.survivalWave-9)*0.32);
-  for(let i=0;i<count;i++) spawnBot(wpool[randi(0, Math.min(wpool.length-1, 2+game.survivalWave))], hpMult, 1+Math.min(.25,game.survivalWave*.015), 520);
+  // Mesma composição da campanha (onda w ≈ missão w) com total maior;
+  // vida mais suave que o antigo 1+onda×0,09 (ver archetypes.js).
+  const comp=waveComposition(game.survivalWave);
+  const count=comp.length;
+  const hpMult=waveHpMult(game.survivalWave);
+  for(const spec of comp) spawnBot(spec, hpMult, 1+Math.min(.25,game.survivalWave*.015), 520);
   if(game.survivalWave%5===0) spawnBoss(); // boss da onda: usa o ciclo de bosses da campanha
   // Se a sala trancada ainda estiver fechada e nenhum portador do
   // Keycard estiver vivo, um bot da onda assume o cartão.
@@ -578,8 +591,7 @@ function kill(t,fromPlayer){
     const anyAlive=game.bots.some(b=>!b.dead);
     if(!anyAlive && game.defendTimer>0){
       feed('🛡️ Reforços inimigos a caminho do terminal!');
-      const wpool=['pistol','smg','rifle','shotgun'];
-      for(let i=0;i<3;i++) spawnBot(wpool[randi(0,wpool.length-1)], 1+game.mission*.06, 1, 620);
+      for(const spec of reinforceComposition(game.mission)) spawnBot(spec, missionHpMult(game.mission), 1, 620);
       for(const b of game.bots){ if(!b.dead){ b.tx=game.defendPoint.x; b.ty=game.defendPoint.y; } }
     }
     updateHUD(); return;
@@ -1000,7 +1012,17 @@ function updateFx(dt){
   for(let i=game.flashes.length-1;i>=0;i--){ game.flashes[i].ttl-=dt*1000; if(game.flashes[i].ttl<=0) swapPop(game.flashes,i); }
   for(let i=game.floaters.length-1;i>=0;i--){ game.floaters[i].ttl-=dt*1000; game.floaters[i].y-=22*dt; if(game.floaters[i].ttl<=0) swapPop(game.floaters,i); }
   for(const p of game.pickups){ p.bob+=dt*3; if(p.lockT>0) p.lockT-=dt*1000; }
-  for(let i=game.grenades.length-1;i>=0;i--){ const g=game.grenades[i]; g.x+=g.vx*dt; g.y+=g.vy*dt; g.vx*=.96; g.vy*=.96; g.fuse-=dt*1000; if(solidAt(g.x,g.y,4)){ g.vx*=-.4; g.vy*=-.4; }
+  for(let i=game.grenades.length-1;i>=0;i--){ const g=game.grenades[i];
+    if(g.enemyGrenade){
+      // Granada do granadeiro: voo em arco até o ponto TELEGRAFADO
+      // (tx,ty) — interpola a posição, o círculo de impacto é
+      // desenhado pelos renderers durante preparação e voo.
+      g.t+=dt*1000; const k=Math.min(1,g.t/g.dur);
+      g.x=g.sx+(g.tx-g.sx)*k; g.y=g.sy+(g.ty-g.sy)*k; g.fuse=g.dur-g.t;
+      if(k>=1){ explodeAt(g.tx,g.ty,g.blastR||92,g.dmg||34,false,null); swapPop(game.grenades,i); }
+      continue;
+    }
+    g.x+=g.vx*dt; g.y+=g.vy*dt; g.vx*=.96; g.vy*=.96; g.fuse-=dt*1000; if(solidAt(g.x,g.y,4)){ g.vx*=-.4; g.vy*=-.4; }
     if(g.fuse<=0){ explodeAt(g.x,g.y,105,g.fromPlayer?(g.dmg||95):38,g.fromPlayer,g.fromPlayer?'granada':null); swapPop(game.grenades,i); } }}
 /* Torreta Sentinela do Engenheiro: entidade única e estática.
    Aquisição de alvo em tick espaçado (120ms); entre ticks ela só

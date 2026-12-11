@@ -11,6 +11,7 @@ import './audio.js';
 import './engine/physics.js';
 import './mapa.js';
 import './input/controls.js';
+import './entities/archetypes.js';
 import './entities/bot-ai.js';
 import './render/heroes.js';
 import './render/renderer.js';

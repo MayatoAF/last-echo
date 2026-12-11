@@ -11,7 +11,14 @@
    (bots e o "brain" da missão), o que permite testar em Node. A
    ligação com o jogo (tick espaçado, movimento, tiro) vive em
    bot-ai.js. Dificuldade escala inteligência (rádio, coordenação,
-   velocidade de aprendizado) — nunca dano/vida base. */
+   velocidade de aprendizado) — nunca dano/vida base.
+   Arquétipos (Frente 2, entities/archetypes.js): o papel e a
+   distância ideal vêm do arquétipo do bot (pesado=tanque,
+   rusher=rush, atirador=atirador, padrão/granadeiro/suporte=padrão
+   com ideal maior nos dois últimos); sem arquétipo (testes/legado)
+   vale o critério antigo pela arma. O suporte melhora o rádio
+   (atraso/alcance/relay) sem virar telepatia — ver archetypes.js. */
+import { archetypeOf, roleForArchetype, radioParamsFor } from './archetypes.js';
 
 const TAU = Math.PI * 2;
 
@@ -31,9 +38,9 @@ export function tuningFor(diffIdx) {
   return AI_TUNING[Math.max(0, Math.min(2, diffIdx | 0))] || AI_TUNING[1];
 }
 
-/* Papel pelo tipo de arma — mesmo critério visual do renderer
-   (botKindOf): escopeta/lançador = tanque, SMG/duplas = rush,
-   DMR = atirador, resto = padrão. */
+/* Papel pelo tipo de arma — critério antigo, mantido como fallback
+   para bot sem arquétipo: escopeta/lançador = tanque, SMG/duplas =
+   rush, DMR = atirador, resto = padrão. */
 export function roleForWeapon(wk) {
   if (wk === 'shotgun' || wk === 'launcher') return 'tank';
   if (wk === 'smg' || wk === 'dual') return 'rush';
@@ -41,16 +48,32 @@ export function roleForWeapon(wk) {
   return 'std';
 }
 
-/* Distância ideal de combate por arma (a mesma base que a IA antiga
-   usava) ajustada pelo papel e pelo aprendizado: se o jogador usa
-   arma curta, quem não é tanque mantém mais distância. */
-export function idealDistance(role, weapon, adapt) {
-  let ideal = weapon === 'shotgun' ? 170 : weapon === 'dmr' ? 430 : 280;
-  if (role === 'tank') ideal *= 0.82;
-  else if (role === 'rush') ideal *= 0.9;
-  else if (role === 'sniper') ideal = Math.max(ideal, 430);
+/* Papel do bot: arquétipo manda; sem arquétipo, a arma decide
+   (fallback acima). É o mapeamento arquétipo→papel da Frente 2. */
+export function roleForBot(b) {
+  if (b && b.archetype) return roleForArchetype(b.archetype);
+  return roleForWeapon(b ? b.weapon : null);
+}
+
+/* Distância ideal de combate: com arquétipo, a base é a dele
+   (rusher 120 cola, atirador 460 mantém longe, granadeiro/suporte
+   330–340 atrás da linha); sem arquétipo, a base antiga por arma/
+   papel. O aprendizado de arma curta afasta todo mundo, mas pouco
+   quem tem shortAdapt baixo (rusher/pesado: o trabalho é perto). */
+export function idealDistance(role, weapon, adapt, archetype) {
+  let ideal, shortAdd = role === 'tank' ? 45 : 130;
+  if (archetype) {
+    const def = archetypeOf(archetype);
+    ideal = def.ideal;
+    shortAdd = def.shortAdapt;
+  } else {
+    ideal = weapon === 'shotgun' ? 170 : weapon === 'dmr' ? 430 : 280;
+    if (role === 'tank') ideal *= 0.82;
+    else if (role === 'rush') ideal *= 0.9;
+    else if (role === 'sniper') ideal = Math.max(ideal, 430);
+  }
   const short = adapt ? (adapt.shortRange || 0) : 0;
-  if (short > 0) ideal += (role === 'tank' ? 45 : 130) * short;
+  if (short > 0) ideal += shortAdd * short;
   return Math.round(ideal);
 }
 
@@ -76,15 +99,20 @@ export function createBrain(diffIdx) {
 /* Enfileira um relato de rádio. A entrega acontece depois do atraso
    da dificuldade — informação não atravessa o mapa instantaneamente.
    kind: 'seen' (viu o jogador), 'heard' (ouviu tiro), 'death'. */
-export function queueReport(brain, from, x, y, conf, kind) {
+export function queueReport(brain, from, x, y, conf, kind, opts) {
   const tun = tuningFor(brain.diffIdx);
-  const delay = tun.delay * (kind === 'death' ? 0.6 : 1);
+  // Suporte relata mais rápido e mais longe (radioParamsFor); o
+  // alcance viaja NO relato porque é medido a partir de quem relatou.
+  const radio = radioParamsFor(from ? from.archetype : null);
+  const delay = tun.delay * (kind === 'death' ? 0.6 : 1) * radio.delayMult;
   brain.reports.push({
     x, y, conf: Math.max(0, Math.min(1, conf)),
     kind: kind || 'seen',
     fromId: from ? from._aiId : null,
     fromX: from ? from.x : x, fromY: from ? from.y : y,
     deliverAt: brain.t + delay,
+    range: tun.radio * radio.rangeMult,
+    relayed: !!(opts && opts.relayed),
   });
   if (brain.reports.length > 40) brain.reports.splice(0, brain.reports.length - 40);
 }
@@ -101,11 +129,19 @@ export function deliverReports(brain, bots) {
     const r = brain.reports[i];
     if (brain.t < r.deliverAt) continue;
     brain.reports.splice(i, 1);
+    const range = r.range || tun.radio; // relato de suporte alcança mais longe
     for (const b of bots) {
       if (b.dead || b.isBoss || b._aiId === r.fromId) continue;
       const d = Math.hypot(b.x - r.fromX, b.y - r.fromY);
-      if (d > tun.radio) continue; // longe demais: não sabe de nada
-      const conf = r.conf * (1 - 0.35 * (d / tun.radio));
+      if (d > range) continue; // longe demais: não sabe de nada
+      const conf = r.conf * (1 - 0.35 * (d / range));
+      // Relay do suporte: relato que chega nele é repetido UMA vez
+      // para os aliados ao redor DELE (atraso curto, confiança menor).
+      // Relato já repetido não repete de novo — sem cadeia infinita
+      // e sem telepatia: continua sendo alcance a partir de alguém.
+      if (!r.relayed && b.archetype === 'suporte') {
+        queueReport(brain, b, r.x, r.y, conf * radioParamsFor('suporte').relayConfMult, r.kind, { relayed: true });
+      }
       const cur = b.intel;
       // Não sobrescreve informação mais fresca e mais confiável.
       if (cur && brain.t - cur.t < 1200 && cur.conf >= conf) continue;
@@ -249,12 +285,12 @@ export function assignSquad(brain, squad, target, opts) {
   const phase = Math.floor(brain.t / 2200) % 2; // avanço por cobertura
   let interceptorGiven = false;
   for (const b of squad) {
-    const role = roleForWeapon(b.weapon);
+    const role = roleForBot(b);
     const prev = b.ai || {};
     const ai = {
       role, slot: slot++, side: 0, order: 'advance',
       tx: target.x, ty: target.y,
-      ideal: idealDistance(role, b.weapon, adapt),
+      ideal: idealDistance(role, b.weapon, adapt, b.archetype),
       retreatUntil: prev.retreatUntil || 0,
     };
     if (role === 'rush' || role === 'std') { ai.side = flankSide; flankSide = -flankSide; }
@@ -266,7 +302,9 @@ export function assignSquad(brain, squad, target, opts) {
       const back = baseAng + ai.side * 0.35;
       ai.tx = cx + Math.cos(back) * 300;
       ai.ty = cy + Math.sin(back) * 300;
-    } else if (adapt.fleeOctant >= 0 && !interceptorGiven && (role === 'rush' || role === 'std') && n >= 2) {
+    } else if (adapt.fleeOctant >= 0 && !interceptorGiven && (role === 'rush' || role === 'std') && b.archetype !== 'granadeiro' && b.archetype !== 'suporte' && n >= 2) {
+      // Interceptador é rusher/padrão: granadeiro e suporte ficam
+      // atrás (distância ideal maior), não cortam caminho na frente.
       // Interceptador: corta o caminho de fuga habitual.
       interceptorGiven = true;
       ai.order = 'intercept';
