@@ -381,7 +381,7 @@ function drawAgent(b,dead){
     ctx.rotate(-b.angle); ctx.fillStyle=bc; ctx.font='900 13px "Chakra Petch"'; ctx.textAlign='center'; ctx.fillText('👑 '+b.bossDef.name,0,-42);
     if(b.stunT>0){ ctx.fillStyle='#22d3ee'; ctx.font='900 16px Inter'; ctx.fillText('⚡ ATORDOADO',0,-56); }
     ctx.restore();
-    ctx.fillStyle='rgba(0,0,0,.65)'; ctx.fillRect(b.x-30,b.y-36,60,6); ctx.fillStyle='#ff3b4e'; ctx.fillRect(b.x-30,b.y-36,60*clamp(b.hp/b.maxhp,0,1),6);
+    ctx.fillStyle='rgba(0,0,0,.65)'; ctx.fillRect(b.x-30,b.y-36,60,6); ctx.fillStyle=settings.colorblind?'#fbbf24':'#ff3b4e'; ctx.fillRect(b.x-30,b.y-36,60*clamp(b.hp/b.maxhp,0,1),6); // barra de HP do boss em campo: âmbar no modo daltônico
     return;
   }
   const skin=BOT_SKINS[b.variant%BOT_SKINS.length];

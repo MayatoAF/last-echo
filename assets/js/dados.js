@@ -1,4 +1,5 @@
-import { loadSettings, persistSettings } from './systems/save.js';
+import { loadSettings, persistSettings, dbgWarn } from './systems/save.js'; // dbgWarn: erros de persistência viram warn em modo debug (le_debug='1')
+import { rngNow } from './engine/rng.js';
 /* Last Echo — DADOS (módulo): setup da tela, helpers, configurações do
    aparelho, armas, raridades, habilidades, upgrades, heróis/XP, missões e
    recompensas (dados). A serialização/validação do localStorage vive em
@@ -32,7 +33,9 @@ const TAU=Math.PI*2;
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const angDiff=(a,b)=>{let d=(a-b)%TAU; if(d>Math.PI)d-=TAU; if(d<-Math.PI)d+=TAU; return d;};
-const rand=(a,b)=>a+Math.random()*(b-a);
+/* rand/randi leem a fonte de rng.js: por padrão é Math.random; o
+   Contrato Diário instala um gerador com seed durante o genMap. */
+const rand=(a,b)=>a+rngNow()*(b-a);
 const randi=(a,b)=>Math.floor(rand(a,b+1));
 
 /* ============ CONFIGURAÇÕES + SAVES (neste aparelho) ============ */
@@ -135,7 +138,7 @@ const HERO_COLORS={
   lince:{torso:'#4c1d95',inner:'#5b21b6',helm:'#2e1065',visor:'#e879f9',pack:'#1e1b4b',r:33},
 };
 function heroAbilityKey(hk){ return HERO_ABILITY[hk]||'grenade'; }
-function syncAbilityToHero(){ selectedAbility=heroAbilityKey(selectedHero); try{ settings.ability=selectedAbility; }catch(e){} }
+function syncAbilityToHero(){ selectedAbility=heroAbilityKey(selectedHero); try{ settings.ability=selectedAbility; }catch(e){ dbgWarn('dados',e); } }
 globalThis.heroBrowseKey='operador'; // herói MOSTRADO no carrossel (pode ser um bloqueado, só para ver as stats)
 const MAX_LEVEL=10;
 globalThis.playerLevel=1; globalThis.playerXp=0;
@@ -153,8 +156,8 @@ const UPGRADE_DEFS=[
 UPGRADE_DEFS[0].unlock=1; UPGRADE_DEFS[1].unlock=3; UPGRADE_DEFS[2].unlock=2; UPGRADE_DEFS[3].unlock=4;
 globalThis.upgrades={dmg:0,rof:0,mag:0,reload:0};
 globalThis.upgradePoints=0;
-try{ if(settings && settings.upgrades) upgrades=Object.assign(upgrades,settings.upgrades); if(settings && typeof settings.upgradePoints==='number') upgradePoints=settings.upgradePoints; if(settings && settings.hero && HEROES[settings.hero]) selectedHero=settings.hero; if(settings && typeof settings.level==='number') playerLevel=clamp(Math.round(settings.level),1,MAX_LEVEL); if(settings && typeof settings.xp==='number') playerXp=Math.max(0,Math.round(settings.xp)); }catch(e){}
-function persistProgression(){ try{ settings.upgrades=Object.assign({},upgrades); settings.upgradePoints=upgradePoints; settings.ability=selectedAbility; settings.hero=selectedHero; settings.level=playerLevel; settings.xp=playerXp; persistSettings(); }catch(e){} }
+try{ if(settings && settings.upgrades) upgrades=Object.assign(upgrades,settings.upgrades); if(settings && typeof settings.upgradePoints==='number') upgradePoints=settings.upgradePoints; if(settings && settings.hero && HEROES[settings.hero]) selectedHero=settings.hero; if(settings && typeof settings.level==='number') playerLevel=clamp(Math.round(settings.level),1,MAX_LEVEL); if(settings && typeof settings.xp==='number') playerXp=Math.max(0,Math.round(settings.xp)); }catch(e){ dbgWarn('dados',e); }
+function persistProgression(){ try{ settings.upgrades=Object.assign({},upgrades); settings.upgradePoints=upgradePoints; settings.ability=selectedAbility; settings.hero=selectedHero; settings.level=playerLevel; settings.xp=playerXp; persistSettings(); }catch(e){ dbgWarn('dados',e); } }
 /* Jogo NOVO = campanha nova: aprimoramentos e pontos são DESTA campanha.
    Sem zerar aqui, o jogo novo herdava os upgrades/pontos do save carregado
    (eles vivem nas configurações do aparelho e o loadSave os injeta nas
@@ -212,8 +215,8 @@ globalThis.defendTimer=0; globalThis.defendReinforceT=0;
 globalThis.collectItems=[]; globalThis.collectTotal=0; globalThis.collectGot=0;
 globalThis.survivalWave=0; globalThis.survivalBetweenT=0; // >0 = contagem entre ondas
 globalThis.survivalRecord={wave:0,kills:0,score:0};
-try{ if(settings && settings.survivalRecord && typeof settings.survivalRecord==='object'){ survivalRecord={wave:Math.max(0,settings.survivalRecord.wave|0),kills:Math.max(0,settings.survivalRecord.kills|0),score:Math.max(0,settings.survivalRecord.score|0)}; } }catch(e){}
-function persistSurvivalRecord(){ try{ settings.survivalRecord={wave:survivalRecord.wave,kills:survivalRecord.kills,score:survivalRecord.score}; persistSettings(); }catch(e){} }
+try{ if(settings && settings.survivalRecord && typeof settings.survivalRecord==='object'){ survivalRecord={wave:Math.max(0,settings.survivalRecord.wave|0),kills:Math.max(0,settings.survivalRecord.kills|0),score:Math.max(0,settings.survivalRecord.score|0)}; } }catch(e){ dbgWarn('dados',e); }
+function persistSurvivalRecord(){ try{ settings.survivalRecord={wave:survivalRecord.wave,kills:survivalRecord.kills,score:survivalRecord.score}; persistSettings(); }catch(e){ dbgWarn('dados',e); } }
 function modifierSpeedMult(){ return hasModifier('fast')?1.35:1; }
 
 /* ============ RECOMPENSAS: SKINS, ESTATÍSTICAS E CONQUISTAS ============
@@ -260,8 +263,8 @@ try{
   if(typeof settings.bestMission==='number') bestMission=Math.max(0,Math.round(settings.bestMission));
   if(settings.achievements && typeof settings.achievements==='object') achievements=settings.achievements;
   if(settings.lifetime && typeof settings.lifetime==='object') lifetime={kills:Math.max(0,settings.lifetime.kills|0),bosses:Math.max(0,settings.lifetime.bosses|0)};
-}catch(e){}
-function persistRewards(){ try{ settings.heroSkin=selectedHeroSkin; settings.weaponSkin=selectedWeaponSkin; settings.bestMission=bestMission; settings.achievements=achievements; settings.lifetime=lifetime; persistSettings(); }catch(e){} }
+}catch(e){ dbgWarn('dados',e); }
+function persistRewards(){ try{ settings.heroSkin=selectedHeroSkin; settings.weaponSkin=selectedWeaponSkin; settings.bestMission=bestMission; settings.achievements=achievements; settings.lifetime=lifetime; persistSettings(); }catch(e){ dbgWarn('dados',e); } }
 function heroSkinPalette(){ return HERO_SKINS.find(s=>s.id===selectedHeroSkin)||HERO_SKINS[0]; }
 function weaponSkinPalette(){ return WEAPON_SKINS.find(s=>s.id===selectedWeaponSkin)||WEAPON_SKINS[0]; }
 /* Paleta EFETIVA do operador para um herói: é ESTA que a miniatura da
@@ -313,7 +316,7 @@ function dailyConfigFor(dateStr){
 }
 globalThis.isDailyRun=false; globalThis.dailyConfig=null;
 globalThis.dailyHistory={};
-try{ if(settings && settings.dailyHistory && typeof settings.dailyHistory==='object') dailyHistory=settings.dailyHistory; }catch(e){}
+try{ if(settings && settings.dailyHistory && typeof settings.dailyHistory==='object') dailyHistory=settings.dailyHistory; }catch(e){ dbgWarn('dados',e); }
 function dailyRecordFor(dateStr){ const d=dateStr||dailyDateStr(); return dailyHistory[d]||null; }
 function recordDailyResult(dateStr, timeSec, scoreVal, completed){
   const d=dateStr||dailyDateStr();
@@ -322,7 +325,7 @@ function recordDailyResult(dateStr, timeSec, scoreVal, completed){
     bestTime: completed ? ((prev.bestTime>0)?Math.min(prev.bestTime,Math.round(timeSec)):Math.round(timeSec)) : (prev.bestTime||0),
     bestScore: Math.max(prev.bestScore||0, Math.round(scoreVal||0))};
   dailyHistory[d]=rec;
-  try{ settings.dailyHistory=dailyHistory; persistSettings(); }catch(e){}
+  try{ settings.dailyHistory=dailyHistory; persistSettings(); }catch(e){ dbgWarn('dados',e); }
   return rec;
 }
 

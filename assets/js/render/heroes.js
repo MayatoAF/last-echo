@@ -18,7 +18,10 @@
    heroSprite() continua retornando {img} canvas (o carrossel em
    telas.js depende disso) e heroTexture() expõe o mesmo bake como
    PIXI.Texture para o renderer usar como Sprite. */
-import * as PIXI from 'pixi.js';
+/* Pixi via loader dinâmico (o namespace só existe depois que o
+   renderer carrega o arquivo local); sem ele, heroTexture devolve
+   null e o renderer mantém o sprite anterior — nunca quebra. */
+import { getPixi } from './pixi-loader.js';
 /* Cor do visor por herói (identidade visual — a especificação do
    redesign fixa estas cores; o Operador sai do amarelo #facc15 para o
    verde-esmeralda e o Lince do rosa #e879f9 para o roxo-neon). O resto
@@ -209,6 +212,7 @@ function heroSprite(heroKey){
    (e das afterimages da Flecha). heroSprite() continua intacto. */
 const heroTextureCache=new WeakMap();
 function heroTexture(heroKey){
+  const PIXI=getPixi(); if(!PIXI) return null; // Pixi ainda não carregou (ou fallback 2D): sem textura
   const spr=heroSprite(heroKey);
   let tex=heroTextureCache.get(spr.img);
   if(!tex){ tex=PIXI.Texture.from(spr.img); heroTextureCache.set(spr.img,tex); }

@@ -4,14 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<link rel="icon" href="data:,">
+<meta name="theme-color" content="#04060a">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="assets/manifest.json">
 <title>Last Echo</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/css/style.css">
-<script type="importmap">
-{"imports":{"pixi.js":"https://cdn.jsdelivr.net/npm/pixi.js@8/dist/pixi.min.mjs"}}
-</script>
 </head>
 <body>
 <div id="app">
@@ -26,14 +25,14 @@
     </div>
     <button id="pauseBtn" aria-label="Pausar">⏸</button>
     <div id="bossHud"><div class="bname"><span id="bossName">BOSS</span><span id="bossHpTxt"></span></div><div id="bossBarWrap"><div id="bossBar" style="width:100%"></div></div><div class="bsub" id="bossSub"></div></div>
-    <div id="objective">🟢 Vá para a zona de extração!</div>
+    <div id="objective" aria-live="polite">🟢 Vá para a zona de extração!</div>
     <div id="mapBanner">🏭 Galpão Industrial</div>
     <div id="hearIndicator">👣 <span id="hearTxt">Passos próximos</span></div>
-    <div id="killfeed"></div>
+    <div id="killfeed" aria-live="polite"></div>
     <div id="hitmark">✕</div>
     <div id="dmgDir" aria-hidden="true"><i>▲</i></div>
     <div id="tutorialTip" role="status"></div>
-    <div id="banner"><h2 id="bannerH"></h2><p id="bannerP"></p></div>
+    <div id="banner" aria-live="polite" role="status"><h2 id="bannerH"></h2><p id="bannerP"></p></div>
   </div>
 
   <!-- Touch -->

@@ -106,5 +106,42 @@ function steamBlocksSegment(x1,y1,x2,y2){
 }
 function losBlockedFull(x1,y1,x2,y2){ return losBlocked(x1,y1,x2,y2) || steamBlocksSegment(x1,y1,x2,y2); }
 
-export { solids, buildWallGrid, solidsInRect, solidAt, collide, losBlocked, losBlockedFull, steamBlocksSegment, segRect, segSeg, GRID_CELL };
-Object.assign(globalThis,{solids,buildWallGrid,solidAt,collide,losBlocked,losBlockedFull,steamBlocksSegment});
+/* ============ GRID TRANSITÓRIO DE ENTIDADES DINÂMICAS ============
+   O grid de paredes é estático (montado no genMap), mas bots e
+   mapProps se movem — o loop de balas varria TODOS eles por bala.
+   Este grid é remontado uma vez por frame em updateBullets e cada
+   bala consulta só as células ao redor dela (mesmo tamanho de
+   célula do grid de paredes). Em Sobrevivência, com muitas ondas,
+   é o que impede o custo de crescer com balas × bots. */
+const dynBots=new Map(), dynProps=new Map(); // grids do frame: bots e mapProps (ver dynBuild)
+const _dynOut=[]; // array de trabalho reutilizado (não aninhar consultas)
+function _dynFill(map,items){
+  map.clear();
+  for(let i=0;i<items.length;i++){
+    const it=items[i];
+    const k=(Math.floor(it.y/GRID_CELL)+64)*8192+(Math.floor(it.x/GRID_CELL)+64);
+    let arr=map.get(k); if(!arr){ arr=[]; map.set(k,arr); }
+    arr.push(it);
+  }
+}
+/* Monta os dois grids do frame (bots e mapProps separados: a bala
+   testa props táticos e bots com regras diferentes). */
+function dynBuild(bots,props){
+  _dynFill(dynBots,bots||[]);
+  _dynFill(dynProps,props||[]);
+}
+/* Preenche `out` com as entidades do grid `map` nas células que
+   intersectam o círculo (x,y,rad). O teste exato de distância fica
+   com quem chama — aqui é só a pré-seleção por proximidade. */
+function dynNear(map,x,y,rad,out){
+  out.length=0;
+  const gx0=Math.floor((x-rad)/GRID_CELL), gx1=Math.floor((x+rad)/GRID_CELL);
+  const gy0=Math.floor((y-rad)/GRID_CELL), gy1=Math.floor((y+rad)/GRID_CELL);
+  for(let gy=gy0;gy<=gy1;gy++) for(let gx=gx0;gx<=gx1;gx++){
+    const arr=map.get((gy+64)*8192+(gx+64)); if(!arr) continue;
+    for(const it of arr) out.push(it);
+  }
+  return out;
+}
+export { solids, buildWallGrid, solidsInRect, solidAt, collide, losBlocked, losBlockedFull, steamBlocksSegment, segRect, segSeg, GRID_CELL, dynBuild, dynNear, dynBots, dynProps, _dynOut };
+Object.assign(globalThis,{solids,buildWallGrid,solidAt,collide,losBlocked,losBlockedFull,steamBlocksSegment,dynBuild,dynNear,dynBots,dynProps,_dynOut});

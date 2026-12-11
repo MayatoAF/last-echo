@@ -4,7 +4,7 @@
    validação) e a leitura por loadSaves/persistSaves do mesmo módulo. */
 /* ============ NAVEGAÇÃO ENTRE TELAS ============ */
 const OVERLAY_IDS=['menuScreen','newGameScreen','survivalScreen','dailyScreen','savesScreen','settingsScreen','aboutScreen','rewardsScreen','completeScreen','overScreen','pauseScreen'];
-function hideAllOverlays(){ for(const id of OVERLAY_IDS){ const el=$(id); if(el){ el.style.display='none'; el.classList.add('hidden'); } } }
+function hideAllOverlays(){ for(const id of OVERLAY_IDS){ const el=$(id); if(el){ el.style.display='none'; el.classList.add('hidden'); } } /* Troca de tela/pausa cancela os timers de banner e feed pendentes (jogo.js) — sem isso um banner antigo sumia no meio do novo, ou um item do feed reaparecia fora de hora. */ if(typeof clearBanner==='function') clearBanner(); if(typeof clearFeed==='function') clearFeed(); }
 function showOverlay(id){ hideAllOverlays(); const el=$(id); if(el){ el.classList.remove('hidden'); el.style.display='flex'; el.scrollTop=0; if(el.scrollTo) el.scrollTo(0,0); } }
 function refreshMenuMeta(){
   const saves=loadSaves();
@@ -34,7 +34,14 @@ function renderHeroSkinGrid(){
   for(const s of HERO_SKINS){
     const locked=bestMission<s.unlock;
     const b=document.createElement('button'); b.className='ab-card'+(s.id===selectedHeroSkin?' sel':'')+(locked?' locked':''); b.disabled=locked;
-    b.innerHTML='<b>'+s.name+'</b><span class="skin-swatches"><i style="background:'+s.torso+'"></i><i style="background:'+s.inner+'"></i><i style="background:'+s.helm+'"></i><i style="background:'+s.visor+'"></i></span><span>'+s.desc+'</span><small>'+(locked?('🔒 Complete a Missão '+s.unlock):(s.id===selectedHeroSkin?'Equipada ✓':'Toque para equipar'))+'</small>';
+    /* DOM em vez de innerHTML com dados concatenados (o save vem do
+       localStorage e é editável — o mesmo padrão do nome do save). */
+    const nm=document.createElement('b'); nm.textContent=s.name; b.appendChild(nm);
+    const sw=document.createElement('span'); sw.className='skin-swatches';
+    for(const col of [s.torso,s.inner,s.helm,s.visor]){ const i=document.createElement('i'); i.style.background=col; sw.appendChild(i); }
+    b.appendChild(sw);
+    const ds=document.createElement('span'); ds.textContent=s.desc; b.appendChild(ds);
+    const sm=document.createElement('small'); sm.textContent=locked?('🔒 Complete a Missão '+s.unlock):(s.id===selectedHeroSkin?'Equipada ✓':'Toque para equipar'); b.appendChild(sm);
     b.addEventListener('click',()=>{ if(bestMission<s.unlock) return; selectedHeroSkin=s.id; persistRewards(); renderHeroSkinGrid(); beep(760,.07,.1,'sine'); });
     el.appendChild(b);
   }
@@ -104,13 +111,29 @@ function refreshSurvivalScreen(){
   document.querySelectorAll('#survivalDiffRow .diff').forEach(d=>d.classList.toggle('sel',+d.dataset.d===diffIdx));
 }
 function fmtDate(ts){ try{ return new Date(ts).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(e){ return ''; } }
+/* Timer do "Confirmar exclusão?" (guardado para cancelar na troca
+   de tela) e aviso de erro de save na lista (mostrado quando o
+   storage recusa a gravação — ex.: cheio ou bloqueado). */
+let _delConfirmTimer=null;
+function showSavesError(msg){
+  const list=$('savesList'); if(!list) return;
+  const old=list.querySelector('.save-error'); if(old) old.remove();
+  const d=document.createElement('div'); d.className='save-error'; d.textContent=msg;
+  list.prepend(d);
+}
 function renderSaves(){
   const list=$('savesList'); if(!list) return;
+  /* Troca de tela/re-render cancela o timer de confirmação de
+     exclusão pendente (o botão some junto com a lista). */
+  if(_delConfirmTimer){ clearTimeout(_delConfirmTimer); _delConfirmTimer=null; }
   const saves=loadSaves().slice().sort((a,b)=>b.savedAt-a.savedAt);
   list.innerHTML='';
   if(!saves.length){
     const d=document.createElement('div'); d.className='empty-box';
-    d.innerHTML='<b>Nenhum save por aqui</b>Termine uma missão e use “Salvar progresso” na tela de missão cumprida.<br>Depois ele aparece aqui para carregar ou apagar.';
+    const b=document.createElement('b'); b.textContent='Nenhum save por aqui'; d.appendChild(b);
+    d.appendChild(document.createTextNode('Termine uma missão e use “Salvar progresso” na tela de missão cumprida.'));
+    d.appendChild(document.createElement('br'));
+    d.appendChild(document.createTextNode('Depois ele aparece aqui para carregar ou apagar.'));
     list.appendChild(d); return;
   }
   for(const s of saves){
@@ -121,15 +144,33 @@ function renderSaves(){
     const upLvl=s.upgrades?Object.values(s.upgrades).reduce((a,b)=>a+(b||0),0):0;
     const saveLo=decodeCarriedLoadout(s.carriedWeapon)||decodeCarriedLoadout(s.weapon?{weapon:s.weapon,rarity:s.weaponRarity}:null);
     const weaponName=saveLo?WEAPONS[saveLo.weapon].name+((saveLo.rarity&&saveLo.rarity!=='comum')?' ★ '+(RARITIES[saveLo.rarity]?RARITIES[saveLo.rarity].name:saveLo.rarity):'')+((saveLo.attachment&&saveLo.attachment!=='none'&&ATTACHMENTS[saveLo.attachment])?(' · '+ATTACHMENTS[saveLo.attachment].name):''):'Pistola P9';
-    item.innerHTML='<div class="save-item-top"><div><b></b><div class="meta">Próxima: <strong>Missão '+s.mission+'</strong> · '+diffName+' · Boss: <strong>'+bossForMission(Math.max(1,(s.mission||1))).name+'</strong><br>'+Math.round(s.score||0)+' pontos · '+(s.totalKills||0)+' abates · Nv. '+(s.level||1)+' · Herói: '+heroName+' · Hab.: '+abName+' · '+upLvl+' aprimoramento(s)<br>Arma inicial: <strong>'+weaponName+'</strong><br>Salvo em '+fmtDate(s.savedAt)+'</div></div></div>';
-    item.querySelector('b').textContent=s.name||('Missão '+s.mission);
+    /* Item do save montado com DOM/textContent (nunca innerHTML com
+       dados — o save vem do localStorage e é editável). */
+    const top=document.createElement('div'); top.className='save-item-top';
+    const col=document.createElement('div');
+    const b=document.createElement('b'); b.textContent=s.name||('Missão '+s.mission); col.appendChild(b);
+    const meta=document.createElement('div'); meta.className='meta';
+    meta.appendChild(document.createTextNode('Próxima: '));
+    const st1=document.createElement('strong'); st1.textContent='Missão '+s.mission; meta.appendChild(st1);
+    meta.appendChild(document.createTextNode(' · '+diffName+' · Boss: '));
+    const st2=document.createElement('strong'); st2.textContent=bossForMission(Math.max(1,(s.mission||1))).name; meta.appendChild(st2);
+    meta.appendChild(document.createElement('br'));
+    meta.appendChild(document.createTextNode(Math.round(s.score||0)+' pontos · '+(s.totalKills||0)+' abates · Nv. '+(s.level||1)+' · Herói: '+heroName+' · Hab.: '+abName+' · '+upLvl+' aprimoramento(s)'));
+    meta.appendChild(document.createElement('br'));
+    meta.appendChild(document.createTextNode('Arma inicial: '));
+    const st3=document.createElement('strong'); st3.textContent=weaponName; meta.appendChild(st3);
+    meta.appendChild(document.createElement('br'));
+    meta.appendChild(document.createTextNode('Salvo em '+fmtDate(s.savedAt)));
+    col.appendChild(meta); top.appendChild(col); item.appendChild(top);
     const acts=document.createElement('div'); acts.className='save-actions';
     const loadBtn=document.createElement('button'); loadBtn.className='btn-load'; loadBtn.textContent='▶ Carregar';
     loadBtn.addEventListener('click',()=>loadSave(s.id));
     const delBtn=document.createElement('button'); delBtn.className='btn-del'; delBtn.textContent='🗑 Deletar';
     delBtn.addEventListener('click',()=>{
-      if(!delBtn.classList.contains('confirm')){ delBtn.classList.add('confirm'); delBtn.textContent='Confirmar exclusão?'; setTimeout(()=>{ delBtn.classList.remove('confirm'); delBtn.textContent='🗑 Deletar'; },2600); return; }
-      persistSaves(loadSaves().filter(x=>x.id!==s.id)); renderSaves(); refreshMenuMeta();
+      if(!delBtn.classList.contains('confirm')){ delBtn.classList.add('confirm'); delBtn.textContent='Confirmar exclusão?'; if(_delConfirmTimer) clearTimeout(_delConfirmTimer); _delConfirmTimer=setTimeout(()=>{ _delConfirmTimer=null; delBtn.classList.remove('confirm'); delBtn.textContent='🗑 Deletar'; },2600); return; }
+      if(_delConfirmTimer){ clearTimeout(_delConfirmTimer); _delConfirmTimer=null; }
+      if(!persistSaves(loadSaves().filter(x=>x.id!==s.id))){ showSavesError('⚠ Não foi possível apagar o save — o armazenamento recusou a gravação.'); return; }
+      renderSaves(); refreshMenuMeta();
     });
     acts.appendChild(loadBtn); acts.appendChild(delBtn); item.appendChild(acts); list.appendChild(item);
   }
@@ -184,33 +225,55 @@ function drawHeroThumb(canvas, heroKey){
   // ícone do herói no canto
   g.font='28px Inter'; g.textAlign='right'; g.fillText(h.icon,Wc-10,34);
 }
-function heroStatsHTML(key){
-  const h=HEROES[key]; if(!h) return '';
+/* Estatísticas do herói como fragmento DOM (antes era string HTML
+   concatenada em heroStatsHTML e injetada com innerHTML). */
+function heroStatsFragment(key){
+  const frag=document.createDocumentFragment();
+  const h=HEROES[key]; if(!h) return frag;
   const maxhp=100+(h.hp||0)+Math.max(0,playerLevel-1)*4;
   const spd=Math.round(235*(h.speedMult||1));
   const rollS=(rollCdTotal()/1000).toFixed(1);
   const conePct=Math.round(((h.coneMult||1)*(h.coneHalfMult||1)-1)*100);
   const bar=(v)=>Math.max(6,Math.min(100,Math.round(v)));
-  const row=(label,val,pct)=>'<div class="hstat"><b>'+label+'</b><div class="bar"><i style="width:'+bar(pct)+'%"></i></div><span>'+val+'</span></div>';
-  return row('Vida', maxhp, maxhp/160*100)
-    + row('Velocidade', spd, (h.speedMult||1)/1.2*100)
-    + row('Colete', (h.armor||0), (h.armor||0))
-    + row('Rolamento', rollS+'s', (2.2/ (rollCdTotal()/1000))*70)
-    + row('Cone', conePct>=0?('+'+conePct+'%'):(conePct+'%'), 50+conePct);
+  const row=(label,val,pct)=>{
+    const r=document.createElement('div'); r.className='hstat';
+    const b=document.createElement('b'); b.textContent=label; r.appendChild(b);
+    const barEl=document.createElement('div'); barEl.className='bar';
+    const i=document.createElement('i'); i.style.width=bar(pct)+'%'; barEl.appendChild(i); r.appendChild(barEl);
+    const sp=document.createElement('span'); sp.textContent=String(val); r.appendChild(sp);
+    return r;
+  };
+  frag.appendChild(row('Vida', maxhp, maxhp/160*100));
+  frag.appendChild(row('Velocidade', spd, (h.speedMult||1)/1.2*100));
+  frag.appendChild(row('Colete', (h.armor||0), (h.armor||0)));
+  frag.appendChild(row('Rolamento', rollS+'s', (2.2/ (rollCdTotal()/1000))*70));
+  frag.appendChild(row('Cone', conePct>=0?('+'+conePct+'%'):(conePct+'%'), 50+conePct));
+  return frag;
 }
 function renderHeroDetailInto(el, key){
   if(!el) return; const h=HEROES[key]; if(!h) return;
   const locked=playerLevel<h.unlock;
   const abKey=heroAbilityKey(key), ab=ABILITIES[abKey];
   const isNewGameDetail = el.id==='heroDetail';
-  el.innerHTML='<h4>'+h.icon+' '+h.name+(locked?' 🔒':'')+'</h4>'
-    +'<p class="hero-passive">'+h.desc+'</p>'
-    + heroStatsHTML(key)
-    +'<div class="hero-ability"><small>Habilidade fixa deste herói</small><b>'+ab.icon+' '+ab.name+' · recarga '+(ab.cd/1000)+'s</b><span>'+ab.desc+'</span></div>'
-    +'<p class="step-hint" style="margin-top:8px">'+(locked?('🔒 Desbloqueia no Nível '+h.unlock+' — você pode ver as estatísticas, mas ainda não pode jogar com ele.'): isNewGameDetail ? '✓ É com ele que você entra na missão — toque em Iniciar para começar.' : (key===selectedHero?'✓ Herói selecionado — é com ele que você entra na missão.':'Toque em Selecionar para jogar com ele.'))+'</p>'
-    +((locked||isNewGameDetail)?'':'<button class="cta" style="margin-top:2px;padding:9px;font-size:13px" data-select-hero="'+key+'">'+(key===selectedHero?'✓ Selecionado':'Selecionar '+h.name)+'</button>');
-  const btn=el.querySelector('[data-select-hero]');
-  if(btn) btn.addEventListener('click',()=>{ selectHero(key); });
+  /* Montado com DOM/textContent (antes era innerHTML com dados). */
+  el.innerHTML='';
+  const h4=document.createElement('h4'); h4.textContent=h.icon+' '+h.name+(locked?' 🔒':''); el.appendChild(h4);
+  const ps=document.createElement('p'); ps.className='hero-passive'; ps.textContent=h.desc; el.appendChild(ps);
+  el.appendChild(heroStatsFragment(key));
+  const hab=document.createElement('div'); hab.className='hero-ability';
+  const sm=document.createElement('small'); sm.textContent='Habilidade fixa deste herói'; hab.appendChild(sm);
+  const bb=document.createElement('b'); bb.textContent=ab.icon+' '+ab.name+' · recarga '+(ab.cd/1000)+'s'; hab.appendChild(bb);
+  const sp=document.createElement('span'); sp.textContent=ab.desc; hab.appendChild(sp);
+  el.appendChild(hab);
+  const hint=document.createElement('p'); hint.className='step-hint'; hint.style.marginTop='8px';
+  hint.textContent=locked?('🔒 Desbloqueia no Nível '+h.unlock+' — você pode ver as estatísticas, mas ainda não pode jogar com ele.'): isNewGameDetail ? '✓ É com ele que você entra na missão — toque em Iniciar para começar.' : (key===selectedHero?'✓ Herói selecionado — é com ele que você entra na missão.':'Toque em Selecionar para jogar com ele.');
+  el.appendChild(hint);
+  if(!locked && !isNewGameDetail){
+    const btn=document.createElement('button'); btn.className='cta'; btn.style.cssText='margin-top:2px;padding:9px;font-size:13px';
+    btn.textContent=(key===selectedHero?'✓ Selecionado':'Selecionar '+h.name);
+    btn.addEventListener('click',()=>{ selectHero(key); });
+    el.appendChild(btn);
+  }
 }
 function selectHero(key){
   if(!HEROES[key] || playerLevel<HEROES[key].unlock) return;
@@ -243,8 +306,13 @@ function renderHeroCarousels(){
 function renderUpgradeList(elId){
   const el=document.getElementById(elId); if(!el) return; el.innerHTML='';
   for(const def of UPGRADE_DEFS){ const lvl=upgrades[def.key]||0; const row=document.createElement('div'); row.className='up-row';
-    const pips='<div class="up-pips">'+Array.from({length:def.max},(_,i)=>'<i class="'+(i<lvl?'on':'')+'"></i>').join('')+'</div>';
-    row.innerHTML='<div class="up-info"><b>'+def.name+' — Nv. '+lvl+'/'+def.max+'</b><span>'+def.desc+'</span>'+pips+'</div>';
+    /* Linha montada com DOM (antes era innerHTML com dados). */
+    const info=document.createElement('div'); info.className='up-info';
+    const b=document.createElement('b'); b.textContent=def.name+' — Nv. '+lvl+'/'+def.max; info.appendChild(b);
+    const ds=document.createElement('span'); ds.textContent=def.desc; info.appendChild(ds);
+    const pips=document.createElement('div'); pips.className='up-pips';
+    for(let i=0;i<def.max;i++){ const pi=document.createElement('i'); if(i<lvl) pi.className='on'; pips.appendChild(pi); }
+    info.appendChild(pips); row.appendChild(info);
     const upLocked=playerLevel<(def.unlock||1);
     const btn=document.createElement('button'); btn.className='up-btn'; btn.textContent=upLocked?('🔒 Nv. '+(def.unlock||1)):(lvl>=def.max?'MAX ✓':'⬆ 1 ponto'); btn.disabled=(upLocked||lvl>=def.max||upgradePoints<1);
     btn.addEventListener('click',()=>{ if(upgradePoints<1|| (upgrades[def.key]||0)>=def.max) return; upgrades[def.key]++; upgradePoints--; beep(760,.08,.12,'sine'); renderAllUpgradeUI(); if(player){ const ew=getEffWeapon(player.weapon); if(player.mag>ew.mag) player.mag=ew.mag; updateHUD(); } });
@@ -334,9 +402,11 @@ function missionComplete(){
     $('compObjective').appendChild(document.createTextNode(td.icon+' Objetivo cumprido: '+td.name+(activeModifier?(' · Modificador: '+activeModifier.icon+' '+activeModifier.name):' · Sem modificador')+' — próxima missão: '+(MISSION_TYPES[missionTypeFor(pendingNextMission)]||{}).name+'.'));
   }
   if($('compRewardTxt')){
-    $('compRewardTxt').innerHTML = missionType==='elim'
-      ? '👑 Boss derrotado! Você ganhou <strong style="color:var(--amber)">+2 Pontos de Aprimoramento</strong>. Gaste agora — o efeito vale já na próxima missão e fica no save.'
-      : '🎯 Objetivo cumprido! Você ganhou <strong style="color:var(--amber)">+2 Pontos de Aprimoramento</strong>. Gaste agora — o efeito vale já na próxima missão e fica no save.';
+    /* Texto estático montado com DOM (antes era innerHTML). */
+    const cr=$('compRewardTxt'); cr.innerHTML='';
+    cr.appendChild(document.createTextNode(missionType==='elim'?'👑 Boss derrotado! Você ganhou ':'🎯 Objetivo cumprido! Você ganhou '));
+    const st=document.createElement('strong'); st.style.color='var(--amber)'; st.textContent='+2 Pontos de Aprimoramento'; cr.appendChild(st);
+    cr.appendChild(document.createTextNode('. Gaste agora — o efeito vale já na próxima missão e fica no save.'));
   }
   $('compKills').textContent=totalKills;
   $('compScore').textContent=Math.round(score);
@@ -384,7 +454,7 @@ function missionComplete(){
     if(isDailyRun && $('compNext')) $('compNext').textContent='✓';
     if(isDailyRun && $('compMisTitle')) $('compMisTitle').textContent='Diário'; }
   $('saveNameInput').value='Missão '+completedMission+' concluída — rumo à '+pendingNextMission;
-  $('saveFeedback').classList.remove('on');
+  $('saveFeedback').classList.remove('on'); $('saveFeedback').classList.remove('err');
   const sb=$('btnSaveProgress'); sb.disabled=false; sb.textContent='💾 Salvar progresso';
   $('hud').classList.remove('on'); document.body.classList.remove('playing');
   const xpNeed=xpForLevel(playerLevel);
@@ -436,9 +506,18 @@ function saveCurrentProgress(){
   if(pendingSaved) return;
   const name=($('saveNameInput').value||'').trim() || ('Missão '+(pendingNextMission-1)+' concluída');
   const saves=loadSaves();
+  const droppedOld=saves.length>=MAX_SAVES; // ao gravar, o save mais antigo sai (teto de 10)
   saves.push(createSaveRecord({id:Date.now()+'-'+Math.random().toString(36).slice(2,7), name:name, mission:pendingNextMission, totalKills:totalKills, score:Math.round(score), diffIdx:diffIdx, savedAt:Date.now(), ability:selectedAbility, upgrades:Object.assign({},upgrades), upgradePoints:upgradePoints, hero:selectedHero, level:playerLevel, xp:playerXp, carriedWeapon:carriedLoadout?{weapon:carriedLoadout.weapon,rarity:carriedLoadout.rarity||'comum',attachment:carriedLoadout.attachment||'none'}:null, weapon:carriedLoadout?carriedLoadout.weapon:'pistol', weaponRarity:carriedLoadout?(carriedLoadout.rarity||'comum'):'comum'}));
-  persistSaves(saves); pendingSaved=true;
-  $('saveFeedback').classList.add('on');
+  const fb=$('saveFeedback');
+  if(!persistSaves(saves)){
+    /* O storage recusou (cheio ou bloqueado): avisar em vez de fingir
+       que salvou — o progresso desta missão não foi gravado. */
+    if(fb){ fb.textContent='⚠ Não foi possível salvar — o armazenamento está cheio ou bloqueado. O progresso desta missão não foi gravado.'; fb.classList.add('on'); fb.classList.add('err'); }
+    const sb=$('btnSaveProgress'); if(sb){ sb.disabled=false; sb.textContent='↻ Tentar salvar de novo'; }
+    return;
+  }
+  pendingSaved=true;
+  if(fb){ fb.textContent=droppedOld?'✓ Progresso salvo! O save mais antigo foi removido (limite de 10 saves).':'✓ Progresso salvo! Ele já aparece em Continuar, no menu.'; fb.classList.add('on'); fb.classList.remove('err'); }
   const sb=$('btnSaveProgress'); sb.disabled=true; sb.textContent='✓ Salvo';
   refreshMenuMeta();
 }
@@ -466,7 +545,8 @@ function gameOver(){
       persistSurvivalRecord(); refreshMenuMeta();
       info.innerHTML='';
       const head=document.createElement('div');
-      head.innerHTML='<b>🌊 Sobrevivência — fim da partida</b>'+((beatWave||beatKills||beatScore)?' <span class="newrec">🏆 NOVO RECORDE!</span>':'');
+      const hb=document.createElement('b'); hb.textContent='🌊 Sobrevivência — fim da partida'; head.appendChild(hb);
+      if(beatWave||beatKills||beatScore){ const nr=document.createElement('span'); nr.className='newrec'; nr.textContent=' 🏆 NOVO RECORDE!'; head.appendChild(nr); }
       info.appendChild(head);
       const line=document.createElement('div');
       line.textContent='Você segurou até a Onda '+survivalWave+' com '+totalKills+' abates e '+Math.round(score)+' pontos. Recorde neste aparelho: Onda '+survivalRecord.wave+' · '+survivalRecord.kills+' abates · '+survivalRecord.score+' pontos.';
@@ -582,4 +662,4 @@ heroBrowseKey=selectedHero; syncAbilityToHero();
 syncSettingsUI(); refreshMenuMeta(); renderAllHeroGrids(); renderAllAbilityGrids(); renderAllUpgradeUI();
 syncCooldownButtons();
 drawMenuBg();
-Object.assign(globalThis,{hideAllOverlays,showOverlay,refreshMenuMeta,refreshDailyScreen,renderRewards,renderHeroSkinGrid,renderWeaponSkinGrid,renderAchievementsList,refreshSurvivalScreen,fmtDate,renderSaves,syncDiffUI,applyA11ySettings,syncSettingsUI,renderAllHeroGrids,renderAllAbilityGrids,drawHeroThumb,heroStatsHTML,renderHeroDetailInto,selectHero,cycleHero,renderHeroCarousels,renderUpgradeList,renderAllUpgradeUI,openScreen,bindTabBar,startGame,loadSave,missionComplete,drawReplayCanvas,saveCurrentProgress,goNextMission,gameOver,pauseGame,resumeGame,toMenu,drawMenuBg,copyPixCode});
+Object.assign(globalThis,{hideAllOverlays,showOverlay,refreshMenuMeta,refreshDailyScreen,renderRewards,renderHeroSkinGrid,renderWeaponSkinGrid,renderAchievementsList,refreshSurvivalScreen,fmtDate,renderSaves,syncDiffUI,applyA11ySettings,syncSettingsUI,renderAllHeroGrids,renderAllAbilityGrids,drawHeroThumb,renderHeroDetailInto,selectHero,cycleHero,renderHeroCarousels,renderUpgradeList,renderAllUpgradeUI,openScreen,bindTabBar,startGame,loadSave,missionComplete,drawReplayCanvas,saveCurrentProgress,goNextMission,gameOver,pauseGame,resumeGame,toMenu,drawMenuBg,copyPixCode});

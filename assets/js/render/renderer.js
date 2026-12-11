@@ -29,8 +29,13 @@
    controls.js ficam em #stage, então nada muda para o input; o fundo
    do menu continua #04060a, igual ao body). É a única forma de usar o
    canvas #game com WebGL sem tocar em dados.js. */
-import * as PIXI from 'pixi.js';
+/* Pixi carregado por import dinâmico (render/pixi-loader.js) a
+   partir do arquivo local em assets/vendor/ — o import estático
+   antigo derrubava o grafo inteiro de módulos se a CDN falhasse;
+   aqui a falha vira rejeição tratável e o fallback 2D assume. */
+import { loadPixi } from './pixi-loader.js';
 import * as Renderer2D from './renderer2d.js';
+let PIXI=null; // namespace do Pixi, preenchido em ensurePixi()
 
 /* ============ FALLBACK CANVAS 2D ============
    O Pixi depende de WebGL. No visualizador de arquivos do celular (e
@@ -224,7 +229,12 @@ let gameCv=null; // o elemento #game de verdade (WebGL), após a troca
 function ensurePixi(){
   if(appInitStarted) return;
   appInitStarted=true;
-  try{
+  /* O Pixi vem do arquivo local (assets/vendor/pixi.min.mjs): se o
+     carregamento falhar, a rejeição cai no fallback 2D em vez de
+     derrubar o grafo de módulos — o jogo abre mesmo offline. */
+  loadPixi().then(ns=>{
+    PIXI=ns;
+    try{
     const oldCv=document.getElementById('game');
     origCv=oldCv;
     const fresh=document.createElement('canvas');
@@ -239,7 +249,8 @@ function ensurePixi(){
       backgroundAlpha:0, antialias:true, powerPreference:'high-performance', preference:'webgl'})
     .then(()=>{ try{ createScene(); appReady=true; if(worldTexDirty) syncWorldTextures(); }catch(err){ appInitFailed=true; console.error('[pixi] createScene falhou',err); } })
     .catch(err=>{ appInitFailed=true; console.error('[pixi] init falhou',err); });
-  }catch(err){ appInitFailed=true; console.error('[pixi] init falhou',err); }
+    }catch(err){ appInitFailed=true; console.error('[pixi] init falhou',err); }
+  }).catch(err=>{ appInitFailed=true; console.error('[pixi] carregamento falhou',err); });
 }
 /* Sincroniza o tamanho do renderer com W/H/DPR globais (dados.js já
    ajusta o canvas 2d antigo; o Pixi chega aos mesmos valores — sem
@@ -1052,7 +1063,7 @@ function updateBoss(bc,b){
   else bc.stunTxt.visible=false;
   const hp=bc.bossHpG; hp.clear();
   hp.fill({color:0x000000,alpha:.65}); hp.rect(-30,-36,60,6); hp.fill();
-  hp.fill({color:0xff3b4e}); hp.rect(-30,-36,60*clamp(b.hp/b.maxhp,0,1),6); hp.fill();
+  hp.fill({color:hexToNum(settings.colorblind?'#fbbf24':'#ff3b4e')}); hp.rect(-30,-36,60*clamp(b.hp/b.maxhp,0,1),6); hp.fill(); // barra de HP do boss em campo: âmbar no modo daltônico (a de bot comum já tinha)
 }
 function drawPlayer(){
   if(!appReady || !player) return;
@@ -1077,7 +1088,7 @@ function drawPlayer(){
   // assado (96x96, raio pal.r) é escalado para o raio em campo (vr)
   const vr=p.r*((hpal.r||34)/34);
   const sc=vr/(hpal.r||34);
-  pc.bodySpr.texture=heroTexture(p.hero||selectedHero);
+  const _ht=heroTexture(p.hero||selectedHero); if(_ht) pc.bodySpr.texture=_ht;
   pc.bodySpr.scale.set(sc);
   const am=pc.armorG; am.clear();
   if(p.armor>0){ am.stroke({width:2,color:0x22d3ee,alpha:.75}); am.arc(0,0,vr-1.5,-.7,.7); am.stroke(); }
@@ -1131,7 +1142,7 @@ function drawAfterimages(){
   if(!player || player.hero!=='flecha' || typeof afterimages==='undefined') return;
   const pal=effectiveHeroPalette('flecha');
   const vr=player.r*((pal.r||34)/34), sc=vr/(pal.r||34);
-  const tex=heroTexture('flecha');
+  const tex=heroTexture('flecha'); if(!tex) return; // Pixi ainda não carregou: sem fantasmas neste frame
   for(let i=0;i<afterPool.length;i++){
     const slot=afterPool[i], s=afterimages[i];
     if(!s || s.ttl<=0){ slot.c.visible=false; continue; }

@@ -34,11 +34,11 @@
   .weapon-top{display:flex;align-items:center;gap:9px;padding:5px 11px 5px 6px;border-radius:12px;transform:scale(var(--hud-scale));transform-origin:bottom right}
   #wThumb{width:64px;height:28px;flex:0 0 auto;background:linear-gradient(180deg,#141e2e,#0a0f18);border:1px solid rgba(255,176,32,.35);border-radius:8px}
   .ammo-top{text-align:left;line-height:1}
-  .ammo-top .mag{font-family:"Chakra Petch";font-weight:700;font-size:24px;line-height:.95}
+  .ammo-top .mag{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-weight:700;font-size:24px;line-height:.95}
   .ammo-top .mag small{font-size:16px;color:var(--muted)}
   .ammo-top .res{font-size:10.5px;color:var(--muted);letter-spacing:.07em;text-transform:uppercase;margin-top:3px}
   #ammoBox.low .mag{color:var(--red)}
-  .arsenal-title{font-family:"Chakra Petch";font-weight:700;letter-spacing:.1em;text-transform:uppercase;font-size:11px;color:var(--amber);margin:10px 0 5px}
+  .arsenal-title{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-weight:700;letter-spacing:.1em;text-transform:uppercase;font-size:11px;color:var(--amber);margin:10px 0 5px}
   #reloadHint{color:var(--amber);font-weight:700;font-size:12px;letter-spacing:.06em;text-transform:uppercase;display:none}
   /* Mini-mapa ao vivo (HUD): canto superior esquerdo. Translúcido para
      não atrapalhar o jogo e com pointer-events:none herdado do #hud:
@@ -108,7 +108,7 @@
   .kf{background:rgba(5,8,13,.75);border:1px solid rgba(255,255,255,.08);border-right:3px solid var(--amber);padding:6px 10px;border-radius:8px;font-size:12px;font-weight:600;animation:kf 2.6s forwards}
   @keyframes kf{0%{opacity:0;transform:translateX(10px)}10%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
   #banner{position:absolute;left:50%;top:26%;transform:translateX(-50%);text-align:center;display:none;pointer-events:none}
-  #banner h2{font-family:"Chakra Petch";font-size:clamp(28px,6vw,52px);margin:0;letter-spacing:.06em;text-transform:uppercase;text-shadow:0 4px 30px rgba(0,0,0,.9)}
+  #banner h2{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-size:clamp(28px,6vw,52px);margin:0;letter-spacing:.06em;text-transform:uppercase;text-shadow:0 4px 30px rgba(0,0,0,.9)}
   #banner p{color:var(--muted);margin:6px 0 0;font-weight:600}
   /* Botão de pause: ACIMA do joystick de movimento, à esquerda, na
      MESMA ALTURA que a caixa de arma/munição do lado direito — a borda
@@ -136,20 +136,20 @@
   .overlay{position:absolute;inset:0;z-index:10;display:flex;align-items:flex-start;justify-content:center;padding:max(10px,env(safe-area-inset-top,0px)) 10px calc(10px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));background:radial-gradient(900px 600px at 50% 18%,rgba(255,176,32,.10),transparent 60%),linear-gradient(180deg,rgba(2,4,8,.82),rgba(2,4,8,.94));overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
   .card{width:min(680px,100%);margin:auto;background:rgba(10,14,22,.92);border:1px solid var(--line);border-radius:16px;padding:var(--card-pad);box-shadow:0 30px 80px rgba(0,0,0,.6)}
   .tag{display:inline-flex;gap:8px;align-items:center;background:rgba(255,176,32,.12);border:1px solid rgba(255,176,32,.35);color:#ffd27a;border-radius:99px;padding:3px 9px;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
-  h1{font-family:"Chakra Petch";font-size:clamp(30px,6vw,44px);line-height:.95;margin:8px 0 4px;text-transform:uppercase;letter-spacing:.01em}
+  h1{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-size:clamp(30px,6vw,44px);line-height:.95;margin:8px 0 4px;text-transform:uppercase;letter-spacing:.01em}
   h1 em{font-style:normal;color:var(--amber)}
   .sub{color:var(--muted);font-size:13.5px;line-height:1.4;margin:0 0 10px}
   .sub strong{color:var(--ink)}
   .diffrow{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px}
-  .diff{flex:1;min-width:110px;border:1px solid var(--line);background:#0d1320;color:var(--ink);border-radius:10px;padding:7px 8px;font-weight:700;font-family:"Chakra Petch";letter-spacing:.03em}
-  .diff small{display:block;font-family:Inter;font-weight:500;color:var(--muted);font-size:10.5px;margin-top:2px;letter-spacing:0}
+  .diff{flex:1;min-width:110px;border:1px solid var(--line);background:#0d1320;color:var(--ink);border-radius:10px;padding:7px 8px;font-weight:700;font-family:"Chakra Petch","Inter",system-ui,sans-serif;letter-spacing:.03em}
+  .diff small{display:block;font-family:Inter,system-ui,sans-serif;font-weight:500;color:var(--muted);font-size:10.5px;margin-top:2px;letter-spacing:0}
   .diff.sel{border-color:var(--amber);background:rgba(255,176,32,.12);color:#ffd27a}
-  .cta{width:100%;margin-top:10px;background:linear-gradient(180deg,var(--amber),var(--amber2));border:none;color:#1a1000;border-radius:11px;padding:11px;font-family:"Chakra Petch";font-weight:700;font-size:16px;letter-spacing:.06em;text-transform:uppercase;box-shadow:0 12px 30px rgba(255,150,0,.25)}
+  .cta{width:100%;margin-top:10px;background:linear-gradient(180deg,var(--amber),var(--amber2));border:none;color:#1a1000;border-radius:11px;padding:11px;font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-weight:700;font-size:16px;letter-spacing:.06em;text-transform:uppercase;box-shadow:0 12px 30px rgba(255,150,0,.25)}
   .cta:active{transform:translateY(1px)}
   .ghost{width:100%;margin-top:7px;background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:11px;padding:9px;font-weight:700}
   .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:10px 0}
   .stat{background:#0d1320;border:1px solid var(--line);border-radius:11px;padding:8px;text-align:center}
-  .stat b{font-family:"Chakra Petch";font-size:20px;display:block}
+  .stat b{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-size:20px;display:block}
   .stat span{font-size:10px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
   .hidden{display:none!important}
   /* === Menu principal / sub-telas === */
@@ -158,11 +158,11 @@
   .menu-btn:active{transform:translateY(1px)}
   .menu-btn.primary{background:linear-gradient(180deg,var(--amber),var(--amber2));border:none;color:#1a1000}
   .menu-btn .mi{font-size:19px;width:26px;text-align:center;flex:0 0 auto}
-  .menu-btn b{font-family:"Chakra Petch";font-size:15px;letter-spacing:.04em;text-transform:uppercase;display:block;line-height:1.1}
+  .menu-btn b{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-size:15px;letter-spacing:.04em;text-transform:uppercase;display:block;line-height:1.1}
   .menu-btn span{font-size:11.5px;opacity:.75;display:block;margin-top:1px;font-weight:500}
   .menu-btn.primary span{opacity:.85}
   .menu-btn:disabled{opacity:.45;cursor:not-allowed}
-  .badge{margin-left:auto;background:var(--amber);color:#1a1000;font-family:"Chakra Petch";font-weight:700;font-size:11px;border-radius:99px;padding:2px 8px;flex:0 0 auto}
+  .badge{margin-left:auto;background:var(--amber);color:#1a1000;font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-weight:700;font-size:11px;border-radius:99px;padding:2px 8px;flex:0 0 auto}
   .menu-btn.primary .badge{background:#1a1000;color:var(--amber)}
   /* Cabeçalho das sub-telas FIXO no topo durante a rolagem: nas telas de
      seleção (heróis, habilidades, aprimoramentos) a lista é longa, então
@@ -170,27 +170,29 @@
      lá em cima. O fundo cobre o conteúdo que passa por baixo dele. */
   .screen-head{position:sticky;top:calc(-1 * var(--card-pad));z-index:3;display:flex;align-items:center;gap:10px;margin:calc(-1 * var(--card-pad)) calc(-1 * var(--card-pad)) 8px;padding:var(--card-pad) var(--card-pad) 8px;background:rgba(10,14,22,.97);border-bottom:1px solid var(--line);border-radius:16px 16px 0 0}
   .back-btn{width:38px;height:38px;min-height:38px;flex:0 0 auto;border-radius:10px;border:1px solid var(--line);background:#0d1320;color:var(--ink);font-size:16px}
-  .screen-head h2{font-family:"Chakra Petch";font-size:clamp(21px,4.5vw,28px);margin:0;text-transform:uppercase;letter-spacing:.03em;line-height:1}
+  .screen-head h2{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-size:clamp(21px,4.5vw,28px);margin:0;text-transform:uppercase;letter-spacing:.03em;line-height:1}
   .screen-head p{margin:2px 0 0;color:var(--muted);font-size:12px;line-height:1.35}
   .save-list{display:flex;flex-direction:column;gap:7px;margin:10px 0}
   .save-item{background:#0d1320;border:1px solid var(--line);border-radius:11px;padding:10px}
   .save-item-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
-  .save-item b{font-family:"Chakra Petch";font-size:13.5px;display:block;line-height:1.2}
+  .save-item b{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-size:13.5px;display:block;line-height:1.2}
   .save-item .meta{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.4}
   .save-item .meta strong{color:var(--ink)}
   .save-actions{display:flex;gap:6px;margin-top:8px}
   .save-actions button{flex:1;border-radius:9px;padding:7px;font-weight:700;font-size:12.5px;min-height:36px}
-  .btn-load{background:var(--amber);border:none;color:#1a1000;font-family:"Chakra Petch";letter-spacing:.03em}
+  .btn-load{background:var(--amber);border:none;color:#1a1000;font-family:"Chakra Petch","Inter",system-ui,sans-serif;letter-spacing:.03em}
   .btn-del{background:transparent;border:1px solid rgba(255,59,78,.55);color:#ff8a96}
   .btn-del.confirm{background:#ff3b4e;border-color:#ff3b4e;color:#fff}
   .empty-box{border:1.5px dashed #26334a;border-radius:11px;padding:16px 12px;text-align:center;color:var(--muted)}
-  .empty-box b{color:var(--ink);display:block;font-family:"Chakra Petch";font-size:14px;margin-bottom:4px}
+  .empty-box b{color:var(--ink);display:block;font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-size:14px;margin-bottom:4px}
   .field{margin:10px 0 4px}
   .field label{display:block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
   .field input{width:100%;background:#0d1320;border:1px solid var(--line);border-radius:10px;color:var(--ink);padding:9px 12px;font-size:14px;font-family:inherit}
   .field input:focus{outline:2px solid rgba(255,176,32,.6);border-color:var(--amber)}
   .save-feedback{display:none;margin-top:8px;background:rgba(46,224,111,.12);border:1px solid rgba(46,224,111,.4);color:#a7f3c7;border-radius:10px;padding:8px 10px;font-size:12.5px;font-weight:600;text-align:center}
   .save-feedback.on{display:block}
+  .save-feedback.err{background:rgba(255,59,78,.12);border-color:rgba(255,59,78,.5);color:#ffb3ba}
+  .save-error{background:rgba(255,59,78,.12);border:1px solid rgba(255,59,78,.5);color:#ffb3ba;border-radius:10px;padding:8px 10px;font-size:12.5px;font-weight:600;text-align:center;margin-bottom:8px}
   .settings-list{display:flex;flex-direction:column;gap:7px;margin:10px 0}
   .setting-row{display:flex;align-items:center;gap:9px;background:#0d1320;border:1px solid var(--line);border-radius:11px;padding:9px 11px}
   .setting-row .st{flex:1}
@@ -203,7 +205,7 @@
      Uma aba para cada opção (Herói, Dificuldade, Mapa, Habilidade,
      Aprimoramentos, Arsenal e Resumo): só o conteúdo da aba aberta
      aparece — o mapa mora na aba dele, não fica preso no topo. */
-  .step-title{font-family:"Chakra Petch";font-size:16px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;margin:0 0 2px}
+  .step-title{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-size:16px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;margin:0 0 2px}
   .step-hint{color:var(--muted);font-size:12px;line-height:1.4;margin:0 0 8px}
   .step-hint strong{color:var(--ink)}
   .sum-row{display:flex;gap:9px;align-items:center;background:#0d1320;border:1px solid var(--line);border-radius:11px;padding:8px 10px;margin-bottom:6px;text-align:left}
@@ -213,7 +215,7 @@
   .sum-row span{display:block;font-size:11.5px;color:var(--muted);line-height:1.35;margin-top:1px}
   .sum-edit{flex:0 0 auto;background:transparent;border:1px solid var(--line);color:#ffd27a;border-radius:9px;padding:6px 9px;font-weight:700;font-size:11.5px;min-height:32px}
   .tabs-bar{display:flex;flex-wrap:wrap;gap:4px;background:#0d1320;border:1px solid var(--line);border-radius:10px;padding:4px;margin:8px 0 7px}
-  .tab-btn{flex:1 1 auto;border:none;background:transparent;color:var(--muted);border-radius:8px;padding:6px 8px;font-weight:700;font-size:12px;font-family:"Chakra Petch";letter-spacing:.02em;min-height:34px;white-space:nowrap}
+  .tab-btn{flex:1 1 auto;border:none;background:transparent;color:var(--muted);border-radius:8px;padding:6px 8px;font-weight:700;font-size:12px;font-family:"Chakra Petch","Inter",system-ui,sans-serif;letter-spacing:.02em;min-height:34px;white-space:nowrap}
   .tab-btn.sel{background:linear-gradient(180deg,var(--amber),var(--amber2));color:#1a1000}
   .tab-panel{text-align:left}
   .tab-panel .arsenal-title:first-child{margin-top:2px}
@@ -234,8 +236,8 @@
      (Antes os três ficavam numa fileira a 322px do rodapé — o dobro da
      distância — e a recarga ainda mais longe, à esquerda.) */
   #btnReload{right:calc(32px + 124px * var(--stick-scale));bottom:calc(65px + 62px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:54px;height:54px}
-  #btnRoll{right:20px;bottom:calc(92px + 138px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:calc(70px * var(--hud-scale));height:calc(70px * var(--hud-scale));border-color:rgba(34,211,238,.6);background:rgba(8,30,40,.82);font-size:12px;font-family:"Chakra Petch";font-weight:700;line-height:1.1;overflow:hidden}
-  #btnAbility{right:102px;bottom:calc(80px + 124px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:calc(66px * var(--hud-scale));height:calc(66px * var(--hud-scale));border-color:rgba(255,176,32,.65);background:rgba(40,28,4,.85);font-size:12px;font-family:"Chakra Petch";font-weight:700;line-height:1.1;overflow:hidden}
+  #btnRoll{right:20px;bottom:calc(92px + 138px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:calc(70px * var(--hud-scale));height:calc(70px * var(--hud-scale));border-color:rgba(34,211,238,.6);background:rgba(8,30,40,.82);font-size:12px;font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-weight:700;line-height:1.1;overflow:hidden}
+  #btnAbility{right:102px;bottom:calc(80px + 124px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:calc(66px * var(--hud-scale));height:calc(66px * var(--hud-scale));border-color:rgba(255,176,32,.65);background:rgba(40,28,4,.85);font-size:12px;font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-weight:700;line-height:1.1;overflow:hidden}
   /* Recarga dentro do próprio botão: preenchimento de baixo para cima.
      Enquanto enche, o botão fica esmaecido/desbotado; cheio, volta a
      cor viva com brilho na borda. A altura da .cd-fill é a % de recarga. */
@@ -263,7 +265,7 @@
     .diff{padding:6px 8px}
   }
   .ab-card{text-align:left;background:#0d1320;border:1px solid var(--line);border-radius:11px;padding:9px 10px;color:var(--ink)}
-  .ab-card b{font-family:"Chakra Petch";font-size:13px;display:flex;gap:8px;align-items:center}
+  .ab-card b{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-size:13px;display:flex;gap:8px;align-items:center}
   .ab-card span{font-size:11.5px;color:var(--muted);line-height:1.35;display:block;margin-top:3px}
   .ab-card small{color:var(--amber);font-weight:700;font-size:10px;letter-spacing:.06em;text-transform:uppercase}
   .ab-card.sel{border-color:var(--amber);background:rgba(255,176,32,.12)}
@@ -275,7 +277,7 @@
   .up-row{display:flex;align-items:center;gap:8px;background:#0d1320;border:1px solid var(--line);border-radius:10px;padding:7px 9px}
   .up-row .up-info{flex:1}.up-row b{font-size:12.5px;display:block}.up-row span{font-size:11px;color:var(--muted);display:block;margin-top:1px;line-height:1.35}
   .up-pips{display:flex;gap:4px;margin-top:4px}.up-pips i{width:16px;height:5px;border-radius:99px;background:#22314a;display:block}.up-pips i.on{background:var(--amber)}
-  .up-btn{flex:0 0 auto;background:var(--amber);border:none;color:#1a1000;font-weight:800;border-radius:9px;padding:7px 9px;font-family:"Chakra Petch";font-size:12px;min-width:72px;min-height:36px}
+  .up-btn{flex:0 0 auto;background:var(--amber);border:none;color:#1a1000;font-weight:800;border-radius:9px;padding:7px 9px;font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-size:12px;min-width:72px;min-height:36px}
   .up-btn:disabled{opacity:.4;cursor:not-allowed}
   .points-pill{display:inline-flex;background:rgba(255,176,32,.14);border:1px solid rgba(255,176,32,.4);color:#ffd27a;border-radius:99px;padding:3px 9px;font-weight:700;font-size:12px}
   /* Barra do boss COMPACTA no canto superior direito (onde ficava o
@@ -285,7 +287,7 @@
      killfeed caber logo abaixo dela. */
   #bossHud{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));right:12px;left:auto;transform:none;width:220px;display:none;background:rgba(30,4,10,.88);border:1px solid rgba(255,59,78,.55);border-radius:12px;padding:7px 10px}
   #bossHud.on{display:block}
-  #bossHud .bname{font-family:"Chakra Petch";font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12px;color:#ffb3ba;display:flex;justify-content:space-between}
+  #bossHud .bname{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12px;color:#ffb3ba;display:flex;justify-content:space-between}
   #bossHud .bname span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #bossHpTxt{flex:0 0 auto;margin-left:8px}
   #bossBarWrap{height:8px;background:#2a1218;border-radius:99px;overflow:hidden;margin-top:5px}
@@ -312,15 +314,15 @@
   #hpRing{stroke:#2ee06f;stroke-linecap:round;transition:stroke-dashoffset .18s,stroke .18s}
   #arRing{stroke:#22d3ee;stroke-linecap:round;transition:stroke-dashoffset .18s}
   .vitals-pills{position:absolute;left:50%;bottom:-4px;transform:translate(-50%,50%);display:flex;gap:6px}
-  .vp{display:inline-flex;align-items:center;gap:4px;background:rgba(5,8,13,.85);border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:2px 9px;font-family:"Chakra Petch";font-weight:700;font-size:12.5px;line-height:1.35;white-space:nowrap}
+  .vp{display:inline-flex;align-items:center;gap:4px;background:rgba(5,8,13,.85);border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:2px 9px;font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-weight:700;font-size:12.5px;line-height:1.35;white-space:nowrap}
   .vp i{font-style:normal;font-size:11px}
   .vp.hp{color:#7bf0a8}.vp.hp.low{color:#ff8a96;border-color:rgba(255,59,78,.55)}
   .vp.ar{color:#7dd7f5}
   .vitals-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:rgba(5,8,13,.55);border-radius:50%;margin:22px}
-  .vitals-center b{font-family:"Chakra Petch";font-size:30px;line-height:1;color:#7bf0a8}
+  .vitals-center b{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-size:30px;line-height:1;color:#7bf0a8}
   .vitals-center b.low{color:#ff5c6e}
   .vitals-center span{font-size:9.5px;letter-spacing:.14em;color:var(--muted);font-weight:700;margin-top:2px}
-  .vitals-center small{font-size:11.5px;color:#7dd7f5;font-weight:700;margin-top:3px;font-family:"Chakra Petch"}
+  .vitals-center small{font-size:11.5px;color:#7dd7f5;font-weight:700;margin-top:3px;font-family:"Chakra Petch","Inter",system-ui,sans-serif}
   /* === Mapas / Mundo e Imersão === */
   #mapBanner{position:absolute;top:calc(232px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);background:rgba(5,8,13,.78);border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:5px 13px;font-size:12px;font-weight:700;letter-spacing:.04em;display:none;white-space:nowrap;pointer-events:none}
   #hearIndicator{position:absolute;left:50%;bottom:calc(108px + 88px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));transform:translateX(-50%);display:none;align-items:center;gap:7px;background:rgba(5,8,13,.82);border:1px solid rgba(34,211,238,.45);color:#a5f3fc;border-radius:99px;padding:6px 12px;font-size:12px;font-weight:700;pointer-events:none;white-space:nowrap}
@@ -337,19 +339,19 @@
   .hero-dots i{width:8px;height:8px;border-radius:50%;background:#2b3a52;display:block}
   .hero-dots i.on{background:var(--amber)}
   .hero-detail{flex:1;min-width:0;width:100%}
-  .hero-detail h4{font-family:"Chakra Petch";font-size:20px;margin:0;text-transform:uppercase;letter-spacing:.03em}
+  .hero-detail h4{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-size:20px;margin:0;text-transform:uppercase;letter-spacing:.03em}
   .hero-detail .hero-passive{font-size:12.5px;color:var(--muted);line-height:1.45;margin:4px 0 10px}
   .hstat{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:11.5px}
   .hstat b{width:86px;flex:0 0 auto;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
   .hstat .bar{flex:1;height:7px;background:#22314a;border-radius:99px;overflow:hidden}
   .hstat .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--teal),var(--green));border-radius:99px}
-  .hstat span{width:52px;text-align:right;font-weight:700;font-family:"Chakra Petch";font-size:12px}
+  .hstat span{width:52px;text-align:right;font-weight:700;font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-size:12px}
   .hero-ability{margin-top:12px;background:rgba(255,176,32,.09);border:1px solid rgba(255,176,32,.4);border-radius:11px;padding:9px 11px}
-  .hero-ability b{font-family:"Chakra Petch";font-size:13px;display:block}
+  .hero-ability b{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-size:13px;display:block}
   .hero-ability span{font-size:12px;color:var(--muted);line-height:1.4;display:block;margin-top:2px}
   .hero-ability small{color:var(--amber);font-weight:700;font-size:10px;letter-spacing:.07em;text-transform:uppercase}
   .coffee{margin-top:12px;background:rgba(255,176,32,.07);border:1px solid rgba(255,176,32,.4);border-radius:11px;padding:11px 12px;font-size:12.5px;line-height:1.45;color:var(--ink)}
-  .coffee b{display:block;font-family:"Chakra Petch";margin-bottom:3px}
+  .coffee b{display:block;font-family:"Chakra Petch","Inter",system-ui,sans-serif;margin-bottom:3px}
   .coffee span{display:block;color:var(--muted);margin-bottom:8px}
   .coffee .ghost{margin-top:0}
   /* === Recompensas: skins e conquistas === */

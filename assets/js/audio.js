@@ -1,9 +1,10 @@
 /* Last Echo — ÁUDIO (módulo): sons sintetizados via WebAudio (tiros, passos
    usam noise/beep daqui). Compressor master, buffer de ruído único e
    throttle por tipo de som — Fase 1 de performance, sem mudança de timbre. */
+import { dbgWarn } from './systems/save.js'; // erros de áudio viram warn em modo debug (le_debug='1')
 /* ============ AUDIO (sintetizado) ============ */
 let AC=null;
-function audio(){ if(settings && settings.sound===false) return null; if(!AC){ try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){} } if(AC&&AC.state==='suspended')AC.resume(); return AC; }
+function audio(){ if(settings && settings.sound===false) return null; if(!AC){ try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){ dbgWarn('audio: AudioContext falhou',e); } } if(AC&&AC.state==='suspended')AC.resume(); return AC; }
 /* Saída master: TODOS os efeitos passam por um DynamicsCompressorNode
    antes do destino — com vários bots atirando juntos, sem ele a soma
    dos ganhos estoura (clipping/distorção). Criado uma vez por contexto. */
@@ -14,7 +15,7 @@ function masterOut(ac){
     const comp=ac.createDynamicsCompressor();
     comp.threshold.value=-18; comp.knee.value=24; comp.ratio.value=8; comp.attack.value=.003; comp.release.value=.25;
     comp.connect(ac.destination); ac._masterOut=comp; return comp;
-  }catch(e){ return ac.destination; }
+  }catch(e){ dbgWarn('audio: masterOut falhou',e); return ac.destination; }
 }
 /* Buffer de ruído branco ÚNICO por contexto (1s), gerado na primeira
    utilização e reutilizado por todos os sons de ruído (tiros, passos,
@@ -26,7 +27,7 @@ function getNoiseBuf(ac){
     const len=ac.sampleRate|0, buf=ac.createBuffer(1,len,ac.sampleRate), d=buf.getChannelData(0);
     for(let i=0;i<len;i++) d[i]=Math.random()*2-1;
     ac._noiseBuf=buf; return buf;
-  }catch(e){ return null; }
+  }catch(e){ dbgWarn('audio: getNoiseBuf falhou',e); return null; }
 }
 /* Throttle por tipo de som: em cadência alta (SMG/fuzil, vários bots),
    o mesmo efeito repetido a cada poucos ms só gasta CPU de áudio e
@@ -43,7 +44,7 @@ function noise(dur,vol,freq,type){
   const src=ac.createBufferSource(); src.buffer=buf;
   const f=ac.createBiquadFilter(); f.type=type||'lowpass'; f.frequency.value=freq||1200;
   const g=ac.createGain(); g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+dur);
-  src.connect(f); f.connect(g); g.connect(masterOut(ac)); src.start(); try{ src.stop(t+dur+.05); }catch(e){}
+  src.connect(f); f.connect(g); g.connect(masterOut(ac)); src.start(); try{ src.stop(t+dur+.05); }catch(e){ dbgWarn('audio: src.stop falhou',e); }
 }
 function beep(freq,dur,vol,type){
   const ac=audio(); if(!ac)return; const t=ac.currentTime;

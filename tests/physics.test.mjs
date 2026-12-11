@@ -1,0 +1,100 @@
+/* Last Echo — testes (Node, sem framework): physics.js, save.js,
+   validateSaveRecord/migrateSaveRecord, rng.js e paridade dos dois
+   renderers. Rodar com:  node --test tests/*.test.mjs
+   (Node 18+; usa só o runner embutido node:test.) */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+/* O jogo publica tudo em globalThis (módulos ES com globais
+   compartilhados); os testes fazem o mesmo: definem os globais que
+   cada módulo espera antes de importar. */
+globalThis.clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+globalThis.WORLD = { w: 2600, h: 1900 };
+globalThis.walls = [];
+globalThis.crates = [];
+globalThis.steamClouds = [];
+
+const phys = await import('../assets/js/engine/physics.js');
+
+function wall(x, y, w, h) { return { x, y, w, h }; }
+
+describe('physics: solidAt / solidsInRect / losBlocked', () => {
+  it('solidAt acha a parede que contém o ponto e devolve null fora', () => {
+    globalThis.walls = [wall(100, 100, 50, 50)];
+    globalThis.crates = [];
+    globalThis.solidsCache = null;
+    phys.buildWallGrid();
+    assert.equal(phys.solidAt(120, 120, 2), globalThis.walls[0]);
+    assert.equal(phys.solidAt(10, 10, 2), null);
+    assert.equal(phys.solidAt(149, 149, 2), globalThis.walls[0]);
+    assert.equal(phys.solidAt(160, 160, 2), null); // fora do alcance do raio
+  });
+  it('solidsInRect só traz os sólidos do retângulo pedido', () => {
+    globalThis.walls = [wall(0, 0, 50, 50), wall(1000, 1000, 50, 50), wall(2000, 0, 50, 50)];
+    globalThis.crates = [];
+    globalThis.solidsCache = null;
+    phys.buildWallGrid();
+    const out = [];
+    phys.solidsInRect(0, 0, 60, 60, out);
+    assert.equal(out.length, 1);
+    assert.equal(out[0], globalThis.walls[0]);
+  });
+  it('losBlocked: segmento que cruza a parede é bloqueado; livre passa', () => {
+    globalThis.walls = [wall(100, 90, 20, 20)];
+    globalThis.crates = [];
+    globalThis.solidsCache = null;
+    phys.buildWallGrid();
+    assert.equal(phys.losBlocked(0, 100, 200, 100), true);
+    assert.equal(phys.losBlocked(0, 0, 200, 0), false);
+    assert.equal(phys.losBlocked(0, 100, 50, 100), false);
+  });
+});
+
+describe('physics: collide', () => {
+  it('empurra a entidade para fora da parede e prende no mundo', () => {
+    globalThis.walls = [wall(100, 100, 100, 100)];
+    globalThis.crates = [];
+    globalThis.solidsCache = null;
+    phys.buildWallGrid();
+    const e = { x: 105, y: 150, r: 10 };
+    phys.collide(e);
+    assert.ok(e.x <= 100 - 10 + 0.01 || e.y <= 100 - 10 + 0.01 || e.x >= 200 + 10 - 0.01 || e.y >= 200 + 10 - 0.01,
+      `entidade ainda dentro da parede: ${e.x},${e.y}`);
+    const e2 = { x: -50, y: -50, r: 10 };
+    phys.collide(e2);
+    assert.equal(e2.x, 10);
+    assert.equal(e2.y, 10);
+  });
+});
+
+describe('physics: grid dinâmico (balas)', () => {
+  it('dynNear só traz entidades próximas; longe fica de fora', () => {
+    const bots = [
+      { x: 100, y: 100, r: 15, dead: false },
+      { x: 500, y: 500, r: 15, dead: false },
+      { x: 110, y: 105, r: 15, dead: true },
+    ];
+    const props = [{ x: 105, y: 95, r: 16, type: 'breaker' }];
+    phys.dynBuild(bots, props);
+    const out = [];
+    phys.dynNear(phys.dynBots, 100, 100, 48, out);
+    assert.equal(out.length, 2); // o vivo perto e o morto perto (o filtro de dead é de quem chama)
+    assert.ok(out.includes(bots[0]));
+    const outP = [];
+    phys.dynNear(phys.dynProps, 100, 100, 48, outP);
+    assert.equal(outP.length, 1);
+    assert.equal(outP[0], props[0]);
+    const outFar = [];
+    phys.dynNear(phys.dynBots, 2000, 2000, 48, outFar);
+    assert.equal(outFar.length, 0);
+  });
+});
+
+describe('physics: segRect/segSeg', () => {
+  it('segmento dentro do retângulo e segmento que cruza a borda', () => {
+    assert.equal(phys.segRect(0, 0, 10, 10, wall(2, 2, 4, 4)), true);
+    assert.equal(phys.segRect(0, 0, 10, 0, wall(100, 100, 10, 10)), false);
+    assert.equal(phys.segSeg(0, 0, 10, 10, 0, 10, 10, 0), true);
+    assert.equal(phys.segSeg(0, 0, 10, 0, 0, 5, 10, 5), false);
+  });
+});

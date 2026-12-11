@@ -583,9 +583,16 @@ function tutorialUpdate(dt){
   }
 }
 function showHit(){ const h=document.getElementById('hitmark'); h.style.opacity=1; h.style.transition='none'; requestAnimationFrame(()=>{ h.style.transition='opacity .25s'; h.style.opacity=0; }); sfx.hit(); }
-function feed(txt){ const f=document.getElementById('killfeed'); const d=document.createElement('div'); d.className='kf'; d.textContent=txt; f.appendChild(d); setTimeout(()=>d.remove(),2700); while(f.children.length>4)f.firstChild.remove(); }
+/* Timer do banner guardado: um banner novo cancela o anterior (antes,
+   o timer do primeiro escondia o segundo antes da hora) e a pausa ou
+   troca de tela cancela o pendente via clearBanner(). */
+let _bannerTimer=null;
+function clearBanner(){ if(_bannerTimer){ clearTimeout(_bannerTimer); _bannerTimer=null; } const b=document.getElementById('banner'); if(b) b.style.display='none'; }
+function feed(txt){ const f=document.getElementById('killfeed'); const d=document.createElement('div'); d.className='kf'; d.textContent=txt; f.appendChild(d); d._t=setTimeout(()=>d.remove(),2700); while(f.children.length>4)f.firstChild.remove(); }
+/* Cancela os timers do feed e limpa a lista (pausa/troca de tela). */
+function clearFeed(){ const f=document.getElementById('killfeed'); if(!f) return; for(const d of f.children){ if(d._t) clearTimeout(d._t); } f.innerHTML=''; }
 function spawnParts(x,y,n,color,spd,life){ if(parts.length>240){ const ex=parts.splice(0,parts.length-240); for(const ep of ex) releasePart(ep); } for(let i=0;i<n;i++){ const a=rand(0,TAU),s=rand(spd*.3,spd); const p=obtainPart(); p.x=x; p.y=y; p.vx=Math.cos(a)*s; p.vy=Math.sin(a)*s; p.ttl=rand(life*.5,life); p.max=life; p.color=color; p.size=rand(1.5,3.4); parts.push(p); } }
-function showBanner(h,p){ const b=document.getElementById('banner'); document.getElementById('bannerH').textContent=h; document.getElementById('bannerP').textContent=p; b.style.display='block'; setTimeout(()=>b.style.display='none',2400); }
+function showBanner(h,p){ const b=document.getElementById('banner'); document.getElementById('bannerH').textContent=h; document.getElementById('bannerP').textContent=p; b.style.display='block'; if(_bannerTimer) clearTimeout(_bannerTimer); _bannerTimer=setTimeout(()=>{ _bannerTimer=null; b.style.display='none'; },2400); }
 
 /* ============ PLAYER ============ */
 /* ============ DISPARO AUTOMÁTICO ============
@@ -739,7 +746,12 @@ function applyPickup(p){
 }
 
 /* ============ LOOP ============ */
-function update(dt){
+/* ============ LOOP ============ */
+/* update() dividido (antes eram ~130 linhas misturando timers, som,
+   objetivos, balas e efeitos): cada parte virou uma função com um
+   único assunto, chamada na MESMA ordem de antes — sem mudar
+   comportamento. */
+function updateTimers(dt){
   if(missionStats) missionStats.time+=dt; // tempo da missão (pausa não conta: update só roda em play)
   // REPLAY TÁTICO: amostra a posição do jogador ~1x por segundo.
   if(player && !player.dead && missionReplay){
@@ -752,9 +764,12 @@ function update(dt){
   // Nuvens de vapor: 8s bloqueando a visão dos dois lados, depois dissipam
   if(typeof steamClouds!=='undefined') for(let i=steamClouds.length-1;i>=0;i--){ steamClouds[i].ttl-=dt*1000; if(steamClouds[i].ttl<=0) swapPop(steamClouds,i); }
   if(typeof mapProps!=='undefined') for(const p of mapProps) p.bob+=dt*3;
-  tutorialUpdate(dt);
-  playerUpdate(dt);
-  for(const b of bots) botUpdate(b,dt);
+}
+let _hearEls=null;
+/* Indicador de passos: getElementById cacheado (mesmo padrão do
+   _hudText) — antes eram duas buscas no DOM por frame. */
+function hearEls(){ if(!_hearEls) _hearEls={hi:document.getElementById('hearIndicator'),ht:document.getElementById('hearTxt')}; return _hearEls; }
+function updateAudioCues(dt){
   // === Passos audíveis + indicador de proximidade ===
   // Bot andando perto faz som mesmo FORA do cone; o indicador mostra
   // a direção geral. Bot parado ou morto não faz barulho.
@@ -778,7 +793,7 @@ function update(dt){
       }
       if(d<nearestD){ nearestD=d; nearest=b; nearestDx=b.x-player.x; }
     }
-    const hi=document.getElementById('hearIndicator'), ht=document.getElementById('hearTxt');
+    const {hi,ht}=hearEls();
     if(hi && ht){
       const inView = nearest ? enemyInView(nearest) : false;
       if(nearest && nearestD<300 && !inView && state==='play'){
@@ -795,6 +810,8 @@ function update(dt){
     }
   }
   for(let i=footstepRipples.length-1;i>=0;i--){ const r=footstepRipples[i]; r.ttl-=dt*1000; r.r+=dt*46; if(r.ttl<=0) swapPop(footstepRipples,i); }
+}
+function updateMissionTimers(dt){
   // Modificador Sem Colete: colete fica zerado a missão/onda inteira
   if(hasModifier('novest') && player && player.armor>0) player.armor=0;
   // Sobrevivência: contagem entre ondas
@@ -817,6 +834,11 @@ function update(dt){
     }
   }
   for(const ci of collectItems) ci.bob+=dt*3;
+}
+function updateBullets(dt){
+  /* Grid do frame (physics.js): cada bala consulta só os bots e
+     props próximos, em vez de varrer todos por bala. */
+  dynBuild(bots, typeof mapProps!=='undefined'?mapProps:[]);
   // balas
   for(let i=bullets.length-1;i>=0;i--){ const bl=bullets[i];
     const prevX=bl.x, prevY=bl.y;
@@ -825,7 +847,9 @@ function update(dt){
     // Objetos táticos: tiro em tubulação/extintor solta o vapor; tiro no
     // disjuntor desliga a ala (o toque e o EMP do Lince fazem o mesmo).
     if(!dead && typeof mapProps!=='undefined'){
-      for(const p of mapProps){
+      /* Só os props próximos (grid do frame) — antes, TODOS por bala. */
+      const near=dynNear(dynProps,bl.x,bl.y,48,_dynOut);
+      for(const p of near){
         if(Math.hypot(p.x-bl.x,p.y-bl.y)<p.r+3){
           if(p.type==='steam'){ if(triggerSteam(p)) dead=true; }
           else if(p.type==='breaker'){ if(triggerBreaker(p,false)) dead=true; }
@@ -843,7 +867,7 @@ function update(dt){
       if(dead) hitWall=true;
     }
     if(!dead){
-      if(bl.from==='p'){ for(const b of bots){ if(!b.dead && Math.hypot(b.x-bl.x,b.y-bl.y)<b.r+3){ if(missionStats) missionStats.hits++; damage(b,bl.dmg,true,bl.wk); dead=true; break; } } }
+      if(bl.from==='p'){ const near=dynNear(dynBots,bl.x,bl.y,48,_dynOut); for(const b of near){ if(!b.dead && Math.hypot(b.x-bl.x,b.y-bl.y)<b.r+3){ if(missionStats) missionStats.hits++; damage(b,bl.dmg,true,bl.wk); dead=true; break; } } }
       else if(!player.dead && Math.hypot(player.x-bl.x,player.y-bl.y)<player.r+3){ damageDirWorld=Math.atan2(-bl.vy,-bl.vx); damage(player,bl.dmg,false); dead=true; }
     }
     if(dead){ if(bl.expl) explodeAt(bl.x,bl.y,bl.expl.r,bl.expl.dmg,bl.from==='p',bl.wk);
@@ -854,6 +878,8 @@ function update(dt){
       else spawnParts(bl.x,bl.y,2,'#ffd27a',90,140);
       swapPop(bullets,i); releaseBullet(bl); }
   }
+}
+function updateFx(dt){
   // Rastros de tiro: avançam na velocidade da bala e somem em ~70ms
   for(let i=tracers.length-1;i>=0;i--){ const t=tracers[i]; t.x+=t.vx*dt; t.y+=t.vy*dt; t.ttl-=dt*1000; if(t.ttl<=0) swapPop(tracers,i); }
   for(let i=parts.length-1;i>=0;i--){ const p=parts[i]; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vx*=.92; p.vy*=.92; p.ttl-=dt*1000; if(p.ttl<=0){ swapPop(parts,i); releasePart(p); } }
@@ -861,7 +887,16 @@ function update(dt){
   for(let i=floaters.length-1;i>=0;i--){ floaters[i].ttl-=dt*1000; floaters[i].y-=22*dt; if(floaters[i].ttl<=0) swapPop(floaters,i); }
   for(const p of pickups){ p.bob+=dt*3; if(p.lockT>0) p.lockT-=dt*1000; }
   for(let i=grenades.length-1;i>=0;i--){ const g=grenades[i]; g.x+=g.vx*dt; g.y+=g.vy*dt; g.vx*=.96; g.vy*=.96; g.fuse-=dt*1000; if(solidAt(g.x,g.y,4)){ g.vx*=-.4; g.vy*=-.4; }
-    if(g.fuse<=0){ explodeAt(g.x,g.y,105,g.fromPlayer?95:38,g.fromPlayer,g.fromPlayer?'granada':null); swapPop(grenades,i); } }
+    if(g.fuse<=0){ explodeAt(g.x,g.y,105,g.fromPlayer?95:38,g.fromPlayer,g.fromPlayer?'granada':null); swapPop(grenades,i); } }}
+function update(dt){
+  updateTimers(dt);
+  tutorialUpdate(dt);
+  playerUpdate(dt);
+  for(const b of bots) botUpdate(b,dt);
+  updateAudioCues(dt);
+  updateMissionTimers(dt);
+  updateBullets(dt);
+  updateFx(dt);
 }
 
 /* ============ HUD / FLUXO ============ */
@@ -954,5 +989,5 @@ setInterval(()=>{ if(state==='play') updateHUD(); },200);
 /* Publica a API deste módulo para os demais (telas, IA, renderer, controls)
    e arranca o loop principal (engine/loop.js: rAF + dt com clamp de 0.05 +
    pausa automática ao trocar de aba). */
-Object.assign(globalThis,{snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,spawnParts,showBanner,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,syncCooldownButtons,updateHUD});
+Object.assign(globalThis,{snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
 startLoop(update, draw);

@@ -1,6 +1,7 @@
 /* Last Echo — MAPA (módulo): temas, geração procedural do mapa, caixas de
    loot, passos dos bots e miniaturas das armas. A física (colisão contra o
    grid espacial e raycasting de visão/tiro) vive em engine/physics.js. */
+import { setRng, mulberry32 } from './engine/rng.js';
 /* ============ MUNDO E IMERSÃO: MAPAS, PASSOS E LOOT ============
    3 temas de mapa, cada um com paleta, piso, paredes e obstáculos
    próprios. O jogador escolhe o mapa inicial; as missões seguintes
@@ -227,14 +228,14 @@ function unlockKeycardDoor(){
 
 function genMap(themeId, seedStr){
   solidsCache=null;
-  // Seed opcional (Contrato Diário): troca Math.random por um gerador
-  // determinístico (mulberry32 a partir do hash da data) SÓ durante
-  // esta geração — o resto do jogo continua aleatório como sempre.
-  let _origRandom=null, _seedState=0;
-  if(seedStr){ _origRandom=Math.random; _seedState=hashSeedStr(seedStr)||1;
-    Math.random=function(){ _seedState|=0; _seedState=(_seedState+0x6D2B79F5)|0; let t=Math.imul(_seedState^(_seedState>>>15),1|_seedState); t=(t+Math.imul(t^(t>>>7),61|t))^t; return ((t^(t>>>14))>>>0)/4294967296; };
-  }
-  const _restoreRandom=()=>{ if(_origRandom){ Math.random=_origRandom; _origRandom=null; } };
+  // Seed opcional (Contrato Diário): instala um gerador determinístico
+  // (mulberry32 a partir do hash da data) SÓ durante esta geração,
+  // dentro de try/finally — o resto do jogo continua aleatório como
+  // sempre, e o Math.random global nunca é tocado (antes ele era
+  // substituído e só restaurado no fim: uma exceção no meio deixava
+  // o jogo inteiro com random determinístico).
+  if(seedStr) setRng(mulberry32(hashSeedStr(seedStr)||1));
+  try{
   const theme=MAP_THEMES[themeId]||MAP_THEMES.galpao;
   // Tamanho procedural: cada mapa nasce com dimensões um pouco diferentes
   WORLD.w=randi(23,28)*100; WORLD.h=randi(17,20)*100;
@@ -257,14 +258,14 @@ function genMap(themeId, seedStr){
   // Densidade procedural: estilo sorteado muda quantas paredes o mapa tem
   const densBonus = procStyle===1?8 : procStyle===2?-5 : 0;
   if(themeId==='lab'){
-    while(walls.length<42+densBonus && tries<700){ tries++; const horiz=Math.random()<.5, len=rand(150,360), x=rand(110,WORLD.w-110-(horiz?len:T)), y=rand(110,WORLD.h-110-(horiz?T:len)); tryWall(x,y,horiz?len:T,horiz?T:len,44); }
+    while(walls.length<42+densBonus && tries<700){ tries++; const horiz=rand(0,1)<.5, len=rand(150,360), x=rand(110,WORLD.w-110-(horiz?len:T)), y=rand(110,WORLD.h-110-(horiz?T:len)); tryWall(x,y,horiz?len:T,horiz?T:len,44); }
   } else if(themeId==='rua'){
     while(walls.length<30+densBonus && tries<500){ tries++;
-      if(Math.random()<.42){ const w=rand(180,340), h=rand(120,240), x=rand(110,WORLD.w-110-w), y=rand(110,WORLD.h-110-h); tryWall(x,y,w,h,70); }
-      else { const horiz=Math.random()<.5, len=rand(200,460), x=rand(110,WORLD.w-110-(horiz?len:T)), y=rand(110,WORLD.h-110-(horiz?T:len)); tryWall(x,y,horiz?len:T,horiz?T:len,54); }
+      if(rand(0,1)<.42){ const w=rand(180,340), h=rand(120,240), x=rand(110,WORLD.w-110-w), y=rand(110,WORLD.h-110-h); tryWall(x,y,w,h,70); }
+      else { const horiz=rand(0,1)<.5, len=rand(200,460), x=rand(110,WORLD.w-110-(horiz?len:T)), y=rand(110,WORLD.h-110-(horiz?T:len)); tryWall(x,y,horiz?len:T,horiz?T:len,54); }
     }
   } else {
-    while(walls.length<26+densBonus && tries<400){ tries++; const horiz=Math.random()<.5, len=rand(280,620), x=rand(120,WORLD.w-120-(horiz?len:T)), y=rand(120,WORLD.h-120-(horiz?T:len)); tryWall(x,y,horiz?len:T,horiz?T:len,62); }
+    while(walls.length<26+densBonus && tries<400){ tries++; const horiz=rand(0,1)<.5, len=rand(280,620), x=rand(120,WORLD.w-120-(horiz?len:T)), y=rand(120,WORLD.h-120-(horiz?T:len)); tryWall(x,y,horiz?len:T,horiz?T:len,62); }
   }
   // Estrutura central procedural: cruz, anel ou bloco — sorteada por mapa
   if(procStyle===0){ tryWall(cx-160,cy-320,320,T,40); tryWall(cx-T/2,cy-320,T,300,40); }
@@ -344,7 +345,7 @@ function genMap(themeId, seedStr){
   })();
   buildWallGrid();
   spawnMapProps(); // disjuntores + tubulações de vapor desta geração
-  _restoreRandom();
+  }finally{ setRng(null); } // devolve a fonte padrão (Math.random) sempre, mesmo com exceção
 }
 
 Object.assign(globalThis,{MAP_THEMES,MAP_ORDER,mapTheme,mapForMission,proceduralTheme,rollLootKind,spawnLootCrates,openLootCrate,playFootstep,rectFree,paintWeapon,drawWeaponThumb,genMap,spawnMapProps,triggerBreaker,triggerSteam,breakerSuppresses,spawnLockedRoom,unlockKeycardDoor});
