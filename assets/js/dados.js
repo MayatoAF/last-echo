@@ -62,7 +62,11 @@ const RARITIES={
   rara:{name:'Rara',color:'#38bdf8',dmg:1.18,mag:1.2,rof:.94,reload:.92},
   lendaria:{name:'Lendária',color:'#ffb020',dmg:1.42,mag:1.35,rof:.86,reload:.85},
 };
-function rollRarity(){ const r=Math.random(); return r<.10?'lendaria': r<.34?'rara':'comum'; }
+/* rollRarity/rollAttachment leem rngNow() (não Math.random direto):
+   fora do Contrato Diário a fonte padrão É Math.random, então o
+   comportamento não muda; dentro da geração das caixas de loot do
+   contrato (spawnLootCrates com seed) eles viram determinísticos. */
+function rollRarity(){ const r=rngNow(); return r<.10?'lendaria': r<.34?'rara':'comum'; }
 /* ============ ACESSÓRIOS DE ARMA (attachments) ============
    Além da raridade, cada arma dropada pode vir com UM acessório.
    Ele fica gravado na arma (no chão, no HUD e no save via carriedLoadout)
@@ -74,7 +78,7 @@ const ATTACHMENTS={
   extmag:{id:'extmag',name:'Carregador Estendido',icon:'🎒',desc:'+35% de capacidade do pente.'},
   quick:{id:'quick',name:'Pente Rápido',icon:'⚡',desc:'Recarga 28% mais rápida.'},
 };
-function rollAttachment(){ const r=Math.random(); if(r<.48) return 'none'; const pool=['silencer','laser','extmag','quick']; return pool[Math.floor(Math.random()*pool.length)]; }
+function rollAttachment(){ const r=rngNow(); if(r<.48) return 'none'; const pool=['silencer','laser','extmag','quick']; return pool[Math.floor(rngNow()*pool.length)]; }
 function attachmentOf(e){ if(!e) return ATTACHMENTS.none; const id=e.attachment||'none'; return ATTACHMENTS[id]||ATTACHMENTS.none; }
 function hearingRadiusFor(e){ const base=620; return (e && e.attachment==='silencer') ? Math.round(base*0.4) : base; }
 /* Cone de tiro/visão de cada arma: range = alcance do cone (e das balas),

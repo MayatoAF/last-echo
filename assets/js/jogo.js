@@ -165,7 +165,7 @@ function spawnMission(n){
       for(let i=0;i<game.collectTotal;i++){ const s=freeSpot(340); game.collectItems.push({x:s.x,y:s.y,r:13,bob:rand(0,TAU),taken:false}); }
     }
   }
-  spawnLootCrates(game.gameMode==='survival'?5:6);
+  spawnLootCrates(game.gameMode==='survival'?5:6, daily ? game.dailyConfig.seed : undefined);
   game.radiusFx=[];
   if(!game.settings.tutorialDone){ game.tutStep=0; game.tutT=0; game.tutStartAngle=game.player.angle; } else game.tutStep=-1;
   const tt0=document.getElementById('tutorialTip'); if(tt0){ tt0.classList.remove('on'); tt0.textContent=''; }
@@ -179,7 +179,7 @@ function spawnMission(n){
   if(daily){
     const dh=HEROES[game.dailyConfig.hero]||HEROES.operador;
     showBanner('📅 Contrato Diário — '+game.dailyConfig.date, dh.icon+' '+dh.name+' · '+WEAPONS[game.dailyConfig.weapon].name+' · '+mapTheme().name+(game.activeModifier?(' · '+game.activeModifier.icon+' '+game.activeModifier.name):' · Sem modificador'));
-    feed('📅 Contrato Diário '+game.dailyConfig.date+' — herói, arma e mapa travados pela seed do dia');
+    feed('📅 Contrato Diário '+game.dailyConfig.date+' — herói, arma, mapa e loot travados pela seed do dia');
   } else if(game.gameMode==='survival'){
     showBanner('🌊 Onda '+game.survivalWave+' · '+mapTheme().name, 'Sobrevivência em '+mapTheme().icon+' '+mapTheme().name+' — elimine todos os bots da onda'+(game.activeModifier?(' · '+game.activeModifier.icon+' '+game.activeModifier.name+': '+game.activeModifier.desc):''));
   } else {

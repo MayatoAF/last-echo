@@ -3,7 +3,7 @@
    grid espacial e raycasting de visão/tiro) vive em engine/physics.js. */
 import { game } from './store.js';
 
-import { setRng, mulberry32 } from './engine/rng.js';
+import { setRng, mulberry32, rngNow } from './engine/rng.js';
 /* ============ MUNDO E IMERSÃO: MAPAS, PASSOS E LOOT ============
    3 temas de mapa, cada um com paleta, piso, paredes e obstáculos
    próprios. O jogador escolhe o mapa inicial; as missões seguintes
@@ -76,14 +76,24 @@ function breakerSuppresses(bx,by){
 game.footstepRipples=[]; // {x,y,r,ttl,max}
 let lastStepSfxT=0;
 function rollLootKind(){
-  const r=Math.random();
+  const r=rngNow(); // fonte trocável: determinístico sob a seed do Contrato Diário
   if(r<.30) return 'weapon';
   if(r<.55) return 'medkit';
   if(r<.72) return 'points';
   if(r<.86) return 'ammo';
   return 'armor';
 }
-function spawnLootCrates(count){
+/* seedStr opcional (Contrato Diário): as caixas nascem sob um
+   mulberry32 derivado da seed do dia ('<seed>-loot', sequência
+   própria para não depender de quantos sorteios o genMap fez) —
+   mesmas posições e mesmo conteúdo para todos no mesmo dia.
+   try/finally restaura a fonte padrão sempre; Math.random global
+   nunca é tocado. Sem seedStr, loot aleatório como sempre.
+   Escopo contido: só a GERAÇÃO das caixas — IA, combate e drops
+   durante a partida continuam aleatórios. */
+function spawnLootCrates(count, seedStr){
+  if(seedStr) setRng(mulberry32(hashSeedStr(seedStr+'-loot')||1));
+  try{
   game.lootCrates=[];
   const n=count||6;
   for(let i=0;i<n;i++){
@@ -94,6 +104,7 @@ function spawnLootCrates(count){
     if(kind==='weapon'){ const pool=['smg','rifle','shotgun','dmr','dual','launcher','pistol']; c.weapon=pool[randi(0,pool.length-1)]; c.rarity=rollRarity(); c.attachment=rollAttachment(); }
     game.lootCrates.push(c);
   }
+  }finally{ if(seedStr) setRng(null); }
 }
 function openLootCrate(c){
   if(c.opened) return; c.opened=true;

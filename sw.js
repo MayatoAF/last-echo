@@ -14,20 +14,28 @@
    Como nunca servir cache velho após um deploy:
    - o nome do cache leva a VERSÃO abaixo; na ativação, caches com
      outro nome são apagados;
-   - <<< BUMP OBRIGATÓRIO: toda vez que um push mudar QUALQUER
-     arquivo do jogo, suba CACHE_VERSION aqui (v1 -> v2 -> ...). O
-     sw.js mudando faz o navegador instalar o SW novo, que apaga o
-     cache velho. Se esquecer o bump, o SW velho continua servindo
-     os arquivos velhos — é o único ponto frágil, e o teste
-     tests/sw.test.mjs confere a lista de arquivos, mas NÃO o bump;
-     ele depende de quem faz o push. >>>
+   - <<< BUMP OBRIGATÓRIO + TRAVA: toda vez que um push mudar
+     QUALQUER arquivo do jogo, suba CACHE_VERSION aqui (v1 -> v2
+     -> ...) E registre o novo fingerprint em tests/sw.test.mjs
+     (mapa FINGERPRINTS). O sw.js mudando faz o navegador instalar
+     o SW novo, que apaga o cache velho. Esquecer o bump não passa
+     mais despercebido: o teste de fingerprint calcula o sha256 de
+     todos os arquivos do precache e FALHA se o conteúdo mudou sem
+     bump + novo fingerprint registrado. Procedimento a cada push
+     que mudar arquivos do jogo:
+       1. suba CACHE_VERSION aqui;
+       2. atualize o fingerprint da nova versão em
+          tests/sw.test.mjs (a mensagem de falha do teste mostra o
+          fingerprint calculado, é só colar);
+       3. rode `node --test tests/*.test.mjs` e só faça push com
+          tudo verde. >>>
    - o registro em index.html chama registration.update() a cada
      carga, então o navegador checa o sw.js novo já na próxima
      visita (sem isso, ele só checaria 1x a cada 24h);
    - skipWaiting + clients.claim: o SW novo assume rápido; a página
      já aberta continua rodando o JS que já carregou (sem recarregar
      no meio do jogo) e a próxima carga pega os arquivos novos. */
-const CACHE_VERSION = 'v3'; // <<< BUMP A CADA PUSH QUE MUDAR ARQUIVOS DO JOGO
+const CACHE_VERSION = 'v4'; // <<< BUMP A CADA PUSH QUE MUDAR ARQUIVOS DO JOGO (+ fingerprint em tests/sw.test.mjs)
 const CACHE_NAME = 'last-echo-' + CACHE_VERSION;
 const ASSETS = [
   './',
