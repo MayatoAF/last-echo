@@ -162,7 +162,7 @@ function renderSaves(){
     meta.appendChild(document.createTextNode('Próxima: '));
     const st1=document.createElement('strong'); st1.textContent='Missão '+s.mission; meta.appendChild(st1);
     meta.appendChild(document.createTextNode(' · '+diffName+' · Boss: '));
-    const st2=document.createElement('strong'); st2.textContent=bossForMission(Math.max(1,(s.mission||1))).name; meta.appendChild(st2);
+    const st2=document.createElement('strong'); st2.textContent=(typeof bossEncounterFor==='function'?bossEncounterFor('campaign',Math.max(1,(s.mission||1))).displayName:bossForMission(Math.max(1,(s.mission||1))).name); meta.appendChild(st2);
     meta.appendChild(document.createElement('br'));
     meta.appendChild(document.createTextNode(Math.round(s.score||0)+' pontos · '+(s.totalKills||0)+' abates · Nv. '+(s.level||1)+' · Herói: '+heroName+' · Hab.: '+abName+' · '+upLvl+' aprimoramento(s)'));
     meta.appendChild(document.createElement('br'));

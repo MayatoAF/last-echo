@@ -370,14 +370,134 @@ const BOT_SKINS=[['#7c2d3e','#5b1f2c','#1f2937'],['#5b3a1e','#42300f','#23272f']
    paleta. */
 const KIND_OUTLINE={padrao:'#ff8a96',rusher:'#ffb020',atirador:'#22d3ee',pesado:'#ff3b4e',granadeiro:'#ff7a45',suporte:'#818cf8'};
 const KIND_OUTLINE_CB={padrao:'#e879f9',rusher:'#fbbf24',atirador:'#38bdf8',pesado:'#ff3b4e',granadeiro:'#fb923c',suporte:'#a3e635'};
+
+/* Frente 3 — transformação do boss (mesmo desenho do Pixi): VARIANTE
+   com acessório de forma próprio; FASE 2 muda cor + tamanho + forma
+   por boss + anel branco com traços. Forma além de cor (daltonismo).
+   Chamado dentro do contexto já transladado/girado do boss. */
+function drawBossExtras2d(b,bc){
+  const g=game.ctx, id=b.bossDef?b.bossDef.id:'';
+  if(b.bossTier>0){
+    g.fillStyle=bc; g.strokeStyle='rgba(255,255,255,.85)'; g.lineWidth=2;
+    if(id==='bruto'){ g.fillRect(-6,-30,16,9); g.strokeRect(-6,-30,16,9); g.fillRect(-6,21,16,9); g.strokeRect(-6,21,16,9); }
+    else if(id==='fantasma'){ g.globalAlpha*=.65; g.strokeStyle=bc; g.lineWidth=2.4;
+      g.beginPath(); g.arc(-13,0,19,0,TAU); g.stroke(); g.beginPath(); g.arc(-20,0,13,0,TAU); g.stroke(); g.globalAlpha/=0.65; }
+    else if(id==='juggernaut'){ g.beginPath(); g.moveTo(22,-22); g.lineTo(42,0); g.lineTo(22,22); g.lineTo(28,0); g.closePath(); g.fill(); g.stroke(); }
+    else if(id==='vibora'){ g.beginPath(); g.arc(-26,0,7,0,TAU); g.fill(); g.beginPath(); g.arc(-36,7,5.4,0,TAU); g.fill(); g.beginPath(); g.arc(-44,15,3.8,0,TAU); g.fill(); }
+    else if(id==='tita'){ g.fillStyle='#1f2937'; g.strokeStyle=bc;
+      g.fillRect(-26,-20,15,8); g.strokeRect(-26,-20,15,8); g.fillRect(-26,12,15,8); g.strokeRect(-26,12,15,8); }
+  }
+  if(b.phase2){
+    const shape=b.bossDef?b.bossDef.phase2Shape:'';
+    g.fillStyle=bc; g.strokeStyle=bc;
+    if(shape==='spikes'){ for(let i=0;i<5;i++){ const a=Math.PI*0.72+i*0.39;
+      g.beginPath(); g.moveTo(Math.cos(a)*20,Math.sin(a)*20); g.lineTo(Math.cos(a)*34,Math.sin(a)*34);
+      g.lineTo(Math.cos(a+0.3)*20,Math.sin(a+0.3)*20); g.closePath(); g.fill(); } }
+    else if(shape==='crown'){ for(let i=-1;i<=1;i++){ g.beginPath();
+      g.moveTo(2+i*9-4,-8); g.lineTo(2+i*9,-22); g.lineTo(2+i*9+4,-8); g.closePath(); g.fill(); } }
+    else if(shape==='plates'){ g.lineWidth=4; g.beginPath(); g.arc(0,0,27,-0.9,0.9); g.stroke();
+      g.strokeStyle='rgba(255,255,255,.8)'; g.lineWidth=2; g.beginPath(); g.arc(0,0,31,-0.7,0.7); g.stroke(); }
+    else if(shape==='tail'){ g.beginPath(); g.moveTo(-18,-6); g.lineTo(-34,-20); g.lineTo(-24,2); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(-18,6); g.lineTo(-34,20); g.lineTo(-24,-2); g.closePath(); g.fill(); }
+    else if(shape==='mortars'){ g.fillStyle='#1f2937'; g.strokeStyle=bc; g.lineWidth=2;
+      g.fillRect(-30,-8,16,7); g.strokeRect(-30,-8,16,7); g.fillRect(-30,2,16,7); g.strokeRect(-30,2,16,7); }
+    g.fillStyle='#ffffff'; g.fillRect(6,-5,4,10);
+    g.fillStyle=bc; g.fillRect(7,-3.4,2.4,6.8);
+  }
+}
+/* Telegráfia padronizada + poças de veneno, DEPOIS da escuridão (como
+   o laser): área vermelha pulsante + anel âmbar que fecha. Mesmo
+   padrão do Pixi; daltonismo: borda âmbar, anel interno branco. */
+function drawBossTelegraphs2d(ox,oy){
+  const g=game.ctx, cb=game.settings.colorblind;
+  const edge=cb?'rgba(251,191,36,':'rgba(255,59,78,';
+  const inner=cb?'rgba(255,255,255,.95)':'rgba(255,176,32,.95)';
+  const pulse=.55+.45*Math.sin(performance.now()/70);
+  for(const pool of (game.bossPools||[])){
+    const a=clamp(pool.ttl/pool.max,0,1);
+    g.fillStyle='rgba(22,163,74,'+(.20*a+.06)+')';
+    g.beginPath(); g.arc(pool.x+ox,pool.y+oy,pool.r,0,TAU); g.fill();
+    g.strokeStyle=cb?'rgba(163,230,53,'+(.5+.4*a)+')':'rgba(46,224,111,'+(.5+.4*a)+')'; g.lineWidth=2.6;
+    g.beginPath(); g.arc(pool.x+ox,pool.y+oy,pool.r,0,TAU); g.stroke();
+    g.fillStyle='rgba(163,230,53,'+(.8*a)+')';
+    for(let i=0;i<5;i++){ const a2=i*1.7+pool.x*.01;
+      g.beginPath(); g.arc(pool.x+ox+Math.cos(a2)*pool.r*.55,pool.y+oy+Math.sin(a2)*pool.r*.55,4.5,0,TAU); g.fill(); }
+  }
+  for(const b of game.bots){
+    if(!b.isBoss||b.dead||!b.tele) continue;
+    const t=b.tele, k=1-clamp(t.t/t.total,0,1);
+    const area=(x,y,r)=>{
+      g.fillStyle='rgba(153,27,27,'+(.15+.09*pulse)+')';
+      g.beginPath(); g.arc(x+ox,y+oy,r,0,TAU); g.fill();
+      g.strokeStyle=edge+(.7+.3*pulse)+')'; g.lineWidth=3;
+      g.beginPath(); g.arc(x+ox,y+oy,r,0,TAU); g.stroke();
+      g.strokeStyle=inner; g.lineWidth=2.2;
+      g.beginPath(); g.arc(x+ox,y+oy,r*(1-k)+6,0,TAU); g.stroke();
+      g.fillStyle=edge+'.95)'; g.beginPath(); g.arc(x+ox,y+oy,3.4,0,TAU); g.fill();
+    };
+    if(t.points){ for(const pt of t.points) area(pt.x,pt.y,t.r); }
+    else if(t.kind==='dash'||t.kind==='doubleDash'){
+      g.strokeStyle=inner; g.lineWidth=2;
+      g.beginPath(); g.moveTo(b.x+ox,b.y+oy); g.lineTo(t.x+ox,t.y+oy); g.stroke();
+      area(t.x,t.y,t.r);
+    }
+    else if(t.kind==='shockwave'){
+      g.fillStyle='rgba(153,27,27,'+(.16+.09*pulse)+')';
+      g.beginPath(); g.arc(t.x+ox,t.y+oy,t.r,0,TAU); g.fill();
+      g.fillStyle='rgba(0,0,0,.38)';
+      g.beginPath(); g.arc(t.x+ox,t.y+oy,t.innerR,0,TAU); g.fill();
+      g.strokeStyle=edge+(.7+.3*pulse)+')'; g.lineWidth=3;
+      g.beginPath(); g.arc(t.x+ox,t.y+oy,t.r,0,TAU); g.stroke();
+      g.strokeStyle=inner; g.lineWidth=2.4;
+      g.beginPath(); g.arc(t.x+ox,t.y+oy,t.innerR,0,TAU); g.stroke();
+      g.lineWidth=2.2;
+      g.beginPath(); g.arc(t.x+ox,t.y+oy,t.innerR+(t.r-t.innerR)*(1-k),0,TAU); g.stroke();
+    }
+    else if(t.kind==='charge'||t.kind==='doubleCharge'||t.kind==='ram'){
+      const ca=Math.cos(t.ang), sa=Math.sin(t.ang), hw=t.width/2;
+      g.beginPath();
+      g.moveTo(b.x-sa*hw+ox,b.y+ca*hw+oy);
+      g.lineTo(b.x+ca*t.len-sa*hw+ox,b.y+sa*t.len+ca*hw+oy);
+      g.lineTo(b.x+ca*t.len+sa*hw+ox,b.y+sa*t.len-ca*hw+oy);
+      g.lineTo(b.x+sa*hw+ox,b.y-ca*hw+oy); g.closePath();
+      g.fillStyle='rgba(153,27,27,'+(.16+.09*pulse)+')'; g.fill();
+      g.strokeStyle=edge+(.7+.3*pulse)+')'; g.lineWidth=3; g.stroke();
+      const d=t.len*k;
+      g.strokeStyle=inner; g.lineWidth=3;
+      g.beginPath(); g.moveTo(b.x+ca*d-sa*hw+ox,b.y+sa*d+ca*hw+oy);
+      g.lineTo(b.x+ca*d+sa*hw+ox,b.y+sa*d-ca*hw+oy); g.stroke();
+    }
+    else if(t.kind==='fan'){
+      g.beginPath(); g.moveTo(b.x+ox,b.y+oy);
+      g.arc(b.x+ox,b.y+oy,t.len,t.ang-t.half,t.ang+t.half); g.closePath();
+      g.fillStyle='rgba(153,27,27,'+(.15+.09*pulse)+')'; g.fill();
+      g.strokeStyle=edge+(.7+.3*pulse)+')'; g.lineWidth=3; g.stroke();
+      g.strokeStyle=inner; g.lineWidth=2.2;
+      g.beginPath(); g.arc(b.x+ox,b.y+oy,t.len*(1-k)+10,t.ang-t.half,t.ang+t.half); g.stroke();
+    }
+    else if(t.kind==='laser'||t.kind==='doubleLaser'){
+      g.strokeStyle=inner; g.lineWidth=2.6;
+      g.beginPath(); g.arc(b.x+ox,b.y+oy,40*(1-k)+8,0,TAU); g.stroke();
+      g.strokeStyle=edge+'.8)'; g.lineWidth=2;
+      g.beginPath(); g.arc(b.x+ox,b.y+oy,40,0,TAU); g.stroke();
+    }
+  }
+}
 function drawAgent(b,dead){
   if(b.isBoss && !dead){
     game.ctx.save(); game.ctx.translate(b.x,b.y);
     game.ctx.fillStyle='rgba(0,0,0,.5)'; game.ctx.beginPath(); game.ctx.ellipse(4,7,30,20,0,0,TAU); game.ctx.fill();
     if(b.cloakT>0) game.ctx.globalAlpha=.28;
     if(b.shieldT>0){ game.ctx.strokeStyle='rgba(34,211,238,.9)'; game.ctx.lineWidth=3; game.ctx.beginPath(); game.ctx.arc(0,0,36,0,TAU); game.ctx.stroke(); game.ctx.fillStyle='rgba(34,211,238,.12)'; game.ctx.beginPath(); game.ctx.arc(0,0,36,0,TAU); game.ctx.fill(); }
+    if(b.phase2 && b.cloakT<=0){ /* anel branco com traços da fase 2 */
+      game.ctx.strokeStyle='rgba(255,255,255,.9)'; game.ctx.lineWidth=2.6; game.ctx.beginPath();
+      for(let i=0;i<8;i++){ const a0=i*Math.PI/4+performance.now()/900; game.ctx.arc(0,0,34,a0,a0+0.42); }
+      game.ctx.stroke();
+    }
+    const bScale=b.phase2?1.14:(b.bossTier>0?1.05:1);
+    game.ctx.scale(bScale,bScale);
     game.ctx.rotate(b.angle);
-    const bc=b.bossDef?b.bossDef.color:'#ff3b4e';
+    const bc=b.bossDef?(b.phase2?b.bossDef.phase2Color:b.bossDef.color):'#ff3b4e';
     game.ctx.fillStyle='#14100c'; game.ctx.beginPath(); game.ctx.ellipse(-4,-11,6,4,0,0,TAU); game.ctx.fill(); game.ctx.beginPath(); game.ctx.ellipse(-4,11,6,4,0,0,TAU); game.ctx.fill();
     game.ctx.fillStyle=bc; game.ctx.beginPath(); game.ctx.arc(0,0,23,0,TAU); game.ctx.fill();
     game.ctx.fillStyle='#111827'; game.ctx.beginPath(); game.ctx.arc(-2,0,17,0,TAU); game.ctx.fill();
@@ -387,10 +507,17 @@ function drawAgent(b,dead){
     game.ctx.fillStyle='#e8b58c'; game.ctx.beginPath(); game.ctx.arc(4,0,9,0,TAU); game.ctx.fill();
     game.ctx.fillStyle='#0b0f16'; game.ctx.beginPath(); game.ctx.arc(3,0,8.4,Math.PI*.55,Math.PI*1.95); game.ctx.lineTo(3,0); game.ctx.closePath(); game.ctx.fill();
     game.ctx.fillStyle='#ff3b4e'; game.ctx.beginPath(); game.ctx.arc(8,0,4,0,TAU); game.ctx.fill();
+    if(b.cloakT<=0) drawBossExtras2d(b,bc);
     // flash de dano do boss (só fora da camuflagem — o flash não pode
     // revelar a Fantasma escondida)
     if(b.cloakT<=0 && b._hitFlashT>performance.now()){ game.ctx.globalAlpha=.75; game.ctx.fillStyle='#ffffff'; game.ctx.beginPath(); game.ctx.arc(0,0,23,0,TAU); game.ctx.fill(); game.ctx.globalAlpha=1; }
-    game.ctx.rotate(-b.angle); game.ctx.fillStyle=bc; game.ctx.font='900 13px "Chakra Petch"'; game.ctx.textAlign='center'; game.ctx.fillText('👑 '+b.bossDef.name,0,-42);
+    game.ctx.rotate(-b.angle); game.ctx.scale(1/bScale,1/bScale);
+    if(b.bossTier>0 && b.cloakT<=0){ /* marcador de variante: losango(s) */
+      game.ctx.strokeStyle=game.settings.colorblind?'#fbbf24':'#ffb020'; game.ctx.lineWidth=2.6; game.ctx.beginPath();
+      game.ctx.moveTo(0,-66); game.ctx.lineTo(8,-58); game.ctx.lineTo(0,-50); game.ctx.lineTo(-8,-58); game.ctx.closePath(); game.ctx.stroke();
+      if(b.bossTier>=2){ game.ctx.beginPath(); game.ctx.moveTo(0,-74); game.ctx.lineTo(6,-68); game.ctx.lineTo(0,-62); game.ctx.lineTo(-6,-68); game.ctx.closePath(); game.ctx.stroke(); }
+    }
+    game.ctx.fillStyle=bc; game.ctx.font='900 13px "Chakra Petch"'; game.ctx.textAlign='center'; game.ctx.fillText('👑 '+(b.displayName||b.bossDef.name)+(b.phase2?' · FASE 2':''),0,-42);
     if(b.stunT>0){ game.ctx.fillStyle='#22d3ee'; game.ctx.font='900 16px Inter'; game.ctx.fillText('⚡ ATORDOADO',0,-56); }
     game.ctx.restore();
     game.ctx.fillStyle='rgba(0,0,0,.65)'; game.ctx.fillRect(b.x-30,b.y-36,60,6); game.ctx.fillStyle=game.settings.colorblind?'#fbbf24':'#ff3b4e'; game.ctx.fillRect(b.x-30,b.y-36,60*clamp(b.hp/b.maxhp,0,1),6); // barra de HP do boss em campo: âmbar no modo daltônico
@@ -406,6 +533,7 @@ function drawAgent(b,dead){
     : b.weapon==='dmr' ? 'atirador' : b.weapon==='shotgun' ? 'rusher' : 'padrao';
   const vr = b.r * (bkind==='pesado'?1.12 : bkind==='rusher'?.95 : bkind==='atirador'?.94 : bkind==='granadeiro'?1.02 : 1);
   game.ctx.save(); game.ctx.translate(b.x,b.y);
+  if(b.isDecoy) game.ctx.globalAlpha=.55; // clone da Fantasma: translúcido
   if(b.stunT>0){ game.ctx.strokeStyle='rgba(34,211,238,.8)'; game.ctx.lineWidth=2; game.ctx.beginPath(); game.ctx.arc(0,0,b.r+8,0,TAU); game.ctx.stroke(); }
   // sombra
   game.ctx.fillStyle='rgba(0,0,0,.42)'; game.ctx.beginPath(); game.ctx.ellipse(3,5,b.r+3,b.r-1,0,0,TAU); game.ctx.fill();
@@ -482,6 +610,8 @@ function drawAgent(b,dead){
       game.ctx.strokeStyle='rgba(255,176,32,.9)'; game.ctx.lineWidth=2; game.ctx.beginPath(); game.ctx.arc(b.grenadeTx,b.grenadeTy,92*(1-k)+6,0,TAU); game.ctx.stroke();
       game.ctx.fillStyle='rgba(255,59,78,.95)'; game.ctx.beginPath(); game.ctx.arc(b.grenadeTx,b.grenadeTy,3.2,0,TAU); game.ctx.fill();
     }
+    if(b.isDecoy){ game.ctx.strokeStyle='rgba(167,139,250,.9)'; game.ctx.lineWidth=2.4; game.ctx.beginPath(); game.ctx.arc(b.x,b.y,b.r+9,0,TAU); game.ctx.stroke(); }
+    else if(b.isMinion){ game.ctx.strokeStyle='rgba(255,176,32,.9)'; game.ctx.lineWidth=2.4; game.ctx.beginPath(); game.ctx.arc(b.x,b.y,b.r+9,0,TAU); game.ctx.stroke(); }
     if(b.markT>0) drawLinceMark(b.x,b.y,b.r+11,b.markT);
     if(b.state==='engage'){ game.ctx.fillStyle=game.settings.colorblind?'#fbbf24':'#ff3b4e'; game.ctx.font='900 15px Inter'; game.ctx.textAlign='center'; game.ctx.fillText('!',b.x,b.y-52); }
     else if(b.state==='alert'){ game.ctx.fillStyle='#ffb020'; game.ctx.font='900 15px Inter'; game.ctx.textAlign='center'; game.ctx.fillText('?',b.x,b.y-52); }
@@ -773,6 +903,7 @@ function drawDarkness(shx,shy){
   // (em coordenadas de tela), senão a escuridão o esconderia — e o
   // jogador precisa VÊ-LO para rolar no timing certo. Linha fina
   // vermelha pulsante na direção travada, com brilho e ponto na boca.
+  drawBossTelegraphs2d(ox,oy);
   for(const b of game.bots){
     if(b.isBoss && !b.dead && b.laserT>0){
       const a=b.laserAng||b.angle, len=720;

@@ -6,6 +6,8 @@ import { game } from '../store.js';
 import { createBrain, tuningFor, queueReport, deliverReports, ageBrain,
   clusterSquads, assignSquad, observePlayer, adaptations, idealDistance, roleForBot } from './squad-ai.js';
 import { ARCHETYPES, archetypeOf, BOT_SPEED_CAP, GRENADE, grenadierCanThrow } from './archetypes.js';
+import { bossEncounterFor, bossHpFor, shouldEnterPhase2, TELEGRAPH_MS,
+  summonCountFor, summonCapFor, SHOCKWAVE, inShockwaveBand, VENOM, BOSS_HIT_DMG } from './bosses.js';
 
 /* ============ IA DE ESQUADRÃO: ligação com o jogo ============
    A lógica pura (rádio, formação, aprendizado) vive em squad-ai.js;
@@ -24,7 +26,7 @@ function aiBrain(){ if(!game.ai) resetSquadAI(); return game.ai; }
 function aiHearShot(x,y,r){
   const brain=aiBrain(), tun=tuningFor(brain.diffIdx);
   for(const b of game.bots){
-    if(b.dead||b.isBoss) continue;
+    if(b.dead||b.isBoss||b.isMinion) continue;
     const d=Math.hypot(b.x-x,b.y-y);
     if(d>=r) continue;
     if(b.state==='engage'){ b.alertT=Math.max(b.alertT,3000); continue; }
@@ -48,7 +50,7 @@ function aiOnBotKilled(t,fromPlayer,silent){
   const radius=silent?190:520;
   const bx=silent?t.x:game.player.x, by=silent?t.y:game.player.y;
   for(const b of game.bots){
-    if(b.dead||b.isBoss||b===t) continue;
+    if(b.dead||b.isBoss||b.isMinion||b===t) continue;
     if(Math.hypot(b.x-t.x,b.y-t.y)>radius) continue;
     const ja=rand(0,TAU), jd=silent?rand(0,40):rand(0,tun.jitter);
     const ix=bx+Math.cos(ja)*jd, iy=by+Math.sin(ja)*jd;
@@ -75,7 +77,7 @@ function aiTick(dt){
   // Conhecimento atual: alguém em combate ou com informação fresca.
   let known=false, kx=0, ky=0, kn=0;
   for(const b of game.bots){
-    if(b.dead||b.isBoss) continue;
+    if(b.dead||b.isBoss||b.isMinion) continue;
     if(b.state==='engage'||(b.intel&&brain.t-b.intel.t<2500)){ known=true; kx+=b.x; ky+=b.y; kn++; }
   }
   const p=game.player, prev=brain.sample;
@@ -124,7 +126,7 @@ function aiTick(dt){
       b._sepX=sx; b._sepY=sy;
     }
   }
-  for(const b of game.bots) if(!inSquad.has(b)&&!b.isBoss){ b.ai=null; b._sepX=0; b._sepY=0; }
+  for(const b of game.bots) if(!inSquad.has(b)&&!b.isBoss&&!b.isMinion){ b.ai=null; b._sepX=0; b._sepY=0; }
 }
 
 /* Camuflagem do Furtivo ativada: quebra o contato do esquadrão.
@@ -138,7 +140,7 @@ function aiBreakContact(x,y){
   const brain=aiBrain();
   brain.reports.length=0;
   for(const b of game.bots){
-    if(b.dead||b.isBoss) continue;
+    if(b.dead||b.isBoss||b.isMinion) continue;
     // Preparação de granada em andamento é cancelada: o alvo sumiu.
     if(b.grenadeWindupT>0){ b.grenadeWindupT=0; b.grenadeCd=Math.max(b.grenadeCd||0,GRENADE.cancelCdMs); }
     b.intel=null;
@@ -167,26 +169,162 @@ function spawnBot(spec,hpMult,speedMult,minDist){
     state:'patrol', tx:s.x, ty:s.y, waitT:rand(0,1500), lastSeen:null, alertT:0, react:0, intel:null, ai:null, radioT:0, markT:0, _aiId:_aiNextId++, _sepX:0, _sepY:0, strafe:Math.random()<.5?1:-1, strafeT:0,
     grenadeCd:rand(GRENADE.initialCdMs[0],GRENADE.initialCdMs[1]), grenadeWindupT:0, grenadeTx:0, grenadeTy:0,
     speed:speed, dead:false, stepPhase:rand(0,TAU),
-    variant:randi(0,2), stuckT:0, targetT:0, lastPX:s.x, lastPY:s.y, sampleT:0, avoidT:0, avoidAng:0};
+    variant:randi(0,2), isMinion:false, isDecoy:false, stuckT:0, targetT:0, lastPX:s.x, lastPY:s.y, sampleT:0, avoidT:0, avoidAng:0};
   game.bots.push(b); return b;
 }
 
 function spawnBoss(){
-  const bn=(typeof game.gameMode!=='undefined' && game.gameMode==='survival')?game.survivalWave:game.mission;
-  const def=bossForMission(bn), D=DIFFS[game.diffIdx];
+  /* Encontro resolvido pela lógica pura (bosses.js): campanha pelo
+     número da missão, sobrevivência rotacionando a cada 5 ondas.
+     Ciclo 2+ = VARIANTE (habilidade nova + nome próprio), ciclo 3+ =
+     variante intensificada. A vida segue a fórmula de sempre. */
+  const enc=bossEncounterFor(game.gameMode, game.mission, game.survivalWave);
+  const def=enc.def, D=DIFFS[game.diffIdx];
   const s=freeSpot(620);
-  const hp=Math.round(def.hp*(0.85+bn*0.14)* (game.diffIdx===0?0.8:game.diffIdx===2?1.25:1));
+  const hp=bossHpFor(def, enc.hpNumber, game.diffIdx);
   const b={x:s.x,y:s.y,r:23,hp:hp,maxhp:hp,angle:rand(0,TAU),weapon:def.weapon,mag:WEAPONS[def.weapon].mag,reloading:0,lastShot:0,burst:0,burstWait:0,
     state:'engage',tx:s.x,ty:s.y,waitT:0,lastSeen:{x:game.player.x,y:game.player.y},alertT:99999,react:0,intel:null,ai:null,radioT:0,markT:0,_aiId:_aiNextId++,strafe:1,strafeT:0,speed:def.speed*D.eSpeed,dead:false,stepPhase:0,variant:0,
-    stuckT:0,targetT:0,lastPX:s.x,lastPY:s.y,sampleT:0,avoidT:0,avoidAng:0,isBoss:true,bossDef:def,abilityCd:2600,abilityT:0,cloakT:0,shieldT:0,stunT:0,chargeDx:0,chargeDy:0,laserT:0,laserCd:2200,laserAng:0,phase2:false};
+    stuckT:0,targetT:0,lastPX:s.x,lastPY:s.y,sampleT:0,avoidT:0,avoidAng:0,isBoss:true,bossDef:def,
+    bossCycle:enc.cycle, bossTier:enc.tier, displayName:enc.displayName,
+    abilityCd:2400, variantCd:5200, actionCd:1400, abilityT:0, cloakT:0, shieldT:0, stunT:0,
+    chargeDx:0, chargeDy:0, chargeKind:null, chargeChain:false,
+    laserT:0, laserCd:2200, laserAng:0, laserChain:false,
+    tele:null, phase2:false, _jugAlt:false};
   game.bots.push(b); game.bossRef=b; game.missionPhase='boss';
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.add('on');
-  document.getElementById('bossName').textContent='👑 '+def.name+' — '+def.title;
-  document.getElementById('bossSub').textContent=def.special+' · '+def.abilityName+': '+def.desc;
-  showBanner('⚠ BOSS: '+def.name, def.special+' — elimine-o para liberar a extração!');
-  feed('👑 BOSS apareceu: '+def.name);
+  document.getElementById('bossName').textContent='👑 '+enc.displayName; // epíteto já diz que é variante; banner anuncia
+  document.getElementById('bossSub').textContent=def.special+' · '+def.abilityName+': '+def.desc+(enc.isVariant?(' '+def.variant.desc):'');
+  showBanner(enc.isVariant?('⚠ BOSS VARIANTE: '+enc.displayName):('⚠ BOSS: '+def.name),
+    enc.isVariant?(def.variant.abilityName+' — '+def.variant.desc):(def.special+' — elimine-o para liberar a extração!'));
+  feed('👑 BOSS apareceu: '+enc.displayName+(enc.isVariant?' (variante do ciclo '+enc.cycle+')':''));
   beep(140,.35,.18,'sawtooth'); setTimeout(()=>beep(110,.4,.18,'sawtooth'),220);
   updateHUD();
+}
+
+/* ============ TELEGRÁFIA PADRONIZADA DOS BOSSES (Frente 3) ============
+   Todo golpe forte passa por startBossTele(): o boss PARA, a área de
+   impacto fica desenhada (renderers, depois da escuridão — mesmo
+   padrão visual para todos: área vermelha pulsante + anel âmbar
+   fechando), o aviso sonoro/feed dispara, e só quando o tempo acaba
+   o golpe executa (executeBossTele). A posição/direção fica TRAVADA
+   no início: sair da área sempre escapa, rolar também. EMP durante a
+   telegráfia cancela o golpe (janela de reação). Pausar segura o
+   tempo restante porque o timer anda no dt do update (só em play). */
+function bossWarn(txt){
+  feed(txt);
+  beep(880,.09,.12,'square'); setTimeout(()=>beep(880,.09,.12,'square'),240);
+}
+function startBossTele(b,kind,opts){
+  const o=opts||{};
+  b.tele={kind:kind, t:TELEGRAPH_MS[kind], total:TELEGRAPH_MS[kind],
+    x:o.x!=null?o.x:b.x, y:o.y!=null?o.y:b.y, r:o.r||0, innerR:o.innerR||0,
+    ang:o.ang!=null?o.ang:b.angle, len:o.len||0, width:o.width||0,
+    half:o.half||0, points:o.points||null};
+  b.angle=b.tele.ang;
+  if(kind==='laser'||kind==='doubleLaser'){ b.laserT=b.tele.t; b.laserAng=b.tele.ang; }
+  const msgs={
+    charge:'⚠ '+b.displayName+' vai investir — saia do retângulo!',
+    ram:'⚠ '+b.displayName+' vai investir com a placa — saia do retângulo largo!',
+    laser:'🎯 Laser da Fantasma travado em você — role para o lado!',
+    doubleLaser:'🎯 Segundo laser da Fantasma — role de novo!',
+    dash:'🐍 A Víbora vai dar dash para o círculo — prepare-se!',
+    doubleDash:'🐍 Segundo dash da Víbora — círculo marcado!',
+    grenade:'💣 O Titã marcou os círculos — saia deles!',
+    barrage:'💣 BARRAGEM do Titã — saia dos círculos em cruz!',
+    shockwave:'🌋 Onda de choque vindo — cole nele ou saia do anel!',
+    clones:'👻 Clones da Fantasma nascendo nos círculos!',
+    venom:'🧪 Veneno vindo no círculo — não pise na poça!',
+    summon:'👑 O Titã está chamando minions nos círculos!',
+    doubleCharge:'⚠ Segunda investida do Bruto — saia do retângulo!',
+    fan:'🛡️ Leque de supressão vindo — saia do setor!',
+  };
+  bossWarn(msgs[kind]||('⚠ '+b.displayName+' preparando um golpe!'));
+  if(kind==='charge'||kind==='doubleCharge'||kind==='ram') beep(180,.25,.15,'sawtooth');
+}
+function bossMinionsAlive(decoy){
+  return game.bots.filter(o=>!o.dead&&o.isMinion&&(decoy?o.isDecoy:!o.isDecoy)).length;
+}
+function spawnBossMinion(b,x,y,decoy){
+  const spec=decoy?{archetype:'atirador',weapon:'dmr'}
+    :(Math.random()<.5?{archetype:'rusher',weapon:'shotgun'}:{archetype:'padrao',weapon:'smg'});
+  const m=spawnBot(spec,1,1,0);
+  const f=freeNear(x,y,m.r); if(f){ m.x=f.x; m.y=f.y; } else { m.x=x; m.y=y; }
+  m.isMinion=true; m.isDecoy=!!decoy; m.keycard=false;
+  m.state='engage'; m.lastSeen={x:game.player.x,y:game.player.y}; m.alertT=99999; m.react=600;
+  m.angle=Math.atan2(game.player.y-m.y,game.player.x-m.x);
+  m.grenadeCd=99999;
+  if(decoy){ m.hp=m.maxhp=46; m.speed=122; }
+  spawnParts(m.x,m.y,10,decoy?'#a78bfa':'#ffb020',180,320);
+  return m;
+}
+function executeBossTele(b){
+  const tele=b.tele; b.tele=null; b.actionCd=900;
+  const D=DIFFS[game.diffIdx], p=game.player;
+  if(!p||p.dead) return;
+  const kind=tele.kind;
+  if(kind==='charge'||kind==='doubleCharge'||kind==='ram'){
+    const speed=kind==='ram'?430:560;
+    b.chargeDx=Math.cos(tele.ang); b.chargeDy=Math.sin(tele.ang); b.angle=tele.ang;
+    b.chargeKind=kind; b.abilityT=Math.round((tele.len/speed)*1000);
+    b.chargeChain=(kind==='charge'&&b.phase2);
+    beep(140,.2,.16,'sawtooth');
+  }
+  else if(kind==='laser'||kind==='doubleLaser'){
+    b.laserT=0; fireBossShot(b);
+    if(kind==='laser'&&b.phase2){
+      b.laserChain=true; b.actionCd=0;
+      startBossTele(b,'doubleLaser',{ang:Math.atan2(p.y-b.y,p.x-b.x)});
+    } else { b.laserChain=false; b.laserCd=b.phase2?3400:4200; }
+  }
+  else if(kind==='dash'||kind==='doubleDash'){
+    b.x=tele.x; b.y=tele.y; collide(b);
+    if(solidAt(b.x,b.y,b.r-2)){ const f=freeNear(b.x,b.y,b.r); if(f){b.x=f.x;b.y=f.y;} }
+    b.angle=Math.atan2(p.y-b.y,p.x-b.x); b.burst=0; b.burstWait=0; b.react=99999;
+    spawnParts(b.x,b.y,8,'#2ee06f',150,260);
+    if(kind==='dash'&&b.phase2){
+      b.actionCd=0;
+      const a2=Math.atan2(p.y-b.y,p.x-b.x)+(b.strafe>0?-1.9:1.9);
+      const lx=clamp(b.x+Math.cos(a2)*150,50,game.WORLD.w-50), ly=clamp(b.y+Math.sin(a2)*150,50,game.WORLD.h-50);
+      const f2=freeNear(lx,ly,b.r);
+      startBossTele(b,'doubleDash',{x:f2?f2.x:lx,y:f2?f2.y:ly,r:44,ang:Math.atan2(p.y-b.y,p.x-b.x)});
+    }
+  }
+  else if(kind==='grenade'||kind==='barrage'){
+    for(const pt of tele.points){
+      game.grenades.push({x:b.x,y:b.y,tx:pt.x,ty:pt.y,sx:b.x,sy:b.y,t:0,dur:550,
+        vx:0,vy:0,fuse:550,fromPlayer:false,r:7,blastR:105,
+        dmg:Math.round(38*D.eDmg),enemyGrenade:true});
+    }
+    beep(420,.1,.12);
+  }
+  else if(kind==='shockwave'){
+    game.radiusFx.push({x:tele.x,y:tele.y,r:tele.r,ttl:460,max:460});
+    spawnParts(tele.x,tele.y,22,'#ff7a45',380,520); noise(.3,.4,500);
+    if(game.settings.shake!==false) game.cam.shake=Math.min(game.cam.shake+6,12);
+    const d=Math.hypot(p.x-tele.x,p.y-tele.y);
+    if(inShockwaveBand(d,tele.r)&&p.rollT<=0&&p.shieldT<=0){
+      game.damageDirWorld=Math.atan2(tele.y-p.y,tele.x-p.x);
+      damage(p,Math.round(BOSS_HIT_DMG.shockwave*D.eDmg),false);
+    }
+  }
+  else if(kind==='clones'||kind==='summon'){
+    for(const pt of tele.points) spawnBossMinion(b,pt.x,pt.y,kind==='clones');
+    feed(kind==='clones'?'👻 Clones em campo — os translúcidos são os falsos!':'👑 Minions do Titã em campo!');
+  }
+  else if(kind==='venom'){
+    if(!game.bossPools) game.bossPools=[];
+    for(const pt of tele.points){
+      game.bossPools.push({x:pt.x,y:pt.y,r:VENOM.r,ttl:VENOM.ttlMs,max:VENOM.ttlMs,tickT:0});
+      spawnParts(pt.x,pt.y,14,'#2ee06f',200,420);
+    }
+    while(game.bossPools.length>4) game.bossPools.shift();
+    noise(.2,.25,900);
+  }
+  else if(kind==='fan'){
+    const angs=[]; for(let i=0;i<5;i++) angs.push(tele.ang-0.42+i*0.21);
+    if(typeof fireBossProjectiles==='function')
+      fireBossProjectiles(b,angs,Math.round(BOSS_HIT_DMG.fanBullet*D.eDmg),980,'rifle');
+  }
 }
 
 /* ============ IA DOS BOTS — navegação anti-travamento ============
@@ -289,51 +427,157 @@ function botUpdate(b,dt){
   if(b.stunT>0){ b.stunT-=dt*1000;
     // EMP no meio da preparação: a granada NÃO sai (janela de reação).
     if(b.grenadeWindupT>0){ b.grenadeWindupT=0; b.grenadeCd=Math.max(b.grenadeCd||0,GRENADE.cancelCdMs); }
+    // EMP durante a telegráfia do boss cancela o golpe forte.
+    if(b.isBoss&&b.tele){ b.tele=null; b.laserT=0; b.chargeChain=false; b.actionCd=1600;
+      b.abilityCd=Math.max(b.abilityCd||0,2200); b.variantCd=Math.max(b.variantCd||0,3000);
+      if(b.bossDef&&b.bossDef.laser) b.laserCd=Math.max(b.laserCd||0,2600);
+      feed('⚡ EMP cancelou o golpe do boss!'); }
     if(Math.random()<dt*8) spawnParts(b.x+rand(-10,10),b.y-12,1,'#22d3ee',60,200); return; }
   if(b.isBoss){
     if(b.cloakT>0)b.cloakT-=dt*1000; if(b.shieldT>0)b.shieldT-=dt*1000;
-    b.abilityCd-=dt*1000*(b.phase2?1.8:1); // fase 2: habilidades com cooldown bem menor
     const dp=dist(b,game.player);
-    // FASE 2: abaixo de 50% de HP o boss enfurece — mais rápido e com
-    // habilidades mais frequentes. Acontece uma vez por boss.
-    if(!b.phase2 && b.hp>0 && b.hp/b.maxhp<0.5){
-      b.phase2=true; b.speed*=1.25; b.abilityCd=Math.min(b.abilityCd,1200);
-      showBanner('👑 '+b.bossDef.name+' — FASE 2','Enfurecido! Mais rápido e com habilidades mais frequentes');
-      feed('👑 '+b.bossDef.name+' entrou na FASE 2 — cuidado!');
-      beep(220,.25,.16,'sawtooth');
+    /* FASE 2 (Frente 3): abaixo de 50% de HP, UMA vez — transformação
+       visível (cor/forma/tamanho nos renderers), +25% de velocidade,
+       habilidades mais frequentes E um padrão de ataque novo próprio
+       de cada boss (bossDef.phase2.pattern), sempre telegrafado. */
+    if(shouldEnterPhase2(b.hp,b.maxhp,b.phase2)){
+      b.phase2=true; b.speed*=1.25;
+      b.abilityCd=Math.min(b.abilityCd,1200); b.variantCd=Math.min(b.variantCd,2400);
+      showBanner('👑 '+b.displayName+' — FASE 2', b.bossDef.phase2.name+': '+b.bossDef.phase2.desc);
+      feed('👑 '+b.displayName+' entrou na FASE 2 — '+b.bossDef.phase2.name+'!');
+      const bs=document.getElementById('bossSub');
+      if(bs) bs.textContent=b.bossDef.phase2.name+': '+b.bossDef.phase2.desc;
+      spawnParts(b.x,b.y,24,b.bossDef.phase2Color,320,560);
+      game.radiusFx.push({x:b.x,y:b.y,r:90,ttl:520,max:520});
+      beep(220,.25,.16,'sawtooth'); setTimeout(()=>beep(330,.3,.16,'sawtooth'),180);
     }
-    // LASER DA FANTASMA (Boss Sniper): antes do tiro de DMR ela trava
-    // um laser fino no jogador por ~1s — o tiro só sai depois, e o
-    // laser é a chance de rolar para fora da linha. Enquanto mira, ela
-    // fica parada e não usa outra habilidade nem atira normal.
-    if(b.bossDef.laser){
-      if(b.laserCd>0) b.laserCd-=dt*1000;
-      if(b.laserT>0){
-        b.laserT-=dt*1000; b.angle=b.laserAng; // mira travada na posição do início
-        if(b.laserT<=0){ fireBossShot(b); b.laserCd=b.phase2?2800:4200; }
-        return;
-      }
-      if(b.laserCd<=0 && !game.player.dead && dp<720 && !losBlockedFull(b.x,b.y,game.player.x,game.player.y)){
-        b.laserT=1000; b.laserAng=Math.atan2(game.player.y-b.y,game.player.x-b.x);
-        b.state='engage';
-        showBanner('🎯 '+b.bossDef.name+' está mirando!','Laser travado — ROLE agora!');
-        feed('🎯 Laser da Fantasma travado em você — role para o lado!');
-        beep(1200,.08,.1,'square'); setTimeout(()=>beep(1200,.08,.1,'square'),300);
-        return;
-      }
-    }
-    if(b.abilityT>0){ // investida do Bruto em andamento
-      b.abilityT-=dt*1000; b.x+=b.chargeDx*560*dt; b.y+=b.chargeDy*560*dt; collide(b); b.stepPhase+=dt*16;
-      if(game.player && !game.player.dead && dp<44 && game.player.rollT<=0 && game.player.shieldT<=0){ game.damageDirWorld=Math.atan2(b.y-game.player.y,b.x-game.player.x); damage(game.player,22,false); b.abilityT=0; }
+    /* Telegráfia em andamento: boss parado, mira/área travada. Só
+       executa quando o tempo acaba (executeBossTele). */
+    if(b.tele){
+      b.tele.t-=dt*1000; b.angle=b.tele.ang;
+      if(b.tele.kind==='laser'||b.tele.kind==='doubleLaser') b.laserT=Math.max(0,b.tele.t);
+      if(b.tele.t<=0) executeBossTele(b);
       return;
     }
-    if(b.abilityCd<=0 && !game.player.dead){
-      const kind=b.bossDef.ability;
-      if(kind==='charge' && dp<430 && dp>70){ const a=Math.atan2(game.player.y-b.y,game.player.x-b.x); b.chargeDx=Math.cos(a); b.chargeDy=Math.sin(a); b.angle=a; b.abilityT=620; b.abilityCd=3400; showBanner('⚠ '+b.bossDef.name+' vai investir!','Role para o lado!'); beep(180,.2,.15,'sawtooth'); return; }
-      if(kind==='cloak'){ b.cloakT=3000; b.abilityCd=6500; const t=pickPatrolTarget(b); const f=freeNear(t.x,t.y,b.r); if(f){b.x=f.x;b.y=f.y;} feed('👻 Fantasma sumiu!'); }
-      else if(kind==='shield'){ b.shieldT=2500; b.abilityCd=6000; feed('🛡️ Juggernaut levantou o escudo'); }
-      else if(kind==='dash'){ const a=Math.atan2(game.player.y-b.y,game.player.x-b.x)+(Math.random()<.5?1.5:-1.5); b.x+=Math.cos(a)*130; b.y+=Math.sin(a)*130; collide(b); if(solidAt(b.x,b.y,b.r-2)){const f=freeNear(b.x,b.y,b.r); if(f){b.x=f.x;b.y=f.y;}} b.abilityCd=2100; spawnParts(b.x,b.y,8,'#2ee06f',150,260); }
-      else if(kind==='grenade'){ for(let gi=0;gi<2;gi++) game.grenades.push({x:b.x,y:b.y,vx:(game.player.x-b.x)*1.15+rand(-70,70),vy:(game.player.y-b.y)*1.15+rand(-70,70),fuse:780,fromPlayer:false,r:7}); b.abilityCd=4200; feed('💣 Titã lançou granadas! Saia daí!'); beep(420,.1,.12); }
+    /* Investida em andamento (Bruto/Juggernaut variante). */
+    if(b.abilityT>0){
+      const spd=b.chargeKind==='ram'?430:560;
+      b.abilityT-=dt*1000; b.x+=b.chargeDx*spd*dt; b.y+=b.chargeDy*spd*dt; collide(b); b.stepPhase+=dt*16;
+      const hitR=b.chargeKind==='ram'?54:44;
+      if(game.player && !game.player.dead && dist(b,game.player)<hitR && game.player.rollT<=0 && game.player.shieldT<=0){
+        game.damageDirWorld=Math.atan2(b.y-game.player.y,b.x-game.player.x);
+        damage(game.player,Math.round((b.chargeKind==='ram'?BOSS_HIT_DMG.ram:BOSS_HIT_DMG.charge)*D.eDmg),false);
+        b.abilityT=0; b.chargeChain=false;
+      }
+      if(b.abilityT<=0 && b.chargeChain && !game.player.dead){
+        b.chargeChain=false;
+        const a=Math.atan2(game.player.y-b.y,game.player.x-b.x);
+        startBossTele(b,'doubleCharge',{ang:a,len:clamp(dist(b,game.player)+130,240,520),width:76});
+      }
+      return;
+    }
+    /* Cooldowns: fase 2 acelera a habilidade base (como sempre);
+       variante e trava de ação têm relógio próprio para os golpes
+       fortes não empilharem um atrás do outro. */
+    b.abilityCd-=dt*1000*(b.phase2?1.8:1);
+    b.variantCd-=dt*1000; b.actionCd-=dt*1000;
+    if(b.bossDef.laser) b.laserCd-=dt*1000;
+    if(!game.player.dead && b.actionCd<=0){
+      const p=game.player, toP=Math.atan2(p.y-b.y,p.x-b.x);
+      const los=!losBlockedFull(b.x,b.y,p.x,p.y);
+      /* 1) Habilidade da VARIANTE (ciclo 2+), quando pronta. */
+      if(b.bossTier>0 && b.variantCd<=0){
+        const vk=b.bossDef.variant.ability;
+        if(vk==='shockwave' && dp<320){
+          b.variantCd=6200;
+          startBossTele(b,'shockwave',{x:b.x,y:b.y,r:b.bossTier>=2?205:SHOCKWAVE.outerR,innerR:SHOCKWAVE.innerR,ang:toP});
+          return;
+        }
+        if(vk==='clones' && dp<780 && bossMinionsAlive(true)<summonCapFor(b.bossTier)){
+          b.variantCd=15000;
+          const pts=[]; const n=summonCountFor(b.bossTier);
+          for(let i=0;i<n;i++){ const a=toP+(i-(n-1)/2)*1.15;
+            pts.push({x:clamp(b.x+Math.cos(a)*150,60,game.WORLD.w-60),y:clamp(b.y+Math.sin(a)*150,60,game.WORLD.h-60)}); }
+          startBossTele(b,'clones',{points:pts,r:36,ang:toP});
+          return;
+        }
+        if(vk==='ram' && dp>110 && dp<500 && los){
+          b.variantCd=7000;
+          startBossTele(b,'ram',{ang:toP,len:clamp(dp+140,280,560),width:112});
+          return;
+        }
+        if(vk==='venom' && dp<520 && los){
+          b.variantCd=7000;
+          const pts=[{x:p.x,y:p.y}];
+          if(b.bossTier>=2){ const a=rand(0,TAU);
+            pts.push({x:clamp(p.x+Math.cos(a)*170,60,game.WORLD.w-60),y:clamp(p.y+Math.sin(a)*170,60,game.WORLD.h-60)}); }
+          startBossTele(b,'venom',{points:pts,r:VENOM.r,ang:toP});
+          return;
+        }
+        if(vk==='summon' && bossMinionsAlive(false)<summonCapFor(b.bossTier)){
+          b.variantCd=15000;
+          const pts=[]; const n=summonCountFor(b.bossTier);
+          for(let i=0;i<n;i++){ const a=toP+Math.PI+(i-(n-1)/2)*1.3;
+            pts.push({x:clamp(b.x+Math.cos(a)*170,60,game.WORLD.w-60),y:clamp(b.y+Math.sin(a)*170,60,game.WORLD.h-60)}); }
+          startBossTele(b,'summon',{points:pts,r:36,ang:toP});
+          return;
+        }
+      }
+      /* 2) Laser da Fantasma (na fase 2 vira tiro duplo). */
+      if(b.bossDef.laser && b.laserCd<=0 && dp<720 && los){
+        b.state='engage';
+        startBossTele(b,'laser',{ang:toP});
+        return;
+      }
+      /* 3) Habilidade base (na fase 2, o padrão novo entra nela). */
+      if(b.abilityCd<=0){
+        const kind=b.bossDef.ability;
+        if(kind==='charge' && dp<460 && dp>80 && los){
+          b.abilityCd=3600;
+          startBossTele(b,'charge',{ang:toP,len:clamp(dp+130,240,520),width:76});
+          return;
+        }
+        if(kind==='cloak'){
+          b.cloakT=3000; b.abilityCd=6500; b.actionCd=600;
+          const t=pickPatrolTarget(b); const f=freeNear(t.x,t.y,b.r); if(f){b.x=f.x;b.y=f.y;}
+          feed('👻 Fantasma sumiu!');
+        }
+        else if(kind==='shield'){
+          /* Fase 2 do Juggernaut: alterna escudo e leque de supressão. */
+          if(b.phase2 && b._jugAlt && dp<500 && los){
+            b._jugAlt=false; b.abilityCd=5200;
+            startBossTele(b,'fan',{ang:toP,len:460,half:0.46});
+            return;
+          }
+          b._jugAlt=true; b.shieldT=2500; b.abilityCd=b.phase2?4200:6000; b.actionCd=600;
+          feed('🛡️ Juggernaut levantou o escudo');
+        }
+        else if(kind==='dash' && dp<470){
+          b.abilityCd=2300;
+          const side=Math.random()<.5?1:-1; b.strafe=side;
+          const a=toP+side*1.5;
+          const lx=clamp(b.x+Math.cos(a)*150,50,game.WORLD.w-50), ly=clamp(b.y+Math.sin(a)*150,50,game.WORLD.h-50);
+          const f=freeNear(lx,ly,b.r);
+          startBossTele(b,'dash',{x:f?f.x:lx,y:f?f.y:ly,r:44,ang:toP});
+          return;
+        }
+        else if(kind==='grenade' && dp>130 && dp<740){
+          b.abilityCd=4600;
+          let pts;
+          if(b.phase2){ /* barragem em cruz ao redor do jogador */
+            const base=rand(0,TAU); pts=[];
+            for(let i=0;i<4;i++){ const a=base+i*Math.PI/2;
+              pts.push({x:clamp(p.x+Math.cos(a)*98,60,game.WORLD.w-60),y:clamp(p.y+Math.sin(a)*98,60,game.WORLD.h-60)}); }
+            startBossTele(b,'barrage',{points:pts,r:105,ang:toP});
+          } else {
+            const a=rand(0,TAU);
+            pts=[{x:p.x,y:p.y},
+              {x:clamp(p.x+Math.cos(a)*125,60,game.WORLD.w-60),y:clamp(p.y+Math.sin(a)*125,60,game.WORLD.h-60)}];
+            startBossTele(b,'grenade',{points:pts,r:105,ang:toP});
+          }
+          return;
+        }
+      }
     }
   }
   const sees=botSeesPlayer(b);
@@ -500,5 +744,5 @@ function botUpdate(b,dt){
 }
 
 
-export { aiBreakContact, spawnBot, spawnBoss, pickPatrolTarget, freeNear, steerAround, unstuckBot, damageDefendPoint, botSeesPlayer, botCone, botUpdate, resetSquadAI, aiTick, aiHearShot, aiOnBotKilled };
-Object.assign(globalThis,{aiBreakContact,spawnBot,spawnBoss,pickPatrolTarget,freeNear,steerAround,unstuckBot,damageDefendPoint,botSeesPlayer,botCone,botUpdate,resetSquadAI,aiTick,aiHearShot,aiOnBotKilled});
+export { aiBreakContact, spawnBot, spawnBoss, startBossTele, executeBossTele, pickPatrolTarget, freeNear, steerAround, unstuckBot, damageDefendPoint, botSeesPlayer, botCone, botUpdate, resetSquadAI, aiTick, aiHearShot, aiOnBotKilled };
+Object.assign(globalThis,{aiBreakContact,spawnBot,spawnBoss,startBossTele,executeBossTele,pickPatrolTarget,freeNear,steerAround,unstuckBot,damageDefendPoint,botSeesPlayer,botCone,botUpdate,resetSquadAI,aiTick,aiHearShot,aiOnBotKilled});

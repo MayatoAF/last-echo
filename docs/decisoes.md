@@ -439,3 +439,87 @@ alvo.
   atirador) sorteada com a seed do dia (`seed + '-bots'`): mesmos
   inimigos para todo mundo, junto de mapa/herói/arma/loot. Textos
   do menu/feed atualizados para dizer isso.
+
+## Bosses: variante por ciclo, fase 2 e telegráfia — Frente 3 (bosses.js)
+
+Antes, os 5 bosses só ganhavam vida ao repetir (0,85 + missão×0,14),
+a fase 2 era só +25% de velocidade com habilidades mais frequentes, e
+só a Fantasma (laser) e o Bruto (banner da investida) avisavam o
+golpe forte — Víbora (dash instantâneo) e Titã (granadas sem círculo)
+batiam sem telegráfia. A lógica pura vive em
+`assets/js/entities/bosses.js` (testável em Node, como archetypes.js);
+`bot-ai.js` liga ao campo, `jogo.js` guarda as poças de veneno e os
+projéteis do leque, e os dois renderers desenham o mesmo padrão.
+
+### Telegráfia padronizada (a regra nova)
+
+**Golpe forte sem telegráfia não existe.** Todo golpe forte passa
+por `startBossTele()`: o boss para, a área de impacto fica desenhada
+**depois da escuridão** (como o laser da Fantasma — aviso escondido
+no escuro não é aviso), no mesmo padrão visual para todos: área
+vermelha pulsante + anel âmbar que fecha conforme o tempo acaba
+(borda âmbar e anel branco no daltonismo), com feed + som de aviso.
+A posição/direção trava no início: sair da área sempre escapa, rolar
+também. Duração mínima de 750ms (a maioria 850–1000ms) — o rolamento
+dura 0,34s. EMP durante a telegráfia cancela o golpe; pausar segura
+o tempo restante (o timer anda no `dt` do update, como o spawn do
+boss). Habilidades defensivas (camuflagem, escudo) não são golpe e
+continuam instantâneas; o tiro normal da arma segue a regra do cone.
+Uma trava de ação (900ms após cada golpe) impede empilhar telegráfias.
+
+| Boss | Golpe base telegrafado | Aviso |
+|---|---|---|
+| Bruto | Investida | Retângulo travado, 850ms (antes: só banner, instantânea) |
+| Fantasma | Tiro de DMR | Laser travado, 1000ms (como sempre) + anel de tempo |
+| Juggernaut | — (escudo é defesa) | Golpes fortes dele são variante/fase 2, abaixo |
+| Víbora | Dash + rajada | Círculo de pouso + linha, 750ms (antes: instantâneo) |
+| Titã | Granadas | Círculos de impacto, 900ms + voo de 550ms (antes: sem círculo) |
+
+### Variante por ciclo (missão 6+)
+
+Ciclo = ⌊(missão−1)/5⌋+1. No ciclo 2 cada boss volta com habilidade
+nova e nome próprio (banner "BOSS VARIANTE", HUD e nome em campo com
+o epíteto, losango de variante sobre o corpo e acessório de forma);
+no ciclo 3+ a variante intensifica (epíteto "II", segundo losango),
+com **teto** — ciclo 4+ não ganha nada novo, para não virar parede.
+A variante não ganha vida extra: a fórmula de vida é a de sempre.
+
+| Boss variante | Habilidade nova | Ciclo 3+ |
+|---|---|---|
+| Bruto Sísmico | Onda de choque: anel 58–178px em volta dele (colado ou fora escapa), 26 de dano | Anel até 205px |
+| Fantasma Gêmea | 2 clones translúcidos de DMR (46 de vida, sem drop/XP) | 3 clones |
+| Juggernaut Aríete | Investida blindada: retângulo largo e lento, 30 de dano | — (só o teto de minions não se aplica) |
+| Víbora Peçonhenta | Poça de veneno no ponto marcado (4,2s, tick de 3,5/0,5s) | 2 poças |
+| Titã Comandante | Invoca 2 minions (rusher/padrão, sem drop) | 3 minions |
+
+Clones/minions ficam fora do esquadrão e do rádio (são do boss, não
+da IA de esquadrão), têm teto de vivos (3, ou 4 no ciclo 3+) e
+cooldown longo (15s). Matar o boss continua abrindo a extração mesmo
+com minion vivo; na Sobrevivência a onda só limpa com eles mortos.
+
+**Sobrevivência**: o boss de cada 5 ondas agora **rotaciona** pelos
+5 (onda 5 = Bruto, 10 = Fantasma, …, 30 = Bruto variante) em vez de
+ser sempre o Titã, como acontecia quando o número da onda entrava
+direto no ciclo de 5. A vida continua escalando pela onda.
+
+### Fase 2 memorável (<50% de vida, uma vez)
+
+Além de +25% de velocidade e habilidades mais frequentes: o boss
+**cresce** (escala 1,14), muda de cor, ganha forma própria (espinhos
+do Bruto, coroa da Fantasma, placas do Juggernaut, nadadeiras da
+Víbora, morteiros do Titã), visor em faixa branca, anel branco com
+traços girando e "· FASE 2" no nome — forma além de cor, legível no
+daltonismo, nos dois renderers. E cada um ganha um **padrão novo**,
+sempre telegrafado:
+
+| Boss | Padrão de fase 2 |
+|---|---|
+| Bruto | Investida dupla: re-mira e investe de novo (2ª telegráfia de 750ms) |
+| Fantasma | Tiro duplo espectral: segundo laser com mira própria (800ms); cooldown do laser sobe para compensar |
+| Juggernaut | Leque de supressão: setor de 460px com 5 tiros de 17, alternando com o escudo |
+| Víbora | Dash duplo em V: segundo dash com círculo próprio (750ms) |
+| Titã | Barragem em cruz: 4 granadas ao redor do jogador (1000ms + voo) |
+
+Equilíbrio: dano de golpe forte continua alto mas evitável (a
+telegráfia é a defesa); cooldowns da variante são longos e a trava
+de ação espaça os golpes. Drop do boss continua Rara/Lendária.

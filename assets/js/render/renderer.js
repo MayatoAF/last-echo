@@ -979,8 +979,9 @@ function drawAgent(b,dead){
     bc.bodyKey=bodyKey;
   }
   bc.rotC.rotation=dead?b.angle+1.2:b.angle;
+  bc.rotC.scale.set(1);
   bc.rotC.alpha=1;
-  c.alpha=1;
+  c.alpha=b.isDecoy?0.55:1; // clone da Fantasma: translúcido de propósito
   const sh=bc.shadowG; sh.clear();
   sh.fill({color:0x000000,alpha:.42}); sh.ellipse(3,5,b.r+3,b.r-1); sh.fill();
   const bl=bc.bloodG; bl.clear();
@@ -1027,6 +1028,8 @@ function drawAgent(b,dead){
       mk.stroke({width:2,color:0xffb020,alpha:.9}); mk.circle(gx,gy,92*(1-k)+6); mk.stroke();
       mk.fill({color:0xff3b4e,alpha:.95}); mk.circle(gx,gy,3.2); mk.fill();
     }
+    if(b.isDecoy){ mk.stroke({width:2.4,color:0xa78bfa,alpha:.9}); mk.circle(0,0,b.r+9); mk.stroke(); }
+    else if(b.isMinion){ mk.stroke({width:2.4,color:0xffb020,alpha:.9}); mk.circle(0,0,b.r+9); mk.stroke(); }
     if(b.state==='engage'){ setText(bc.stateTxt,'!',true); bc.stateTxt.style.fill=game.settings.colorblind?'#fbbf24':'#ff3b4e'; }
     else if(b.state==='alert'){ setText(bc.stateTxt,'?',true); bc.stateTxt.style.fill='#ffb020'; }
     else bc.stateTxt.visible=false;
@@ -1047,8 +1050,113 @@ function drawAgent(b,dead){
     mk.clear(); bc.stateTxt.visible=false; bc.keyTxt.visible=false; bc.reloadTxt.visible=false;
   }
 }
+
+/* Frente 3 — transformação do boss: VARIANTE ganha acessório de forma
+   próprio desde o nascimento e FASE 2 muda cor + tamanho + forma
+   (espinhos/coroa/placas/cauda/morteiros por boss) + anel branco com
+   traços. Forma além de cor: lê no modo daltônico. Desenho em
+   Graphics reutilizado (armsG/flashG/markerG), sem textura por frame;
+   o corpo assado só troca de cor (cache por cor, como sempre). */
+function drawBossExtrasPixi(ar,fl,b,bcol){
+  const id=b.bossDef?b.bossDef.id:'';
+  const col=hexToNum(bcol);
+  if(b.bossTier>0){ /* acessório da variante */
+    if(id==='bruto'){ ar.fill({color:col}); ar.rect(-6,-30,16,9); ar.fill(); ar.rect(-6,21,16,9); ar.fill();
+      ar.stroke({width:2,color:0xffffff,alpha:.8}); ar.rect(-6,-30,16,9); ar.stroke(); ar.rect(-6,21,16,9); ar.stroke(); }
+    else if(id==='fantasma'){ ar.stroke({width:2.4,color:col,alpha:.65}); ar.circle(-13,0,19); ar.stroke();
+      ar.stroke({width:1.6,color:0xffffff,alpha:.5}); ar.circle(-20,0,13); ar.stroke(); }
+    else if(id==='juggernaut'){ ar.fill({color:col,alpha:.9}); ar.poly([22,-22,42,0,22,22,28,0],true); ar.fill();
+      ar.stroke({width:2,color:0xffffff,alpha:.85}); ar.poly([22,-22,42,0,22,22,28,0],true); ar.stroke(); }
+    else if(id==='vibora'){ ar.fill({color:col}); ar.circle(-26,0,7); ar.fill(); ar.circle(-36,7,5.4); ar.fill(); ar.circle(-44,15,3.8); ar.fill(); }
+    else if(id==='tita'){ ar.fill({color:0x1f2937}); ar.rect(-26,-20,15,8); ar.fill(); ar.rect(-26,12,15,8); ar.fill();
+      ar.stroke({width:2,color:col}); ar.rect(-26,-20,15,8); ar.stroke(); ar.rect(-26,12,15,8); ar.stroke(); }
+  }
+  if(b.phase2){ /* forma da fase 2, por cima da cabeça/corpo (flashG) */
+    const shape=b.bossDef?b.bossDef.phase2Shape:'';
+    fl.fill({color:col});
+    if(shape==='spikes'){ for(let i=0;i<5;i++){ const a=Math.PI*0.72+i*0.39;
+      fl.poly([Math.cos(a)*20,Math.sin(a)*20,Math.cos(a)*34,Math.sin(a)*34,Math.cos(a+0.3)*20,Math.sin(a+0.3)*20],true); fl.fill(); } }
+    else if(shape==='crown'){ for(let i=-1;i<=1;i++){ fl.poly([2+i*9-4,-8,2+i*9,-22,2+i*9+4,-8],true); fl.fill(); } }
+    else if(shape==='plates'){ fl.stroke({width:4,color:col}); fl.arc(0,0,27,-0.9,0.9); fl.stroke();
+      fl.stroke({width:2,color:0xffffff,alpha:.8}); fl.arc(0,0,31,-0.7,0.7); fl.stroke(); }
+    else if(shape==='tail'){ fl.poly([-18,-6,-34,-20,-24,2],true); fl.fill(); fl.poly([-18,6,-34,20,-24,-2],true); fl.fill(); }
+    else if(shape==='mortars'){ fl.fill({color:0x1f2937}); fl.rect(-30,-8,16,7); fl.fill(); fl.rect(-30,2,16,7); fl.fill();
+      fl.stroke({width:2,color:col}); fl.rect(-30,-8,16,7); fl.stroke(); fl.rect(-30,2,16,7); fl.stroke(); }
+    /* visor da fase 2: faixa larga branca+cor (forma, não só cor) */
+    fl.fill({color:0xffffff}); fl.rect(6,-5,4,10); fl.fill();
+    fl.fill({color:col}); fl.rect(7,-3.4,2.4,6.8); fl.fill();
+  }
+}
+/* Telegráfia padronizada + poças de veneno, DEPOIS da escuridão (como
+   o laser): área vermelha pulsante + anel âmbar que fecha até o
+   golpe sair. Mesmo padrão para todos os bosses; no daltonismo a
+   borda vira âmbar e o anel interno branco. */
+function drawBossTelegraphsPixi(g,ox,oy){
+  const cb=game.settings.colorblind;
+  const edge=cb?0xfbbf24:0xff3b4e, inner=cb?0xffffff:0xffb020;
+  const pulse=.55+.45*Math.sin(performance.now()/70);
+  for(const pool of (game.bossPools||[])){
+    const a=clamp(pool.ttl/pool.max,0,1);
+    g.circle(pool.x+ox,pool.y+oy,pool.r); g.fill({color:0x16a34a,alpha:.20*a+.06});
+    g.fill({color:0xa3e635,alpha:.8*a});
+    for(let i=0;i<5;i++){ const a2=i*1.7+pool.x*.01;
+      g.circle(pool.x+ox+Math.cos(a2)*pool.r*.55,pool.y+oy+Math.sin(a2)*pool.r*.55,4.5); g.fill(); }
+    g.circle(pool.x+ox,pool.y+oy,pool.r);
+    g.stroke({width:2.6,color:cb?0xa3e635:0x2ee06f,alpha:.5+.4*a});
+  }
+  for(const b of game.bots){
+    if(!b.isBoss||b.dead||!b.tele) continue;
+    const t=b.tele, k=1-clamp(t.t/t.total,0,1);
+    const area=(x,y,r)=>{
+      /* fills primeiro, strokes por último: no Pixi, fill() após
+         stroke() pinta também a forma anterior (disco opaco). */
+      g.circle(x+ox,y+oy,r); g.fill({color:0x991b1b,alpha:.15+.09*pulse});
+      g.circle(x+ox,y+oy,3.4); g.fill({color:edge,alpha:.95});
+      g.circle(x+ox,y+oy,r); g.stroke({width:3,color:edge,alpha:.7+.3*pulse});
+      g.circle(x+ox,y+oy,r*(1-k)+6); g.stroke({width:2.2,color:inner,alpha:.95});
+    };
+    if(t.points){ for(const pt of t.points) area(pt.x,pt.y,t.r); }
+    else if(t.kind==='dash'||t.kind==='doubleDash'){
+      g.stroke({width:2,color:inner,alpha:.7});
+      g.moveTo(b.x+ox,b.y+oy); g.lineTo(t.x+ox,t.y+oy); g.stroke();
+      area(t.x,t.y,t.r);
+    }
+    else if(t.kind==='shockwave'){
+      g.fill({color:0x991b1b,alpha:.16+.09*pulse}); g.circle(t.x+ox,t.y+oy,t.r); g.fill();
+      g.fill({color:0x000000,alpha:.38}); g.circle(t.x+ox,t.y+oy,t.innerR); g.fill();
+      g.stroke({width:3,color:edge,alpha:.7+.3*pulse}); g.circle(t.x+ox,t.y+oy,t.r); g.stroke();
+      g.stroke({width:2.4,color:inner,alpha:.9}); g.circle(t.x+ox,t.y+oy,t.innerR); g.stroke();
+      g.stroke({width:2.2,color:inner,alpha:.95}); g.circle(t.x+ox,t.y+oy,t.innerR+(t.r-t.innerR)*(1-k)); g.stroke();
+    }
+    else if(t.kind==='charge'||t.kind==='doubleCharge'||t.kind==='ram'){
+      const ca=Math.cos(t.ang), sa=Math.sin(t.ang), hw=t.width/2;
+      const pts=[b.x-sa*hw+ox,b.y+ca*hw+oy, b.x+ca*t.len-sa*hw+ox,b.y+sa*t.len+ca*hw+oy,
+        b.x+ca*t.len+sa*hw+ox,b.y+sa*t.len-ca*hw+oy, b.x+sa*hw+ox,b.y-ca*hw+oy];
+      g.fill({color:0x991b1b,alpha:.16+.09*pulse}); g.poly(pts,true); g.fill();
+      g.stroke({width:3,color:edge,alpha:.7+.3*pulse}); g.poly(pts,true); g.stroke();
+      const d=t.len*k;
+      g.stroke({width:3,color:inner,alpha:.95});
+      g.moveTo(b.x+ca*d-sa*hw+ox,b.y+sa*d+ca*hw+oy);
+      g.lineTo(b.x+ca*d+sa*hw+ox,b.y+sa*d-ca*hw+oy); g.stroke();
+    }
+    else if(t.kind==='fan'){
+      const pts=[b.x+ox,b.y+oy];
+      for(let i=0;i<=10;i++){ const a=t.ang-t.half+(2*t.half)*i/10;
+        pts.push(b.x+Math.cos(a)*t.len+ox,b.y+Math.sin(a)*t.len+oy); }
+      g.fill({color:0x991b1b,alpha:.15+.09*pulse}); g.poly(pts,true); g.fill();
+      g.stroke({width:3,color:edge,alpha:.7+.3*pulse}); g.poly(pts,true); g.stroke();
+      g.stroke({width:2.2,color:inner,alpha:.95});
+      g.moveTo(b.x+ox,b.y+oy); g.arc(b.x+ox,b.y+oy,t.len*(1-k)+10,t.ang-t.half,t.ang+t.half); g.stroke();
+    }
+    else if(t.kind==='laser'||t.kind==='doubleLaser'){
+      /* o laser em si é desenhado logo abaixo; aqui o anel de tempo */
+      g.stroke({width:2.6,color:inner,alpha:.95}); g.circle(b.x+ox,b.y+oy,40*(1-k)+8); g.stroke();
+      g.stroke({width:2,color:edge,alpha:.8}); g.circle(b.x+ox,b.y+oy,40); g.stroke();
+    }
+  }
+}
 function updateBoss(bc,b){
-  const bcol=b.bossDef?b.bossDef.color:'#ff3b4e';
+  const bcol=b.bossDef?(b.phase2?b.bossDef.phase2Color:b.bossDef.color):'#ff3b4e';
   const bodyKey='boss|'+bcol;
   if(bc.bodyKey!==bodyKey){
     bc.bodySpr.texture=bossBodyTexture(bcol);
@@ -1056,6 +1164,7 @@ function updateBoss(bc,b){
     bc.bodyKey=bodyKey;
   }
   bc.rotC.rotation=b.angle;
+  bc.rotC.scale.set(b.phase2?1.14:(b.bossTier>0?1.05:1)); // fase 2 cresce; variante um pouco maior
   const cloak=b.cloakT>0;
   bc.rotC.alpha=cloak?.28:1;
   bc.c.alpha=1;
@@ -1069,20 +1178,32 @@ function updateBoss(bc,b){
     sg.fill({color:0x22d3ee,alpha:.12}); sg.circle(0,0,36); sg.fill();
     sg.alpha=cloak?.28:1;
   }
-  const ar=bc.armsG; ar.clear(); // os braços do boss já vêm no corpo assado
+  const ar=bc.armsG; ar.clear(); // braços vêm no corpo assado; aqui vão os acessórios da variante
   bc.wSpr.texture=weaponTexture(b.weapon,null);
   bc.wSpr.scale.set(.78/2); bc.wSpr.position.set(15,0);
   const ha=bc.handsG; ha.clear();
   const fl=bc.flashG; fl.clear();
+  if(!cloak) drawBossExtrasPixi(ar,fl,b,bcol);
   if(!cloak && b._hitFlashT>performance.now()){ fl.fill({color:0xffffff,alpha:.75}); fl.circle(0,0,23); fl.fill(); }
+  if(b.phase2 && !cloak){ /* anel branco com traços da fase 2 (forma além de cor) */
+    sg.stroke({width:2.6,color:0xffffff,alpha:.9});
+    for(let i=0;i<8;i++){ const a0=i*Math.PI/4+performance.now()/900;
+      sg.moveTo(Math.cos(a0)*34,Math.sin(a0)*34); sg.arc(0,0,34,a0,a0+0.42); }
+    sg.stroke();
+  }
   bc.stunG.clear(); bc.hpG.clear();
   const bmk=bc.markerG; bmk.clear();
   if(b.markT>0){ const mr=34, ma=clamp(b.markT/2500,0,1);
     bmk.stroke({width:2.6,color:0xffffff,alpha:.35+.6*ma}); bmk.poly([0,-mr,mr,0,0,mr,-mr,0],true); bmk.stroke();
     bmk.stroke({width:1.6,color:game.settings.colorblind?0xfbbf24:0xc084fc,alpha:.9*ma}); bmk.poly([0,-mr-4,mr+4,0,0,mr+4,-mr-4,0],true); bmk.stroke();
   }
+  if(b.bossTier>0 && !cloak){ /* marcador de variante: losango(s) acima do nome */
+    bmk.stroke({width:2.6,color:game.settings.colorblind?0xfbbf24:0xffb020});
+    bmk.poly([0,-66,8,-58,0,-50,-8,-58],true); bmk.stroke();
+    if(b.bossTier>=2){ bmk.poly([0,-74,6,-68,0,-62,-6,-68],true); bmk.stroke(); }
+  }
   bc.stateTxt.visible=false; bc.keyTxt.visible=false; bc.reloadTxt.visible=false;
-  setText(bc.nameTxt,'👑 '+b.bossDef.name,true);
+  setText(bc.nameTxt,'👑 '+(b.displayName||b.bossDef.name)+(b.phase2?' · FASE 2':''),true);
   bc.nameTxt.style.fill=bcol; bc.nameTxt.alpha=cloak?.28:1;
   if(b.stunT>0){ setText(bc.stunTxt,'⚡ ATORDOADO',true); bc.stunTxt.alpha=cloak?.28:1; }
   else bc.stunTxt.visible=false;
@@ -1390,6 +1511,7 @@ function updateScreenFx(ox,oy){
   // jogador precisa VÊ-LO para rolar no timing certo. Linha fina
   // vermelha pulsante na direção travada, com brilho e ponto na boca.
   const lg=laserG; lg.clear();
+  drawBossTelegraphsPixi(lg,ox,oy);
   for(const b of game.bots){
     if(b.isBoss && !b.dead && b.laserT>0){
       const a=b.laserAng||b.angle, len=720;

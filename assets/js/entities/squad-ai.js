@@ -131,7 +131,7 @@ export function deliverReports(brain, bots) {
     brain.reports.splice(i, 1);
     const range = r.range || tun.radio; // relato de suporte alcança mais longe
     for (const b of bots) {
-      if (b.dead || b.isBoss || b._aiId === r.fromId) continue;
+      if (b.dead || b.isBoss || b.isMinion || b._aiId === r.fromId) continue;
       const d = Math.hypot(b.x - r.fromX, b.y - r.fromY);
       if (d > range) continue; // longe demais: não sabe de nada
       const conf = r.conf * (1 - 0.35 * (d / range));
@@ -181,7 +181,7 @@ export function ageBrain(brain, bots, dtMs) {
    Patrulha sem informação não forma esquadrão. Boss nunca entra. */
 export function clusterSquads(bots, linkDist) {
   const link = linkDist || 540;
-  const pool = bots.filter((b) => !b.dead && !b.isBoss && (b.state === 'engage' || b.state === 'alert'));
+  const pool = bots.filter((b) => !b.dead && !b.isBoss && !b.isMinion && (b.state === 'engage' || b.state === 'alert'));
   const used = new Set();
   const squads = [];
   for (const seed of pool) {

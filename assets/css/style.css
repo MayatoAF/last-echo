@@ -76,7 +76,7 @@
      movimento (ver #pauseBtn). */
   @media(max-width:640px){
     #objective{top:calc(12px + env(safe-area-inset-top,0px) + 104px + 8px);width:104px;max-width:104px;font-size:11px}
-    #bossHud{width:min(220px,calc(100vw - 196px));padding:6px 9px}
+    #bossHud{width:min(248px,calc(100vw - 196px));padding:6px 9px}
     #bossHud .bname{font-size:11px}
     #bossHud .bsub{font-size:10.5px}
     #bossBarWrap{height:7px}
@@ -285,7 +285,7 @@
      são longos, ex.: "👑 JUGGERNAUT — O Juggernaut Blindado") e
      subtítulo limitado a 2 linhas, para a altura ficar limitada e o
      killfeed caber logo abaixo dela. */
-  #bossHud{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));right:12px;left:auto;transform:none;width:220px;display:none;background:rgba(30,4,10,.88);border:1px solid rgba(255,59,78,.55);border-radius:12px;padding:7px 10px}
+  #bossHud{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));right:12px;left:auto;transform:none;width:248px;display:none;background:rgba(30,4,10,.88);border:1px solid rgba(255,59,78,.55);border-radius:12px;padding:7px 10px}
   #bossHud.on{display:block}
   #bossHud .bname{font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12px;color:#ffb3ba;display:flex;justify-content:space-between}
   #bossHud .bname span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

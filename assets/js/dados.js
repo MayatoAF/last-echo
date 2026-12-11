@@ -2,6 +2,7 @@ import { loadSettings, persistSettings, dbgWarn } from './systems/save.js'; // d
 import { rngNow } from './engine/rng.js';
 import { game } from './store.js';
 import { shotHearingRadius, abilityCdFor, abilityEffectMult, ABILITY_UPGRADE_MAX, ABILITY_UPGRADE_UNLOCK, normalizeHeroStats } from './systems/hero-rules.js';
+import { BOSSES, bossForMission, bossEncounterFor } from './entities/bosses.js'; // definições/variantes/fase 2/telegráfia: lógica pura (Frente 3)
 /* Last Echo — DADOS (módulo): setup da tela, helpers, configurações do
    aparelho, armas, raridades, habilidades, upgrades, heróis/XP, missões e
    recompensas (dados). A serialização/validação do localStorage vive em
@@ -192,14 +193,8 @@ function getEffWeapon(key){
   const reloadMult=(rar?rar.reload:1)*Math.pow(0.84,game.upgrades.reload||0)*(att==='quick'?0.72:1);
   return {name:base.name,dmg:Math.round(base.dmg*(rar?rar.dmg:1)*(1+0.15*(game.upgrades.dmg||0))),rof:Math.max(45,base.rof*rofMult),mag:Math.max(1,Math.round(base.mag*magMult)),spread:base.spread,auto:base.auto,pellets:base.pellets,reload:Math.round(base.reload*reloadMult),reserve:base.reserve,speed:base.speed,kick:base.kick,range:base.range,half:base.half,coneDesc:base.coneDesc,expl:base.expl||null,attachment:att};
 }
-const BOSSES=[
-  {name:'BRUTO',title:'O Bruto da Escopeta',weapon:'shotgun',special:'Escopeta Devastadora',hp:520,speed:112,ability:'charge',abilityName:'Investida brutal',desc:'Avança em linha reta com velocidade enorme. Role para o lado quando ele rugir!',color:'#ff7a45'},
-  {name:'FANTASMA',title:'A Fantasma',weapon:'dmr',special:'DMR Espectral',hp:430,speed:128,ability:'cloak',abilityName:'Camuflagem óptica',desc:'Some por 3s e reposiciona. Mira com um laser fino antes do tiro de DMR — role quando o laser travar em você.',color:'#a78bfa',laser:true,laserDmg:38},
-  {name:'JUGGERNAUT',title:'O Juggernaut Blindado',weapon:'rifle',special:'Fuzil Fortaleza',hp:680,speed:92,ability:'shield',abilityName:'Escudo frontal',desc:'Levanta um escudo invencível por 2,5s. Blindado de frente: dano reduzido — ataque pelas costas ou após um EMP para dano crítico.',color:'#22d3ee',frontArmor:true},
-  {name:'VÍBORA',title:'A Víbora Veloz',weapon:'smg',special:'SMG Veneno',hp:460,speed:152,ability:'dash',abilityName:'Dash lateral + rajada',desc:'Desvia para os lados sem parar e cospe rajadas de SMG. EMP nela funciona muito bem.',color:'#2ee06f'},
-  {name:'TITÃ',title:'O Titã Artillheiro',weapon:'rifle',special:'Fuzil Titã + Granadas',hp:760,speed:98,ability:'grenade',abilityName:'Chuva de granadas',desc:'Arremessa granadas explosivas em você. Nunca fique parado no mesmo lugar.',color:'#ffb020'},
-];
-function bossForMission(n){ return BOSSES[(n-1)%BOSSES.length]; }
+/* BOSSES/bossForMission vêm de entities/bosses.js (lógica pura da
+   Frente 3: variante por ciclo, fase 2 e telegráfia padronizada). */
 game.missionPhase='clear'; // clear -> boss -> extract
 game.bossRef=null;
 game.grenades=[];
@@ -361,7 +356,7 @@ function recordDailyResult(dateStr, timeSec, scoreVal, completed){
   return rec;
 }
 
-Object.assign(globalThis,{TAU,clamp,dist,angDiff,rand,randi,resize,WEAPONS,RARITIES,rollRarity,ATTACHMENTS,rollAttachment,attachmentOf,hearingRadiusFor,coneFor,coneForBlend,aimCloseRate,targetInCone,DIFFS,ABILITIES,HEROES,HERO_ABILITY,HERO_COLORS,heroAbilityKey,syncAbilityToHero,xpForLevel,unlocksAtLevel,gainXp,onLevelUp,rollCdTotal,UPGRADE_DEFS,persistProgression,resetCampaignProgression,getEffWeapon,BOSSES,bossForMission,MISSION_TYPES,missionTypeFor,MODIFIER_LIST,modifierForMission,modifierForWave,hasModifier,persistSurvivalRecord,modifierSpeedMult,HERO_SKINS,WEAPON_SKINS,ACHIEVEMENTS,ACH_BY_ID,persistRewards,persistHeroStats,abilityUpgradeLvl,abilityCdTotal,abilityEffect,heroSkinPalette,weaponSkinPalette,effectiveHeroPalette,resetMissionStats,fmtMissionTime,unlockAchievement,MAX_LEVEL,dailyDateStr,hashSeedStr,dailyConfigFor,dailyRecordFor,recordDailyResult});
+Object.assign(globalThis,{TAU,clamp,dist,angDiff,rand,randi,resize,WEAPONS,RARITIES,rollRarity,ATTACHMENTS,rollAttachment,attachmentOf,hearingRadiusFor,coneFor,coneForBlend,aimCloseRate,targetInCone,DIFFS,ABILITIES,HEROES,HERO_ABILITY,HERO_COLORS,heroAbilityKey,syncAbilityToHero,xpForLevel,unlocksAtLevel,gainXp,onLevelUp,rollCdTotal,UPGRADE_DEFS,persistProgression,resetCampaignProgression,getEffWeapon,BOSSES,bossForMission,bossEncounterFor,MISSION_TYPES,missionTypeFor,MODIFIER_LIST,modifierForMission,modifierForWave,hasModifier,persistSurvivalRecord,modifierSpeedMult,HERO_SKINS,WEAPON_SKINS,ACHIEVEMENTS,ACH_BY_ID,persistRewards,persistHeroStats,abilityUpgradeLvl,abilityCdTotal,abilityEffect,heroSkinPalette,weaponSkinPalette,effectiveHeroPalette,resetMissionStats,fmtMissionTime,unlockAchievement,MAX_LEVEL,dailyDateStr,hashSeedStr,dailyConfigFor,dailyRecordFor,recordDailyResult});
 /* Canvas do jogo no store: os outros módulos leem game.cv/game.ctx
    (canvas #game) e game.dark/game.dctx (canvas de escuridão, usado
    pelo renderer 2D). Aqui eles continuam consts locais — resize()

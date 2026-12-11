@@ -27,6 +27,7 @@ game.turret=null; // Torreta Sentinela do Engenheiro (uma por vez; ver updateTur
 game._playT=0; // relógio de jogo em segundos (só avança em play; pausa não conta)
 game._runHero=null; game._runEnded=true; game._heroStatsPersistT=0; // estatísticas por herói da partida atual
 game.conePulseT=0; game.prevAutoTarget=null; game.damageDirWorld=null; game.radiusFx=[];
+game.bossPools=[]; // poças de veneno da Víbora variante (Frente 3)
 /* Rastro cinético da Flecha: 6 slots pré-alocados (sem alocação por
    frame), reutilizados em anel. Cada slot: posição/ângulo do jogador
    no instante da gravação + ttl. Gravado em playerUpdate() durante
@@ -135,7 +136,7 @@ function spawnMission(n){
   else { game.missionType=missionTypeFor(n); game.activeModifier=modifierForMission(n); }
   game.player=null; game.player=makePlayer(); // null antes: getEffWeapon não pode ler a raridade da missão anterior
   if(hasModifier('novest')) game.player.armor=0;
-  game.turret=null; game.bots=[]; if(typeof resetSquadAI==='function') resetSquadAI(); for(const ob of game.bullets) releaseBullet(ob); game.bullets=[]; for(const op of game.parts) releasePart(op); game.parts=[]; game.tracers=[]; game.pickups=[]; game.flashes=[]; game.floaters=[]; game.grenades=[]; game.bossRef=null; game.missionPhase='clear'; game.footstepRipples=[]; for(const s of game.afterimages) s.ttl=0;
+  game.turret=null; game.bots=[]; if(typeof resetSquadAI==='function') resetSquadAI(); for(const ob of game.bullets) releaseBullet(ob); game.bullets=[]; for(const op of game.parts) releasePart(op); game.parts=[]; game.tracers=[]; game.pickups=[]; game.flashes=[]; game.floaters=[]; game.grenades=[]; game.bossRef=null; game.bossPools=[]; game.missionPhase='clear'; game.footstepRipples=[]; for(const s of game.afterimages) s.ttl=0;
   game.hostage=null; game.defendPoint=null; game.defendTimer=0; game.defendReinforceT=0; game.collectItems=[]; game.collectTotal=0; game.collectGot=0; game.survivalBetweenT=0;
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.remove('on');
   resetMissionStats(); game.recentUnlocks=[]; // estatísticas e conquistas DESTA missão/onda começam do zero
@@ -220,7 +221,7 @@ function spawnSurvivalWave(){
   if(game.survivalWave>=5) unlockAchievement('sobrevivente');
   game.activeModifier=modifierForWave(game.survivalWave);
   if(hasModifier('novest')) game.player.armor=0;
-  game.bots=game.bots.filter(b=>!b.dead); game.bossRef=null; game.missionPhase='clear'; game.missionDone=false; game.extract=null;
+  game.bots=game.bots.filter(b=>!b.dead); game.bossRef=null; game.bossPools=[]; game.missionPhase='clear'; game.missionDone=false; game.extract=null;
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.remove('on');
   // Mesma composição da campanha (onda w ≈ missão w) com total maior;
   // vida mais suave que o antigo 1+onda×0,09 (ver archetypes.js).
@@ -434,6 +435,22 @@ function fireBossShot(b){
   game.flashes.push({x:b.x+Math.cos(a)*30,y:b.y+Math.sin(a)*30,r:120,ttl:60,max:60,angle:a,cone:.5});
   sfx.eshot(); spawnParts(b.x+Math.cos(a)*26,b.y+Math.sin(a)*26,3,'#ff3b4e',200,240);
 }
+/* Projéteis especiais do boss (leque de supressão do Juggernaut na
+   fase 2): direções e dano vêm da telegráfia já executada em
+   bot-ai.js — aqui só nascem no pool, como o tiro do laser. */
+function fireBossProjectiles(b,angles,dmg,speed,wk){
+  if(!b||b.dead) return;
+  for(const a of angles){
+    const bl=obtainBullet();
+    bl.x=b.x+Math.cos(a)*28; bl.y=b.y+Math.sin(a)*28;
+    bl.vx=Math.cos(a)*speed; bl.vy=Math.sin(a)*speed;
+    bl.turret=false; bl.dmg=dmg; bl.from='b'; bl.wk=wk||'rifle';
+    bl.life=620; bl.expl=null; bl.fast=true;
+    game.bullets.push(bl); spawnTracer(bl.x,bl.y,bl.vx,bl.vy,'b');
+  }
+  game.flashes.push({x:b.x+Math.cos(b.angle)*30,y:b.y+Math.sin(b.angle)*30,r:110,ttl:60,max:60,angle:b.angle,cone:.8});
+  sfx.eshot(); spawnParts(b.x+Math.cos(b.angle)*28,b.y+Math.sin(b.angle)*28,4,'#22d3ee',200,240);
+}
 function shoot(e,isPlayer){
   const w=isPlayer?getEffWeapon(e.weapon):WEAPONS[e.weapon], now=performance.now();
   const dmgMult=isPlayer?1:(e.isBoss?1.45:1);
@@ -519,7 +536,7 @@ function damage(target,dmg,fromPlayer,source){
   }
   if(target===game.player){ sfx.hurt(); document.getElementById('dmgVin').style.boxShadow='inset 0 0 120px rgba(255,30,50,.30)';
     cancelUiTimer(_dmgVinTimer); _dmgVinTimer=newUiTimer(()=>{ _dmgVinTimer=null; document.getElementById('dmgVin').style.boxShadow='inset 0 0 120px rgba(255,30,50,0)'; },130); if(game.settings.shake!==false) game.cam.shake=Math.min(game.cam.shake+4,10); }
-  else { showHit(); if(fromPlayer) game.score+=5; }
+  else { showHit(); if(fromPlayer && !target.isMinion) game.score+=5; } // clone/minion não rende nem ponto de acerto
   if(target===game.player){ showDamageDirection(); if(game.settings.vibration!==false && navigator.vibrate){ try{ navigator.vibrate(25); }catch(e){} } }
   if(target.hp<=0) kill(target,fromPlayer);
 }
@@ -535,6 +552,16 @@ function kill(t,fromPlayer){
   // faz aparecer o loot garantido dentro dela (ver mapa.js).
   if(t.keycard && typeof unlockKeycardDoor==='function'){ unlockKeycardDoor(); }
   if(t===game.player){ gameOver(); return; }
+  /* Clones da Fantasma variante / minions do Titã variante: morrem
+     sem XP, pontos ou drop (não são farm) e sem disparar o fluxo de
+     fim de área — quem manda no objetivo continua sendo o boss. Na
+     Sobrevivência, a onda só limpa quando eles também caem. */
+  if(t.isMinion){
+    spawnParts(t.x,t.y,10,t.isDecoy?'#a78bfa':'#ffb020',240,420);
+    feed(t.isDecoy?'👻 Clone dissipado':'👑 Minion eliminado');
+    if(game.gameMode==='survival'){ checkSurvivalWaveClear(); updateHUD(); }
+    return;
+  }
   // Operador: cada abate corta 1,5s da recarga da granada.
   if(fromPlayer && game.player && game.player.hero==='operador' && game.player.abilityCd>0){
     game.player.abilityCd=operadorCdAfterKill(game.player.abilityCd);
@@ -1006,6 +1033,17 @@ function updateBullets(dt){
   }
 }
 function updateFx(dt){
+  /* Poças de veneno da Víbora variante: dano por tick em quem pisar
+     (rolar/escudo evitam o tick, via damage()). Vida curta e teto de
+     poças em bot-ai.js — sem custo relevante por frame. */
+  if(game.bossPools) for(let i=game.bossPools.length-1;i>=0;i--){ const pool=game.bossPools[i];
+    pool.ttl-=dt*1000;
+    if(pool.ttl<=0){ swapPop(game.bossPools,i); continue; }
+    if(game.player && !game.player.dead && Math.hypot(game.player.x-pool.x,game.player.y-pool.y)<pool.r){
+      pool.tickT-=dt*1000;
+      if(pool.tickT<=0){ pool.tickT=500; damage(game.player,3.5*DIFFS[game.diffIdx].eDmg,false); }
+    } else pool.tickT=0;
+  }
   // Rastros de tiro: avançam na velocidade da bala e somem em ~70ms
   for(let i=game.tracers.length-1;i>=0;i--){ const t=game.tracers[i]; t.x+=t.vx*dt; t.y+=t.vy*dt; t.ttl-=dt*1000; if(t.ttl<=0) swapPop(game.tracers,i); }
   for(let i=game.parts.length-1;i>=0;i--){ const p=game.parts[i]; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vx*=.92; p.vy*=.92; p.ttl-=dt*1000; if(p.ttl<=0){ swapPop(game.parts,i); releasePart(p); } }
@@ -1181,5 +1219,5 @@ setInterval(()=>{ if(game.state==='play') updateHUD(); },200);
 /* Publica a API deste módulo para os demais (telas, IA, renderer, controls)
    e arranca o loop principal (engine/loop.js: rAF + dt com clamp de 0.05 +
    pausa automática ao trocar de aba). */
-Object.assign(globalThis,{heroStatEvent,finishReload,updateTurret,snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,scheduleBossSpawn,scheduleGameOver,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
+Object.assign(globalThis,{heroStatEvent,finishReload,updateTurret,snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,fireBossProjectiles,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,scheduleBossSpawn,scheduleGameOver,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
 startLoop(update, draw);
