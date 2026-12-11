@@ -8,7 +8,7 @@
    - index.html / navegação: NETWORK-FIRST (o HTML é o que aponta
      para os arquivos atuais; online, sempre vem fresco; offline,
      cai no cache).
-   - assets do jogo (CSS, JS, vendor, manifest, ícone): CACHE-FIRST
+   - assets do jogo (CSS c/ fontes embutidas, JS, vendor, manifest, ícone): CACHE-FIRST
      com fallback para rede; o que vier da rede entra no cache.
    - resto (cross-origin etc.): não intercepta.
    Como nunca servir cache velho após um deploy:
@@ -27,7 +27,7 @@
    - skipWaiting + clients.claim: o SW novo assume rápido; a página
      já aberta continua rodando o JS que já carregou (sem recarregar
      no meio do jogo) e a próxima carga pega os arquivos novos. */
-const CACHE_VERSION = 'v1'; // <<< BUMP A CADA PUSH QUE MUDAR ARQUIVOS DO JOGO
+const CACHE_VERSION = 'v2'; // <<< BUMP A CADA PUSH QUE MUDAR ARQUIVOS DO JOGO
 const CACHE_NAME = 'last-echo-' + CACHE_VERSION;
 const ASSETS = [
   './',

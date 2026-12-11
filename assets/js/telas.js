@@ -6,8 +6,14 @@ import { game } from './store.js';
 
 /* ============ NAVEGAÇÃO ENTRE TELAS ============ */
 const OVERLAY_IDS=['menuScreen','newGameScreen','survivalScreen','dailyScreen','savesScreen','settingsScreen','aboutScreen','rewardsScreen','completeScreen','overScreen','pauseScreen'];
-function hideAllOverlays(){ for(const id of OVERLAY_IDS){ const el=$(id); if(el){ el.style.display='none'; el.classList.add('hidden'); } } /* Troca de tela/pausa cancela os timers de banner e feed pendentes (jogo.js) — sem isso um banner antigo sumia no meio do novo, ou um item do feed reaparecia fora de hora. */ if(typeof clearBanner==='function') clearBanner(); if(typeof clearFeed==='function') clearFeed(); }
-function showOverlay(id){ hideAllOverlays(); const el=$(id); if(el){ el.classList.remove('hidden'); el.style.display='flex'; el.scrollTop=0; if(el.scrollTo) el.scrollTo(0,0); } }
+/* keepUiTimers=true só na ida/volta da PAUSA: banner, killfeed e
+   indicadores de dano são segurados com o tempo restante
+   (pauseUiTimers/resumeUiTimers em jogo.js) em vez de limpos, para
+   o feedback continuar de onde parou ao retomar. Em qualquer outra
+   troca de tela, resetUiTimers limpa banner/feed como antes e
+   desfaz o estado segurado. */
+function hideAllOverlays(keepUiTimers){ for(const id of OVERLAY_IDS){ const el=$(id); if(el){ el.style.display='none'; el.classList.add('hidden'); } } if(!keepUiTimers && typeof resetUiTimers==='function') resetUiTimers(); }
+function showOverlay(id,keepUiTimers){ hideAllOverlays(keepUiTimers); const el=$(id); if(el){ el.classList.remove('hidden'); el.style.display='flex'; el.scrollTop=0; if(el.scrollTo) el.scrollTo(0,0); } }
 function refreshMenuMeta(){
   const saves=loadSaves();
   const badge=$('savesBadge'), sub=$('continueSub'), btn=$('btnContinue');
@@ -559,8 +565,8 @@ function gameOver(){
   const rb=$('retryBtn'); if(rb) rb.textContent= game.isDailyRun?'📅 Tentar o contrato de novo':(surv?'🌊 Jogar a sobrevivência de novo':'↻ Tentar de novo');
   $('hud').classList.remove('on'); document.body.classList.remove('playing'); showOverlay('overScreen');
 }
-function pauseGame(){ if(game.state!=='play')return; game.state='pause'; renderAllUpgradeUI(); showOverlay('pauseScreen'); }
-function resumeGame(){ game.state='play'; hideAllOverlays(); }
+function pauseGame(){ if(game.state!=='play')return; game.state='pause'; if(typeof pauseUiTimers==='function') pauseUiTimers(); renderAllUpgradeUI(); showOverlay('pauseScreen',true); }
+function resumeGame(){ game.state='play'; hideAllOverlays(true); if(typeof resumeUiTimers==='function') resumeUiTimers(); }
 function toMenu(){ game.state='menu'; $('hud').classList.remove('on'); document.body.classList.remove('playing'); $('objective').style.display='none'; openScreen('menu'); }
 function drawMenuBg(){ /* fundo escuro simples atrás do menu */ game.ctx.fillStyle='#04060a'; game.ctx.fillRect(0,0,game.W,game.H); }
 

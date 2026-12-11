@@ -448,7 +448,7 @@ function damage(target,dmg,fromPlayer,source){
     if(dmgCount<8) game.floaters.push({x:target.x+rand(-6,6),y:target.y-24,txt:String(Math.max(1,Math.round(rest))),ttl:650,color:'#ffd27a',dmg:true});
   }
   if(target===game.player){ sfx.hurt(); document.getElementById('dmgVin').style.boxShadow='inset 0 0 120px rgba(255,30,50,.30)';
-    setTimeout(()=>document.getElementById('dmgVin').style.boxShadow='inset 0 0 120px rgba(255,30,50,0)',130); if(game.settings.shake!==false) game.cam.shake=Math.min(game.cam.shake+4,10); }
+    _cancelUiTimer(_dmgVinTimer); _dmgVinTimer=_newUiTimer(()=>{ _dmgVinTimer=null; document.getElementById('dmgVin').style.boxShadow='inset 0 0 120px rgba(255,30,50,0)'; },130); if(game.settings.shake!==false) game.cam.shake=Math.min(game.cam.shake+4,10); }
   else { showHit(); if(fromPlayer) game.score+=5; }
   if(target===game.player){ showDamageDirection(); if(game.settings.vibration!==false && navigator.vibrate){ try{ navigator.vibrate(25); }catch(e){} } }
   if(target.hp<=0) kill(target,fromPlayer);
@@ -554,15 +554,49 @@ function checkSurvivalWaveClear(){
   feed('🌊 Onda '+game.survivalWave+' limpa! Recorde: onda '+game.survivalRecord.wave);
   refreshObjective();
 }
+/* ============ TIMERS DE UI COSMÉTICA PAUSÁVEIS ============
+   Banner, killfeed, indicador de direção do dano e vinheta de dano
+   são feedback visual com prazo (setTimeout). Sem segurar esses
+   timers, eles venciam durante a pausa: o banner sumia, o item do
+   feed era removido e o indicador apagava com o jogo parado — ao
+   retomar, o feedback já tinha ido embora. Agora pauseGame() segura
+   o tempo RESTANTE de cada um (pauseUiTimers) e resumeGame() rearma
+   com o que faltava (resumeUiTimers): fora da pausa, o comportamento
+   é idêntico ao de antes (mesmos prazos). Timers de gameplay (spawn
+   do boss, game over) e de som NÃO passam por aqui. */
+let _uiPaused=false;
+function _armUiTimer(t){ t.started=performance.now(); t.id=setTimeout(()=>{ t.id=null; t.fn(); },t.remaining); }
+function _newUiTimer(fn,ms){ const t={fn:fn,remaining:ms,started:0,id:null}; if(!_uiPaused) _armUiTimer(t); return t; }
+function _cancelUiTimer(t){ if(t&&t.id){ clearTimeout(t.id); t.id=null; } }
+function _holdUiTimer(t){ if(t&&t.id){ clearTimeout(t.id); t.id=null; t.remaining=Math.max(0,t.remaining-(performance.now()-t.started)); } }
+function _resumeUiTimer(t){ if(!t||t.id) return; if(t.remaining>0) _armUiTimer(t); else t.fn(); }
+function _allUiTimers(){
+  const list=[_bannerTimer,dmgDirTimer,_dmgVinTimer];
+  const f=document.getElementById('killfeed');
+  if(f) for(const d of f.children) list.push(d._t);
+  return list;
+}
+function pauseUiTimers(){ if(_uiPaused) return; _uiPaused=true; for(const t of _allUiTimers()) _holdUiTimer(t); }
+function resumeUiTimers(){ if(!_uiPaused) return; _uiPaused=false; for(const t of _allUiTimers()) _resumeUiTimer(t); }
+/* Troca de tela (menu, nova missão, fim de jogo): banner/feed são
+   limpos como antes e o estado "segurado" é desfeito — sem isso, uma
+   missão nova nasceria com os timers de UI congelados. Os timers de
+   dano pendentes são rearmados com o tempo que faltava. */
+function resetUiTimers(){
+  const wasPaused=_uiPaused; _uiPaused=false;
+  clearBanner(); clearFeed();
+  if(wasPaused){ _resumeUiTimer(dmgDirTimer); _resumeUiTimer(_dmgVinTimer); }
+}
 let dmgDirTimer=null;
+let _dmgVinTimer=null;
 function showDamageDirection(){
   if(game.damageDirWorld===null||!game.player) return;
   const el=document.getElementById('dmgDir'); if(!el) return;
   const rel=game.damageDirWorld-game.player.angle; // 0 = na frente (direção da mira)
   el.style.transform='rotate('+rel+'rad)';
   el.classList.add('on');
-  if(dmgDirTimer) clearTimeout(dmgDirTimer);
-  dmgDirTimer=setTimeout(()=>el.classList.remove('on'),650);
+  _cancelUiTimer(dmgDirTimer);
+  dmgDirTimer=_newUiTimer(()=>{ dmgDirTimer=null; el.classList.remove('on'); },650);
 }
 const TUT_STEPS=[
   '🧭 Gire a mira — o cone da sua arma é a sua visão. Fora dele, só contornos fracos do cenário.',
@@ -585,15 +619,17 @@ function tutorialUpdate(dt){
 }
 function showHit(){ const h=document.getElementById('hitmark'); h.style.opacity=1; h.style.transition='none'; requestAnimationFrame(()=>{ h.style.transition='opacity .25s'; h.style.opacity=0; }); sfx.hit(); }
 /* Timer do banner guardado: um banner novo cancela o anterior (antes,
-   o timer do primeiro escondia o segundo antes da hora) e a pausa ou
-   troca de tela cancela o pendente via clearBanner(). */
+   o timer do primeiro escondia o segundo antes da hora); na pausa o
+   tempo restante é segurado (pauseUiTimers) e na troca de tela o
+   pendente é cancelado via clearBanner()/resetUiTimers(). */
 let _bannerTimer=null;
-function clearBanner(){ if(_bannerTimer){ clearTimeout(_bannerTimer); _bannerTimer=null; } const b=document.getElementById('banner'); if(b) b.style.display='none'; }
-function feed(txt){ const f=document.getElementById('killfeed'); const d=document.createElement('div'); d.className='kf'; d.textContent=txt; f.appendChild(d); d._t=setTimeout(()=>d.remove(),2700); while(f.children.length>4)f.firstChild.remove(); }
-/* Cancela os timers do feed e limpa a lista (pausa/troca de tela). */
-function clearFeed(){ const f=document.getElementById('killfeed'); if(!f) return; for(const d of f.children){ if(d._t) clearTimeout(d._t); } f.innerHTML=''; }
+function clearBanner(){ _cancelUiTimer(_bannerTimer); _bannerTimer=null; const b=document.getElementById('banner'); if(b) b.style.display='none'; }
+function feed(txt){ const f=document.getElementById('killfeed'); const d=document.createElement('div'); d.className='kf'; d.textContent=txt; f.appendChild(d); d._t=_newUiTimer(()=>d.remove(),2700); while(f.children.length>4){ const old=f.firstChild; _cancelUiTimer(old._t); old.remove(); } }
+/* Cancela os timers do feed e limpa a lista (troca de tela; na pausa
+   os itens são SEGURADOS por pauseUiTimers, não limpos). */
+function clearFeed(){ const f=document.getElementById('killfeed'); if(!f) return; for(const d of f.children){ _cancelUiTimer(d._t); } f.innerHTML=''; }
 function spawnParts(x,y,n,color,spd,life){ if(game.parts.length>240){ const ex=game.parts.splice(0,game.parts.length-240); for(const ep of ex) releasePart(ep); } for(let i=0;i<n;i++){ const a=rand(0,TAU),s=rand(spd*.3,spd); const p=obtainPart(); p.x=x; p.y=y; p.vx=Math.cos(a)*s; p.vy=Math.sin(a)*s; p.ttl=rand(life*.5,life); p.max=life; p.color=color; p.size=rand(1.5,3.4); game.parts.push(p); } }
-function showBanner(h,p){ const b=document.getElementById('banner'); document.getElementById('bannerH').textContent=h; document.getElementById('bannerP').textContent=p; b.style.display='block'; if(_bannerTimer) clearTimeout(_bannerTimer); _bannerTimer=setTimeout(()=>{ _bannerTimer=null; b.style.display='none'; },2400); }
+function showBanner(h,p){ const b=document.getElementById('banner'); document.getElementById('bannerH').textContent=h; document.getElementById('bannerP').textContent=p; b.style.display='block'; _cancelUiTimer(_bannerTimer); _bannerTimer=_newUiTimer(()=>{ _bannerTimer=null; b.style.display='none'; },2400); }
 
 /* ============ PLAYER ============ */
 /* ============ DISPARO AUTOMÁTICO ============
@@ -1002,5 +1038,5 @@ setInterval(()=>{ if(game.state==='play') updateHUD(); },200);
 /* Publica a API deste módulo para os demais (telas, IA, renderer, controls)
    e arranca o loop principal (engine/loop.js: rAF + dt com clamp de 0.05 +
    pausa automática ao trocar de aba). */
-Object.assign(globalThis,{snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
+Object.assign(globalThis,{snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,pauseUiTimers,resumeUiTimers,resetUiTimers,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
 startLoop(update, draw);
