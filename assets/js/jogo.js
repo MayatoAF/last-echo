@@ -528,7 +528,7 @@ function kill(t,fromPlayer){
   if(!commonAlive && game.missionPhase==='clear' && !game.bossRef){
     showBanner('Área limpa...','Algo grande está vindo. Prepare-se!');
     feed('⚠ Todos os bots eliminados — o BOSS está vindo!');
-    setTimeout(()=>{ if(game.state==='play' && game.missionPhase==='bossIncoming' && !game.bossRef) spawnBoss(); },1400);
+    scheduleBossSpawn();
     game.missionPhase='bossIncoming';
   }
   updateHUD();
@@ -554,7 +554,7 @@ function checkSurvivalWaveClear(){
   feed('🌊 Onda '+game.survivalWave+' limpa! Recorde: onda '+game.survivalRecord.wave);
   refreshObjective();
 }
-/* ============ TIMERS DE UI COSMÉTICA PAUSÁVEIS ============
+/* ============ TIMERS PAUSÁVEIS (UI COSMÉTICA + GAMEPLAY) ============
    Banner, killfeed, indicador de direção do dano e vinheta de dano
    são feedback visual com prazo (setTimeout). Sem segurar esses
    timers, eles venciam durante a pausa: o banner sumia, o item do
@@ -562,8 +562,16 @@ function checkSurvivalWaveClear(){
    retomar, o feedback já tinha ido embora. Agora pauseGame() segura
    o tempo RESTANTE de cada um (pauseUiTimers) e resumeGame() rearma
    com o que faltava (resumeUiTimers): fora da pausa, o comportamento
-   é idêntico ao de antes (mesmos prazos). Timers de gameplay (spawn
-   do boss, game over) e de som NÃO passam por aqui. */
+   é idêntico ao de antes (mesmos prazos).
+   Os dois timers de GAMEPLAY com prazo — spawn do boss (1.400 ms
+   após limpar a área) e game over do terminal destruído (650 ms) —
+   passam pelo mesmo mecanismo: antes eles checavam state==='play'
+   ao vencer, então pausar dentro da janela fazia o evento nunca
+   acontecer (boss não nascia / tela de derrota não abria). Segurados
+   na pausa, disparam com o tempo restante ao retomar. Na troca de
+   tela/missão eles são CANCELADOS (resetUiTimers), nunca rearmados:
+   um timer segurado não pode disparar na missão seguinte.
+   Timers de som NÃO passam por aqui. */
 let _uiPaused=false;
 function _armUiTimer(t){ t.started=performance.now(); t.id=setTimeout(()=>{ t.id=null; t.fn(); },t.remaining); }
 function _newUiTimer(fn,ms){ const t={fn:fn,remaining:ms,started:0,id:null}; if(!_uiPaused) _armUiTimer(t); return t; }
@@ -571,7 +579,7 @@ function _cancelUiTimer(t){ if(t&&t.id){ clearTimeout(t.id); t.id=null; } }
 function _holdUiTimer(t){ if(t&&t.id){ clearTimeout(t.id); t.id=null; t.remaining=Math.max(0,t.remaining-(performance.now()-t.started)); } }
 function _resumeUiTimer(t){ if(!t||t.id) return; if(t.remaining>0) _armUiTimer(t); else t.fn(); }
 function _allUiTimers(){
-  const list=[_bannerTimer,dmgDirTimer,_dmgVinTimer];
+  const list=[_bannerTimer,dmgDirTimer,_dmgVinTimer,_bossSpawnTimer,_gameOverTimer];
   const f=document.getElementById('killfeed');
   if(f) for(const d of f.children) list.push(d._t);
   return list;
@@ -581,11 +589,29 @@ function resumeUiTimers(){ if(!_uiPaused) return; _uiPaused=false; for(const t o
 /* Troca de tela (menu, nova missão, fim de jogo): banner/feed são
    limpos como antes e o estado "segurado" é desfeito — sem isso, uma
    missão nova nasceria com os timers de UI congelados. Os timers de
-   dano pendentes são rearmados com o tempo que faltava. */
+   dano pendentes são rearmados com o tempo que faltava. Os timers de
+   gameplay pendentes (boss/game over) são CANCELADOS: pertencem à
+   missão que acabou e não podem disparar na seguinte. */
 function resetUiTimers(){
   const wasPaused=_uiPaused; _uiPaused=false;
   clearBanner(); clearFeed();
+  _cancelUiTimer(_bossSpawnTimer); _bossSpawnTimer=null;
+  _cancelUiTimer(_gameOverTimer); _gameOverTimer=null;
   if(wasPaused){ _resumeUiTimer(dmgDirTimer); _resumeUiTimer(_dmgVinTimer); }
+}
+/* Timers de gameplay com prazo, segurados na pausa como os de UI.
+   As guardas de estado/fase continuam dentro do callback: se algo
+   mudou de verdade (missão terminou por outro caminho), o evento
+   não dispara — mas pausar não o perde mais. */
+let _bossSpawnTimer=null;
+let _gameOverTimer=null;
+function scheduleBossSpawn(){
+  _cancelUiTimer(_bossSpawnTimer);
+  _bossSpawnTimer=_newUiTimer(()=>{ _bossSpawnTimer=null; if(game.state==='play' && game.missionPhase==='bossIncoming' && !game.bossRef) spawnBoss(); },1400);
+}
+function scheduleGameOver(){
+  _cancelUiTimer(_gameOverTimer);
+  _gameOverTimer=_newUiTimer(()=>{ _gameOverTimer=null; if(game.state==='play') gameOver(); },650);
 }
 let dmgDirTimer=null;
 let _dmgVinTimer=null;
@@ -1038,5 +1064,5 @@ setInterval(()=>{ if(game.state==='play') updateHUD(); },200);
 /* Publica a API deste módulo para os demais (telas, IA, renderer, controls)
    e arranca o loop principal (engine/loop.js: rAF + dt com clamp de 0.05 +
    pausa automática ao trocar de aba). */
-Object.assign(globalThis,{snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,pauseUiTimers,resumeUiTimers,resetUiTimers,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
+Object.assign(globalThis,{snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,pauseUiTimers,resumeUiTimers,resetUiTimers,scheduleBossSpawn,scheduleGameOver,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
 startLoop(update, draw);

@@ -27,7 +27,7 @@
    - skipWaiting + clients.claim: o SW novo assume rápido; a página
      já aberta continua rodando o JS que já carregou (sem recarregar
      no meio do jogo) e a próxima carga pega os arquivos novos. */
-const CACHE_VERSION = 'v2'; // <<< BUMP A CADA PUSH QUE MUDAR ARQUIVOS DO JOGO
+const CACHE_VERSION = 'v3'; // <<< BUMP A CADA PUSH QUE MUDAR ARQUIVOS DO JOGO
 const CACHE_NAME = 'last-echo-' + CACHE_VERSION;
 const ASSETS = [
   './',

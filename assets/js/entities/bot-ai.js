@@ -101,7 +101,7 @@ function damageDefendPoint(dmg){
     if(game.settings.shake!==false) game.cam.shake=Math.min(game.cam.shake+8,12);
     feed('💥 O terminal foi destruído!');
     showBanner('💥 Terminal destruído','A defesa falhou…');
-    setTimeout(()=>{ if(game.state==='play') gameOver(); },650);
+    scheduleGameOver();
   }
   refreshObjective();
 }
