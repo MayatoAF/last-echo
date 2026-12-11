@@ -1,0 +1,12 @@
+# Dependências (hoje o projeto não tem nenhuma, mas protege se entrarem)
+node_modules/
+
+# Logs
+*.log
+
+# Editores e sistema operacional
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
