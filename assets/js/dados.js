@@ -1,6 +1,7 @@
 import { loadSettings, persistSettings, dbgWarn } from './systems/save.js'; // dbgWarn: erros de persistência viram warn em modo debug (le_debug='1')
 import { rngNow } from './engine/rng.js';
 import { game } from './store.js';
+import { shotHearingRadius, abilityCdFor, abilityEffectMult, ABILITY_UPGRADE_MAX, ABILITY_UPGRADE_UNLOCK, normalizeHeroStats } from './systems/hero-rules.js';
 /* Last Echo — DADOS (módulo): setup da tela, helpers, configurações do
    aparelho, armas, raridades, habilidades, upgrades, heróis/XP, missões e
    recompensas (dados). A serialização/validação do localStorage vive em
@@ -80,7 +81,9 @@ const ATTACHMENTS={
 };
 function rollAttachment(){ const r=rngNow(); if(r<.48) return 'none'; const pool=['silencer','laser','extmag','quick']; return pool[Math.floor(rngNow()*pool.length)]; }
 function attachmentOf(e){ if(!e) return ATTACHMENTS.none; const id=e.attachment||'none'; return ATTACHMENTS[id]||ATTACHMENTS.none; }
-function hearingRadiusFor(e){ const base=620; return (e && e.attachment==='silencer') ? Math.round(base*0.4) : base; }
+/* Raio de audição do tiro: silenciador ×0,4 (como sempre) e, para o
+   Furtivo, ×0,55 adicional — os dois multiplicam (hero-rules.js). */
+function hearingRadiusFor(e){ return shotHearingRadius(e && e.hero, e && e.attachment); }
 /* Cone de tiro/visão de cada arma: range = alcance do cone (e das balas),
    half = metade do ângulo de abertura. Mirar fechado (Shift / alavanca
    direita parcial) alonga o cone e fecha o ângulo, como no original. */
@@ -119,6 +122,8 @@ const ABILITIES={
   shield:{name:'Escudo Tático',icon:'🛡️',cd:14000,desc:'Bolha invencível por 3 segundos. Ative no meio do tiroteio ou na investida do boss.'},
   emp:{name:'Pulso EMP',icon:'⚡',cd:15000,desc:'Onda que atordoa todos os bots (e o boss) num raio de 260 por 2,8s — eles param de andar e atirar.'},
   adren:{name:'Adrenalina',icon:'💉',cd:16000,desc:'Por 5s: +45% de velocidade e cadência de tiro muito mais rápida. Para limpar a sala ou fugir.'},
+  camo:{name:'Camuflagem',icon:'🌫️',cd:18000,desc:'Some por 3,5s: os bots perdem você de vista e a última posição conhecida (investigam onde você sumiu). Atirar quebra a camuflagem; o boss não é enganado.'},
+  turret:{name:'Torreta Sentinela',icon:'🤖',cd:20000,desc:'Posiciona uma torreta por 12s que atira sozinha no inimigo mais próximo com linha de visão (alcance 380). Uma por vez — usar de novo reposiciona.'},
 };
 game.selectedAbility=(game.settings && game.settings.ability && ABILITIES[game.settings.ability])?game.settings.ability:'grenade';
 /* ============ HERÓIS, NÍVEL E XP ============
@@ -127,20 +132,24 @@ game.selectedAbility=(game.settings && game.settings.ability && ABILITIES[game.s
    habilidades e trilhas de aprimoramento (campo unlock de cada um) e
    dá +4 de vida máxima por nível. */
 const HEROES={
-  operador:{name:'Operador',icon:'🎖️',unlock:1,hp:0,speedMult:1,armor:0,rollMult:1,coneMult:1,coneHalfMult:1,desc:'Equilibrado, sem bônus nem penalidade. O padrão confiável de sempre.'},
-  flecha:{name:'Flecha',icon:'💨',unlock:2,hp:-10,speedMult:1.16,armor:0,rollMult:.65,coneMult:1,coneHalfMult:1,desc:'Passiva: +16% de velocidade e rolamento 35% mais rápido. Custa −10 de vida máxima.'},
-  muralha:{name:'Muralha',icon:'🧱',unlock:3,hp:45,speedMult:.93,armor:40,rollMult:1.15,coneMult:1,coneHalfMult:1,desc:'Passiva: +45 de vida máxima e começa cada missão com 40 de colete. Custa −7% de velocidade e rolamento um pouco mais lento.'},
-  lince:{name:'Lince',icon:'👁️',unlock:4,hp:0,speedMult:1,armor:0,rollMult:1,coneMult:1.15,coneHalfMult:1.14,desc:'Passiva: cone de tiro 15% mais longo e 14% mais aberto em TODAS as armas — enxerga (e atira) mais longe.'},
+  operador:{name:'Operador',icon:'🎖️',unlock:1,hp:0,speedMult:1,armor:0,rollMult:1,coneMult:1,coneHalfMult:1,desc:'Equilibrado, sem bônus nem penalidade. Regra: cada abate corta 1,5s da recarga da Granada Frag.'},
+  flecha:{name:'Flecha',icon:'💨',unlock:2,hp:-10,speedMult:1.16,armor:0,rollMult:.65,coneMult:1,coneHalfMult:1,desc:'Passiva: +16% de velocidade e rolamento 35% mais rápido. Regra: rolar CONCLUI a recarga em andamento. Custa −10 de vida máxima.'},
+  muralha:{name:'Muralha',icon:'🧱',unlock:3,hp:45,speedMult:.93,armor:40,rollMult:1.15,coneMult:1,coneHalfMult:1,desc:'Passiva: +45 de vida máxima e começa cada missão com 40 de colete. Regra: parado e sem tomar dano há 4s, o colete regenera até 40. Custa −7% de velocidade e rolamento um pouco mais lento.'},
+  lince:{name:'Lince',icon:'👁️',unlock:4,hp:0,speedMult:1,armor:0,rollMult:1,coneMult:1.15,coneHalfMult:1.14,desc:'Passiva: cone de tiro 15% mais longo e 14% mais aberto em TODAS as armas. Regra: inimigo dentro do cone fica MARCADO (colchetes) por 2,5s após sair dele.'},
+  furtivo:{name:'Furtivo',icon:'🥷',unlock:6,hp:-5,speedMult:1.07,armor:0,rollMult:.85,coneMult:1,coneHalfMult:1,desc:'Passiva: os bots ouvem seus tiros e passos a −45% de distância (com silenciador, quase nada). +7% de velocidade. Custa −5 de vida máxima.'},
+  engenheiro:{name:'Engenheiro',icon:'🛠️',unlock:8,hp:10,speedMult:.97,armor:20,rollMult:1.05,coneMult:1,coneHalfMult:1,desc:'Passiva: +10 de vida máxima e começa cada missão com 20 de colete — a torreta segura a posição enquanto você flanqueia. Custa −3% de velocidade.'},
 };
 game.selectedHero='operador';
 /* Habilidade FIXA de cada herói — não se escolhe mais: trocar o herói
    troca a habilidade junto. */
-const HERO_ABILITY={operador:'grenade', flecha:'adren', muralha:'shield', lince:'emp'};
+const HERO_ABILITY={operador:'grenade', flecha:'adren', muralha:'shield', lince:'emp', furtivo:'camo', engenheiro:'turret'};
 const HERO_COLORS={
   operador:{torso:'#14532d',inner:'#166534',helm:'#0f766e',visor:'#facc15',pack:'#0b3d2e',r:34},
   flecha:{torso:'#0e7490',inner:'#155e75',helm:'#164e63',visor:'#22d3ee',pack:'#083344',r:32},
   muralha:{torso:'#7c2d12',inner:'#9a3412',helm:'#431407',visor:'#ffb020',pack:'#450a0a',r:40},
   lince:{torso:'#4c1d95',inner:'#5b21b6',helm:'#2e1065',visor:'#e879f9',pack:'#1e1b4b',r:33},
+  furtivo:{torso:'#2b3648',inner:'#3f4c63',helm:'#1c2534',visor:'#a3e635',pack:'#141c29',r:31},
+  engenheiro:{torso:'#854d0e',inner:'#a16207',helm:'#713f12',visor:'#38bdf8',pack:'#422006',r:35},
 };
 function heroAbilityKey(hk){ return HERO_ABILITY[hk]||'grenade'; }
 function syncAbilityToHero(){ game.selectedAbility=heroAbilityKey(game.selectedHero); try{ game.settings.ability=game.selectedAbility; }catch(e){ dbgWarn('dados',e); } }
@@ -157,9 +166,15 @@ const UPGRADE_DEFS=[
   {key:'rof',name:'Cadência',desc:'Dispara 12% mais rápido por nível',max:3},
   {key:'mag',name:'Pente estendido',desc:'+30% de munição no pente por nível',max:3},
   {key:'reload',name:'Recarga rápida',desc:'Recarrega 16% mais rápido por nível',max:3},
+  {key:'ability',name:'Habilidade aprimorada',desc:'Recarga da habilidade −12% e efeito +15% por nível (vale para o herói atual)',max:ABILITY_UPGRADE_MAX},
 ];
-UPGRADE_DEFS[0].unlock=1; UPGRADE_DEFS[1].unlock=3; UPGRADE_DEFS[2].unlock=2; UPGRADE_DEFS[3].unlock=4;
-game.upgrades={dmg:0,rof:0,mag:0,reload:0};
+UPGRADE_DEFS[0].unlock=1; UPGRADE_DEFS[1].unlock=3; UPGRADE_DEFS[2].unlock=2; UPGRADE_DEFS[3].unlock=4; UPGRADE_DEFS[4].unlock=ABILITY_UPGRADE_UNLOCK;
+game.upgrades={dmg:0,rof:0,mag:0,reload:0,ability:0};
+/* Recarga/efeito EFETIVOS da habilidade do herói atual, já com o
+   aprimoramento de habilidade (systems/hero-rules.js). */
+function abilityUpgradeLvl(){ return Math.max(0,Math.min(ABILITY_UPGRADE_MAX,(game.upgrades&&game.upgrades.ability)|0)); }
+function abilityCdTotal(abKey){ const ab=ABILITIES[abKey||game.selectedAbility]; return ab?abilityCdFor(ab.cd,abilityUpgradeLvl()):0; }
+function abilityEffect(){ return abilityEffectMult(abilityUpgradeLvl()); }
 game.upgradePoints=0;
 try{ if(game.settings && game.settings.upgrades) game.upgrades=Object.assign(game.upgrades,game.settings.upgrades); if(game.settings && typeof game.settings.upgradePoints==='number') game.upgradePoints=game.settings.upgradePoints; if(game.settings && game.settings.hero && HEROES[game.settings.hero]) game.selectedHero=game.settings.hero; if(game.settings && typeof game.settings.level==='number') game.playerLevel=clamp(Math.round(game.settings.level),1,MAX_LEVEL); if(game.settings && typeof game.settings.xp==='number') game.playerXp=Math.max(0,Math.round(game.settings.xp)); }catch(e){ dbgWarn('dados',e); }
 function persistProgression(){ try{ game.settings.upgrades=Object.assign({},game.upgrades); game.settings.upgradePoints=game.upgradePoints; game.settings.ability=game.selectedAbility; game.settings.hero=game.selectedHero; game.settings.level=game.playerLevel; game.settings.xp=game.playerXp; persistSettings(); }catch(e){ dbgWarn('dados',e); } }
@@ -167,7 +182,7 @@ function persistProgression(){ try{ game.settings.upgrades=Object.assign({},game
    Sem zerar aqui, o jogo novo herdava os upgrades/pontos do save carregado
    (eles vivem nas configurações do aparelho e o loadSave os injeta nas
    variáveis globais). Os saves em si guardam cópia própria e não mudam. */
-function resetCampaignProgression(){ game.upgrades={dmg:0,rof:0,mag:0,reload:0}; game.upgradePoints=0; game.playerLevel=1; game.playerXp=0; game.selectedHero='operador'; game.heroBrowseKey='operador'; syncAbilityToHero(); persistProgression(); }
+function resetCampaignProgression(){ game.upgrades={dmg:0,rof:0,mag:0,reload:0,ability:0}; game.upgradePoints=0; game.playerLevel=1; game.playerXp=0; game.selectedHero='operador'; game.heroBrowseKey='operador'; syncAbilityToHero(); persistProgression(); }
 function getEffWeapon(key){
   const base=WEAPONS[key]; if(!base) return base;
   const rar=(game.player&&game.player.weapon===key&&RARITIES[game.player.rarity])?RARITIES[game.player.rarity]:null;
@@ -288,6 +303,13 @@ function effectiveHeroPalette(heroKey){
   }
   return {torso:base.torso,inner:base.inner,pack:base.pack,helm:base.helm,visor:base.visor,stripe:base.visor,r:base.r};
 }
+/* Estatísticas por herói (medição local, Frente 1): contadores
+   vitalícios no aparelho (settings.heroStats), fora do save de
+   campanha — sobrevivem a campanhas novas, como conquistas/recordes.
+   O que conta está documentado em systems/hero-rules.js; quem
+   registra é jogo.js/telas.js, quem exibe é o carrossel (telas.js). */
+game.heroStats=normalizeHeroStats(game.settings.heroStats, Object.keys(HEROES));
+function persistHeroStats(){ try{ game.settings.heroStats=game.heroStats; persistSettings(); }catch(e){ dbgWarn('dados',e); } }
 game.missionStats=null; game.recentUnlocks=[];
 function resetMissionStats(){ game.missionStats={shots:0,hits:0,dmgDealt:0,dmgTaken:0,kills:0,silentKills:0,time:0,bossSources:{}}; }
 resetMissionStats();
@@ -311,6 +333,11 @@ function hashSeedStr(s){ let h=2166136261; const str=String(s||''); for(let i=0;
 function dailyConfigFor(dateStr){
   const seed=dateStr||dailyDateStr();
   const h=hashSeedStr('lastecho-daily-'+seed);
+  /* Os 6 heróis entram no sorteio — inclusive Furtivo/Engenheiro.
+     Se o herói do dia ainda estiver bloqueado na campanha, ele vale
+     só no contrato (regra que já existia: contrato não é campanha e
+     não desbloqueia o herói). Mapa/arma/modificador/loot seguem a
+     mesma seed de antes; só o herói do dia muda de mapeamento. */
   const heroKeys=Object.keys(HEROES), wpool=['pistol','smg','rifle','shotgun','dmr','dual'];
   const themes=['galpao','rua','lab'];
   return { seed:seed, date:seed,
@@ -334,7 +361,7 @@ function recordDailyResult(dateStr, timeSec, scoreVal, completed){
   return rec;
 }
 
-Object.assign(globalThis,{TAU,clamp,dist,angDiff,rand,randi,resize,WEAPONS,RARITIES,rollRarity,ATTACHMENTS,rollAttachment,attachmentOf,hearingRadiusFor,coneFor,coneForBlend,aimCloseRate,targetInCone,DIFFS,ABILITIES,HEROES,HERO_ABILITY,HERO_COLORS,heroAbilityKey,syncAbilityToHero,xpForLevel,unlocksAtLevel,gainXp,onLevelUp,rollCdTotal,UPGRADE_DEFS,persistProgression,resetCampaignProgression,getEffWeapon,BOSSES,bossForMission,MISSION_TYPES,missionTypeFor,MODIFIER_LIST,modifierForMission,modifierForWave,hasModifier,persistSurvivalRecord,modifierSpeedMult,HERO_SKINS,WEAPON_SKINS,ACHIEVEMENTS,ACH_BY_ID,persistRewards,heroSkinPalette,weaponSkinPalette,effectiveHeroPalette,resetMissionStats,fmtMissionTime,unlockAchievement,MAX_LEVEL,dailyDateStr,hashSeedStr,dailyConfigFor,dailyRecordFor,recordDailyResult});
+Object.assign(globalThis,{TAU,clamp,dist,angDiff,rand,randi,resize,WEAPONS,RARITIES,rollRarity,ATTACHMENTS,rollAttachment,attachmentOf,hearingRadiusFor,coneFor,coneForBlend,aimCloseRate,targetInCone,DIFFS,ABILITIES,HEROES,HERO_ABILITY,HERO_COLORS,heroAbilityKey,syncAbilityToHero,xpForLevel,unlocksAtLevel,gainXp,onLevelUp,rollCdTotal,UPGRADE_DEFS,persistProgression,resetCampaignProgression,getEffWeapon,BOSSES,bossForMission,MISSION_TYPES,missionTypeFor,MODIFIER_LIST,modifierForMission,modifierForWave,hasModifier,persistSurvivalRecord,modifierSpeedMult,HERO_SKINS,WEAPON_SKINS,ACHIEVEMENTS,ACH_BY_ID,persistRewards,persistHeroStats,abilityUpgradeLvl,abilityCdTotal,abilityEffect,heroSkinPalette,weaponSkinPalette,effectiveHeroPalette,resetMissionStats,fmtMissionTime,unlockAchievement,MAX_LEVEL,dailyDateStr,hashSeedStr,dailyConfigFor,dailyRecordFor,recordDailyResult});
 /* Canvas do jogo no store: os outros módulos leem game.cv/game.ctx
    (canvas #game) e game.dark/game.dctx (canvas de escuridão, usado
    pelo renderer 2D). Aqui eles continuam consts locais — resize()

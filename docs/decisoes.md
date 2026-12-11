@@ -269,3 +269,69 @@ da missão em `game.ai`, zerado a cada `spawnMission`.
 A dificuldade escala inteligência (rádio, coordenação, velocidade
 de aprendizado) — nunca dano/vida base. Decisões rodam no tick
 espaçado; movimento e tiro continuam por frame lendo `b.ai`.
+
+## Progressão e heróis — Frente 1 (hero-rules.js)
+
+Dois heróis novos fecham o elenco de 6: **Furtivo** (nível 6) e
+**Engenheiro** (nível 8). A lógica pura das regras vive em
+`assets/js/systems/hero-rules.js` (testável em Node, como
+squad-ai.js); `dados.js` guarda números/descrições e `jogo.js` /
+`bot-ai.js` ligam ao campo.
+
+- **Furtivo**: passiva de audição — tiros ouvidos a ×0,55 da distância
+  (multiplica com o silenciador: 620 → 341, com silenciador ≈136) e
+  passos a metade do raio. Passos do jogador passaram a fazer
+  barulho para todos os heróis (raio curto de 130, metade mirando
+  fechado; rolamento um pouco mais), porque a passiva precisava valer
+  para tiros E passos — quem ouve investiga a área aproximada e
+  relata por rádio, como já acontecia com tiros. Habilidade
+  **Camuflagem** (18s): 3,5s invisível para bots comuns (só enxergam
+  a <110px, mesma regra da Fantasma), quebrando o contato do
+  esquadrão — relatos de rádio pendentes são descartados, a
+  informação (intel) some e quem estava em combate investiga o ponto
+  onde ele sumiu. Atirar quebra a camuflagem (o tiro automático
+  continua valendo: mirar num bot camuflado atira e revela). Boss não
+  é enganado.
+- **Engenheiro**: habilidade **Torreta Sentinela** (20s) em vez de
+  drone — a torreta é uma entidade estática única (sem pathfinding,
+  sem churn de sprite/textura: um Graphics reutilizado em cada
+  renderer, projéteis do pool, aquisição de alvo em tick de 120ms),
+  enquanto um drone exigiria navegação/colisão próprias. Dura 12s,
+  alcance 380, 12 de dano a cada 420ms no inimigo mais próximo com
+  linha de visão; uma por vez (reusar reposiciona). O tiro dela faz
+  barulho na posição dela (bots investigam a torreta), conta para
+  pontos/XP, mas não entra na precisão do jogador nem vira abate
+  silencioso; contra o boss a fonte é "torreta" (quebra a conquista
+  Só de Escopeta, como qualquer outra fonte).
+- **Passivas com regra** dos 4 originais: Operador corta 1,5s da
+  recarga da granada a cada abate; Flecha conclui a recarga ao rolar
+  (os outros cancelam, como sempre); Muralha regenera o colete até
+  40 (o inicial dele — kit continua levando a 100) parado há 1,5s e
+  sem tomar dano há 4s, bloqueado pelo modificador Sem Colete; Lince
+  marca inimigos dentro do cone com losango duplo em volta do corpo
+  (forma além de cor; âmbar no modo daltônico), valendo 2,5s após o
+  inimigo sair do cone. Nenhum número dos heróis atuais foi
+  rebalanceado — as regras são adições, e a medição abaixo existe
+  para decidir ajustes futuros com dado.
+- **Aprimoramento de habilidade**: quinta trilha comprável com pontos
+  (desbloqueia no nível 5, teto 3, custo 1 ponto como as outras):
+  recarga da habilidade −12% e efeito +15% por nível (duração, dano
+  da granada/torreta, raio/atordoamento do EMP). Aparece onde os
+  upgrades já aparecem (Novo Jogo, Missão Cumprida, pausa) e persiste
+  no save; save antigo sem o campo abre com nível 0 (schema continua
+  v2, sem migração).
+- **Estatísticas por herói** (medição local): missões jogadas,
+  concluídas, mortes e tempo por herói, em `settings.heroStats`
+  (fora do save de campanha, como conquistas e recorde da
+  Sobrevivência), exibidas na ficha do carrossel. Conta: jogada a
+  cada partida iniciada (ondas da Sobrevivência não contam de novo;
+  reiniciar conta nova tentativa); concluída ao extrair; morte só
+  quando o jogador morre (terminal destruído não conta); tempo em
+  jogo somado ao vivo e gravado a cada ~5s e ao encerrar — sair para
+  o menu no meio mantém jogada+tempo, sem concluir nem morrer. No
+  Contrato Diário conta o herói do dia.
+- **Contrato Diário**: os 6 heróis entram no sorteio. Se o herói do
+  dia estiver bloqueado na campanha, ele vale só no contrato (regra
+  que já existia) e não desbloqueia na campanha. Mapa, arma,
+  modificador e loot seguem a mesma seed; só o mapeamento do herói
+  do dia mudou (hash % 6 em vez de % 4).

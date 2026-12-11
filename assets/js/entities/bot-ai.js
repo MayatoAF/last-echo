@@ -126,13 +126,34 @@ function aiTick(dt){
   for(const b of game.bots) if(!inSquad.has(b)&&!b.isBoss){ b.ai=null; b._sepX=0; b._sepY=0; }
 }
 
+/* Camuflagem do Furtivo ativada: quebra o contato do esquadrão.
+   Relatos de rádio ainda não entregues são descartados e cada bot
+   comum perde a informação (intel) e a última posição REAL — quem
+   estava em combate/investigação passa a investigar o ponto onde o
+   jogador sumiu, por tempo curto, e depois volta a patrulhar. O
+   rádio não é desligado: relatos NOVOS (tiro ouvido, novo contato
+   visual após a camuflagem) funcionam como sempre. Boss ignora. */
+function aiBreakContact(x,y){
+  const brain=aiBrain();
+  brain.reports.length=0;
+  for(const b of game.bots){
+    if(b.dead||b.isBoss) continue;
+    b.intel=null;
+    if(b.state==='engage'||b.state==='alert'){
+      b.state='alert'; b.lastSeen={x:x,y:y};
+      b.alertT=Math.min(Math.max(b.alertT||0,1800),2600);
+      b.react=0;
+    }
+  }
+}
+
 function spawnBot(wk,hpMult,speedMult,minDist){
   const D=DIFFS[game.diffIdx];
   const s=freeSpot(minDist||560);
   const hp=Math.round(rand(55,85)*D.eHp*(hpMult||1));
   const b={x:s.x,y:s.y,r:15,hp:hp,maxhp:hp,angle:rand(0,TAU),
     weapon:wk, mag:WEAPONS[wk].mag, reloading:0, lastShot:rand(0,400), burst:0, burstWait:0,
-    state:'patrol', tx:s.x, ty:s.y, waitT:rand(0,1500), lastSeen:null, alertT:0, react:0, intel:null, ai:null, radioT:0, _aiId:_aiNextId++, _sepX:0, _sepY:0, strafe:Math.random()<.5?1:-1, strafeT:0,
+    state:'patrol', tx:s.x, ty:s.y, waitT:rand(0,1500), lastSeen:null, alertT:0, react:0, intel:null, ai:null, radioT:0, markT:0, _aiId:_aiNextId++, _sepX:0, _sepY:0, strafe:Math.random()<.5?1:-1, strafeT:0,
     speed:rand(105,130)*D.eSpeed*(speedMult||1)*modifierSpeedMult(), dead:false, stepPhase:rand(0,TAU),
     variant:randi(0,2), stuckT:0, targetT:0, lastPX:s.x, lastPY:s.y, sampleT:0, avoidT:0, avoidAng:0};
   game.bots.push(b); return b;
@@ -144,7 +165,7 @@ function spawnBoss(){
   const s=freeSpot(620);
   const hp=Math.round(def.hp*(0.85+bn*0.14)* (game.diffIdx===0?0.8:game.diffIdx===2?1.25:1));
   const b={x:s.x,y:s.y,r:23,hp:hp,maxhp:hp,angle:rand(0,TAU),weapon:def.weapon,mag:WEAPONS[def.weapon].mag,reloading:0,lastShot:0,burst:0,burstWait:0,
-    state:'engage',tx:s.x,ty:s.y,waitT:0,lastSeen:{x:game.player.x,y:game.player.y},alertT:99999,react:0,intel:null,ai:null,radioT:0,_aiId:_aiNextId++,strafe:1,strafeT:0,speed:def.speed*D.eSpeed,dead:false,stepPhase:0,variant:0,
+    state:'engage',tx:s.x,ty:s.y,waitT:0,lastSeen:{x:game.player.x,y:game.player.y},alertT:99999,react:0,intel:null,ai:null,radioT:0,markT:0,_aiId:_aiNextId++,strafe:1,strafeT:0,speed:def.speed*D.eSpeed,dead:false,stepPhase:0,variant:0,
     stuckT:0,targetT:0,lastPX:s.x,lastPY:s.y,sampleT:0,avoidT:0,avoidAng:0,isBoss:true,bossDef:def,abilityCd:2600,abilityT:0,cloakT:0,shieldT:0,stunT:0,chargeDx:0,chargeDy:0,laserT:0,laserCd:2200,laserAng:0,phase2:false};
   game.bots.push(b); game.bossRef=b; game.missionPhase='boss';
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.add('on');
@@ -238,6 +259,11 @@ function botCone(b){
   return cone;
 }
 function botSeesPlayer(b){
+  // Camuflagem do Furtivo: bot comum não enxerga o jogador camuflado
+  // (só de muito perto, <110px — mesma regra da Fantasma camuflada).
+  // O boss não é enganado. Audição continua valendo (tiro quebra a
+  // camuflagem; passos próximos ainda denunciam a área).
+  if(game.player && game.player.camoT>0 && !b.isBoss && dist(b,game.player)>110) return false;
   // O bot só enxerga — e portanto só atira — com o jogador DENTRO do cone
   // de tiro da arma DELE: escopeta precisa chegar perto, DMR pega de longe
   // mas só numa faixa estreita. Sem lanterna, sem visão fora do cone.
@@ -420,5 +446,5 @@ function botUpdate(b,dt){
 }
 
 
-export { spawnBot, spawnBoss, pickPatrolTarget, freeNear, steerAround, unstuckBot, damageDefendPoint, botSeesPlayer, botCone, botUpdate, resetSquadAI, aiTick, aiHearShot, aiOnBotKilled };
-Object.assign(globalThis,{spawnBot,spawnBoss,pickPatrolTarget,freeNear,steerAround,unstuckBot,damageDefendPoint,botSeesPlayer,botCone,botUpdate,resetSquadAI,aiTick,aiHearShot,aiOnBotKilled});
+export { aiBreakContact, spawnBot, spawnBoss, pickPatrolTarget, freeNear, steerAround, unstuckBot, damageDefendPoint, botSeesPlayer, botCone, botUpdate, resetSquadAI, aiTick, aiHearShot, aiOnBotKilled };
+Object.assign(globalThis,{aiBreakContact,spawnBot,spawnBoss,pickPatrolTarget,freeNear,steerAround,unstuckBot,damageDefendPoint,botSeesPlayer,botCone,botUpdate,resetSquadAI,aiTick,aiHearShot,aiOnBotKilled});

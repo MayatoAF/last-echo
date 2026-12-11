@@ -5,6 +5,7 @@
    entre eles são as mesmas dos antigos scripts clássicos. */
 import './systems/save.js';
 import './store.js';
+import './systems/hero-rules.js';
 import './dados.js';
 import './audio.js';
 import './engine/physics.js';

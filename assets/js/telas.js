@@ -241,7 +241,7 @@ function heroStatsFragment(key){
   const h=HEROES[key]; if(!h) return frag;
   const maxhp=100+(h.hp||0)+Math.max(0,game.playerLevel-1)*4;
   const spd=Math.round(235*(h.speedMult||1));
-  const rollS=(rollCdTotal()/1000).toFixed(1);
+  const rollS=(Math.round(2200*((h&&h.rollMult)||1))/1000).toFixed(1);
   const conePct=Math.round(((h.coneMult||1)*(h.coneHalfMult||1)-1)*100);
   const bar=(v)=>Math.max(6,Math.min(100,Math.round(v)));
   const row=(label,val,pct)=>{
@@ -255,7 +255,7 @@ function heroStatsFragment(key){
   frag.appendChild(row('Vida', maxhp, maxhp/160*100));
   frag.appendChild(row('Velocidade', spd, (h.speedMult||1)/1.2*100));
   frag.appendChild(row('Colete', (h.armor||0), (h.armor||0)));
-  frag.appendChild(row('Rolamento', rollS+'s', (2.2/ (rollCdTotal()/1000))*70));
+  frag.appendChild(row('Rolamento', rollS+'s', (2.2/parseFloat(rollS))*70));
   frag.appendChild(row('Cone', conePct>=0?('+'+conePct+'%'):(conePct+'%'), 50+conePct));
   return frag;
 }
@@ -271,9 +271,16 @@ function renderHeroDetailInto(el, key){
   el.appendChild(heroStatsFragment(key));
   const hab=document.createElement('div'); hab.className='hero-ability';
   const sm=document.createElement('small'); sm.textContent='Habilidade fixa deste herói'; hab.appendChild(sm);
-  const bb=document.createElement('b'); bb.textContent=ab.icon+' '+ab.name+' · recarga '+(ab.cd/1000)+'s'; hab.appendChild(bb);
+  const bb=document.createElement('b'); bb.textContent=ab.icon+' '+ab.name+' · recarga '+(abilityCdTotal(abKey)/1000)+'s'+(abilityUpgradeLvl()>0?' (com aprimoramento)':''); hab.appendChild(bb);
   const sp=document.createElement('span'); sp.textContent=ab.desc; hab.appendChild(sp);
   el.appendChild(hab);
+  /* Estatísticas locais deste herói (medição): missões jogadas,
+     concluídas, mortes e tempo — contadas em jogo.js/telas.js e
+     guardadas no aparelho (ver systems/hero-rules.js). */
+  const hs=(game.heroStats&&game.heroStats[key])||{played:0,completed:0,deaths:0,timeSec:0};
+  const stLine=document.createElement('p'); stLine.className='step-hint'; stLine.style.marginTop='6px';
+  stLine.textContent='📊 Neste aparelho: '+hs.played+' missão(ões) jogada(s) · '+hs.completed+' concluída(s) · '+hs.deaths+' morte(s) · '+fmtHeroTime(hs.timeSec)+' jogado';
+  el.appendChild(stLine);
   const hint=document.createElement('p'); hint.className='step-hint'; hint.style.marginTop='8px';
   hint.textContent=locked?('🔒 Desbloqueia no Nível '+h.unlock+' — você pode ver as estatísticas, mas ainda não pode jogar com ele.'): isNewGameDetail ? '✓ É com ele que você entra na missão — toque em Iniciar para começar.' : (key===game.selectedHero?'✓ Herói selecionado — é com ele que você entra na missão.':'Toque em Selecionar para jogar com ele.');
   el.appendChild(hint);
@@ -375,7 +382,7 @@ function loadSave(id){
   const s=loadSaves().find(x=>x.id===id); if(!s) { renderSaves(); return; }
   audio(); game.isDailyRun=false; game.dailyConfig=null; game.gameMode='campaign'; game.diffIdx=(typeof s.diffIdx==='number')?s.diffIdx:game.diffIdx;
   game.campaignMapSeed=Math.floor(Math.random()*99991);
-  if(s.upgrades) game.upgrades=Object.assign({dmg:0,rof:0,mag:0,reload:0},s.upgrades);
+  if(s.upgrades) game.upgrades=Object.assign({dmg:0,rof:0,mag:0,reload:0,ability:0},s.upgrades); // save antigo sem 'ability' abre com 0
   if(typeof s.upgradePoints==='number') game.upgradePoints=s.upgradePoints;
   if(s.hero && HEROES[s.hero]){ game.selectedHero=s.hero; game.settings.hero=s.hero; }
   game.heroBrowseKey=game.selectedHero; syncAbilityToHero(); // habilidade é a fixa do herói do save, não a gravada separada
@@ -389,6 +396,7 @@ function loadSave(id){
   showBanner('Save carregado','Retomando na Missão '+game.mission);
 }
 function missionComplete(){
+  heroStatEvent('completed'); // estatística por herói: extraiu = concluída
   sfx.extract();
   // A arma em mãos na extração é a arma de entrada da próxima missão
   // (é aqui que o drop do boss passa a valer a pena).
@@ -537,6 +545,9 @@ function goNextMission(){
   hideAllOverlays(); $('hud').classList.add('on'); document.body.classList.add('playing'); game.state='play'; spawnMission(game.mission);
 }
 function gameOver(){
+  // Estatística por herói: só conta morte se o JOGADOR morreu
+  // (terminal destruído na defesa encerra sem morte).
+  if(game.player && game.player.dead) heroStatEvent('deaths'); else if(game._runHero) persistHeroStats();
   game.state='over';
   // Contrato Diário encerrado sem extrair: conta a tentativa no histórico
   if(game.isDailyRun && game.dailyConfig && game.missionStats) recordDailyResult(game.dailyConfig.date, game.missionStats.time, game.score, false);
@@ -568,7 +579,7 @@ function gameOver(){
 }
 function pauseGame(){ if(game.state!=='play')return; game.state='pause'; pauseUiTimers(); renderAllUpgradeUI(); showOverlay('pauseScreen',true); }
 function resumeGame(){ game.state='play'; hideAllOverlays(true); resumeUiTimers(); }
-function toMenu(){ game.state='menu'; $('hud').classList.remove('on'); document.body.classList.remove('playing'); $('objective').style.display='none'; openScreen('menu'); }
+function toMenu(){ persistHeroStats(); game.state='menu'; $('hud').classList.remove('on'); document.body.classList.remove('playing'); $('objective').style.display='none'; openScreen('menu'); } // sair no meio: missão já contou como jogada e o tempo já foi somado; não conclui nem morre
 function drawMenuBg(){ /* fundo escuro simples atrás do menu */ game.ctx.fillStyle='#04060a'; game.ctx.fillRect(0,0,game.W,game.H); }
 
 $('settingsDiffRow').addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b)return; game.settings.difficulty=+b.dataset.d; game.diffIdx=game.settings.difficulty; persistSettings(); syncDiffUI(); });

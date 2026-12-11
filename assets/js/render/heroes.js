@@ -1,4 +1,4 @@
-/* Last Echo — HERÓIS (render/heroes.js): os 4 operadores em
+/* Last Echo — HERÓIS (render/heroes.js): os 6 operadores em
    vetor com sprite baking (paintOperatorBody assa cada herói uma
    vez por paleta; loop e carrossel usam o mesmo sprite).
    Detalhes: docs/decisoes.md. */
@@ -11,7 +11,7 @@ import { getPixi } from './pixi-loader.js';
    verde-esmeralda e o Lince do rosa #e879f9 para o roxo-neon). O resto
    da paleta continua vindo de effectiveHeroPalette (herói + skin de
    recompensa equipada recolorindo o uniforme). */
-const HERO_VISOR={operador:'#2ee06f', flecha:'#22d3ee', muralha:'#ffb020', lince:'#c084fc'};
+const HERO_VISOR={operador:'#2ee06f', flecha:'#22d3ee', muralha:'#ffb020', lince:'#c084fc', furtivo:'#a3e635', engenheiro:'#38bdf8'};
 function heroVisorColor(heroKey){ return HERO_VISOR[heroKey]||'#facc15'; }
 /* Helpers de cor (só usados no bake, nunca no loop quente). */
 function shade(hex, amt){
@@ -60,27 +60,43 @@ function paintOperatorBody(g, heroKey, pal){
     g.fillStyle=shade(pal.pack,15); rr(g,-22,-7,11,4,2); g.fill();
     g.fillStyle='#ffb020'; g.beginPath(); g.arc(-16.5,0,3.6,0,TAU); g.fill();
     g.strokeStyle=hexA('#ffb020',.55); g.lineWidth=1.5; g.beginPath(); g.arc(-16.5,0,5.6,0,TAU); g.stroke();
-  } else { /* lince */
+  } else if(heroKey==='lince'){
     g.fillStyle=shade(pal.pack,-6); rr(g,-16,-7,8,14,3); g.fill();
     g.strokeStyle=shade(pal.pack,25); g.lineWidth=1.4;
     g.beginPath(); g.moveTo(-16,-6); g.lineTo(-21,-12); g.stroke();
     g.strokeStyle=shade(pal.pack,32); g.lineWidth=1.6;
     g.beginPath(); g.arc(-21,-12,4.2,Math.PI*.9,Math.PI*1.9); g.stroke();
     g.fillStyle=visor; g.beginPath(); g.arc(-21,-12,1.2,0,TAU); g.fill();
+  } else if(heroKey==='furtivo'){
+    /* capa curta triangular varrendo para trás (silhueta enxuta) */
+    g.fillStyle=shade(pal.pack,4);
+    poly(g,[-4,-R*.62, -R*1.12,0, -4,R*.62, -R*.45,0]); g.fill();
+    g.strokeStyle=hexA(visor,.55); g.lineWidth=1.3;
+    g.beginPath(); g.moveTo(-R*1.12,0); g.lineTo(-4,-R*.62); g.stroke();
+    g.beginPath(); g.moveTo(-R*1.12,0); g.lineTo(-4,R*.62); g.stroke();
+  } else { /* engenheiro: caixa de ferramentas quadrada + antena da torreta */
+    g.fillStyle=shade(pal.pack,-4); rr(g,-20,-10,11,20,2); g.fill();
+    g.fillStyle=shade(pal.pack,26); rr(g,-20,-10,11,5,2); g.fill(); rr(g,-20,5,11,5,2); g.fill();
+    g.fillStyle=visor; g.fillRect(-16.5,-1.6,4,3.2);
+    g.strokeStyle=shade(pal.pack,40); g.lineWidth=1.4;
+    g.beginPath(); g.moveTo(-17,-9); g.lineTo(-23,-16); g.stroke();
+    g.fillStyle=visor; g.beginPath(); g.arc(-23,-16,1.6,0,TAU); g.fill();
   }
   /* ---- torso com gradiente metálico (bake: gradiente aqui é de graça) ---- */
   const tg=g.createRadialGradient(-R*.35,-R*.4,R*.15,0,0,R*1.05);
   tg.addColorStop(0,shade(pal.torso,38)); tg.addColorStop(.55,pal.torso); tg.addColorStop(1,shade(pal.torso,-28));
   g.fillStyle=tg;
   if(heroKey==='flecha'){ g.beginPath(); g.ellipse(0,0,R*1.1,R*.74,0,0,TAU); g.fill(); }
+  else if(heroKey==='furtivo'){ g.beginPath(); g.ellipse(0,0,R*1.04,R*.8,0,0,TAU); g.fill(); }
   else { g.beginPath(); g.arc(0,0,R,0,TAU); g.fill(); }
   /* placa interna + anel + brilho superior */
   g.fillStyle=pal.inner;
   if(heroKey==='flecha'){ g.beginPath(); g.ellipse(-1,0,Math.max(4,(R-4.5)*1.02),Math.max(3,(R-4.5)*.62),0,0,TAU); g.fill(); }
+  else if(heroKey==='furtivo'){ g.beginPath(); g.ellipse(-1,0,Math.max(4,(R-4.5)*.96),Math.max(3,(R-4.5)*.68),0,0,TAU); g.fill(); }
   else { g.beginPath(); g.arc(-1,0,Math.max(4,R-4.5),0,TAU); g.fill(); }
   g.strokeStyle='rgba(255,255,255,.16)'; g.lineWidth=1.2;
   g.beginPath();
-  if(heroKey==='flecha') g.ellipse(-1,0,Math.max(2,R-8.5),Math.max(2,(R-8.5)*.7),0,0,TAU);
+  if(heroKey==='flecha'||heroKey==='furtivo') g.ellipse(-1,0,Math.max(2,R-8.5),Math.max(2,(R-8.5)*.7),0,0,TAU);
   else g.arc(-1,0,Math.max(2,R-8.5),0,TAU);
   g.stroke();
   g.strokeStyle='rgba(255,255,255,.18)'; g.lineWidth=2;
@@ -119,7 +135,18 @@ function paintOperatorBody(g, heroKey, pal){
       g.fillStyle=pal.torso;
       poly(g,[-7,yo-1*s, 7,yo-1*s, 9,y1-1*s, -1,y2-2*s, -9,y1-1*s]); g.fill();
     }
-  } else {
+  } else if(heroKey==='furtivo'){
+    /* ombreiras angulares e baixas, coladas no corpo */
+    g.fillStyle=pal.torso;
+    for(const s of [-1,1]){ poly(g,[-6,s*(shOff-2), 7,s*(shOff-3), 3,s*(shOff+shR), -5,s*(shOff+shR-2)]); g.fill(); }
+  } else if(heroKey==='engenheiro'){
+    /* placas quadradas com parafuso — leitura "oficina", não blindagem */
+    for(const s of [-1,1]){
+      g.fillStyle=pal.torso; rr(g,-8,s*shOff-6,16,12,2); g.fill();
+      g.fillStyle=shade(pal.torso,-26); g.beginPath(); g.arc(0,s*shOff,2.2,0,TAU); g.fill();
+      g.fillStyle=visor; g.beginPath(); g.arc(0,s*shOff,1,0,TAU); g.fill();
+    }
+  } else { /* lince */
     g.fillStyle=pal.torso;
     g.beginPath(); g.arc(0,-shOff,shR,0,TAU); g.fill();
     g.beginPath(); g.arc(0,shOff,shR,0,TAU); g.fill();
@@ -144,6 +171,20 @@ function paintOperatorBody(g, heroKey, pal){
     poly(g,[-8,-6, 10,-4, 2,4, -10,2]); g.fill();
     poly(g,[-6,-7, -14,-12, -2,-10]); g.fill();
   }
+  /* capuz fechado do Furtivo: cobre as laterais, só os olhos aparecem */
+  if(heroKey==='furtivo'){
+    g.fillStyle=shade(pal.helm,6);
+    poly(g,[-9,-7, 9,-6, 11,0, 9,6, -9,7, -12,0]); g.fill();
+    g.fillStyle=shade(pal.helm,-14);
+    poly(g,[-9,-7, -15,0, -9,7]); g.fill();
+  }
+  /* capacete de obra do Engenheiro: cúpula + aba larga */
+  if(heroKey==='engenheiro'){
+    g.fillStyle=pal.helm;
+    g.beginPath(); g.arc(2.4,0,8.6,Math.PI*.5,Math.PI*1.5); g.lineTo(2.4,0); g.closePath(); g.fill();
+    g.fillRect(-6.5,-8.8,15,3); g.fillRect(-6.5,5.8,15,3);
+    g.fillStyle=visor; g.fillRect(-4,-1.4,5,2.8);
+  }
   /* ---- visor por herói ---- */
   if(heroKey==='operador'){
     g.fillStyle=hexA(visor,.3); g.beginPath(); g.arc(7,0,6.5,0,TAU); g.fill();
@@ -156,7 +197,18 @@ function paintOperatorBody(g, heroKey, pal){
   } else if(heroKey==='muralha'){
     g.fillStyle=visor; g.fillRect(3,-1.7,9,3.4);
     g.fillStyle='#ffe9a8'; g.fillRect(3,-1.7,9,1.3);
-  } else {
+  } else if(heroKey==='furtivo'){
+    /* duas fendas de olho sob o capuz — forma única entre os heróis */
+    g.fillStyle=hexA(visor,.28); g.beginPath(); g.arc(7,0,6,0,TAU); g.fill();
+    g.fillStyle=visor; g.fillRect(4.5,-4.6,6,2.2); g.fillRect(4.5,2.4,6,2.2);
+  } else if(heroKey==='engenheiro'){
+    /* faixa de visor com retícula de mira deslocada (leitura técnica) */
+    g.fillStyle=visor; g.fillRect(3,-4.4,8,8.8);
+    g.fillStyle='#e0f2fe'; g.fillRect(3,-4.4,8,2);
+    g.strokeStyle='#0c4a6e'; g.lineWidth=1.3;
+    g.beginPath(); g.arc(7,0,2.6,0,TAU); g.stroke();
+    g.beginPath(); g.moveTo(7,-4); g.lineTo(7,4); g.moveTo(3.4,0); g.lineTo(10.6,0); g.stroke();
+  } else { /* lince */
     g.strokeStyle=hexA(visor,.75); g.lineWidth=1.4;
     g.beginPath(); g.arc(7,0,5.2,0,TAU); g.stroke();
     g.fillStyle=visor; g.beginPath(); g.arc(7,0,3.8,0,TAU); g.fill();

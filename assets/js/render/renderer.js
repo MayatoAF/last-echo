@@ -409,7 +409,7 @@ let worldLayer=null, memLayer=null, screenFx=null;
 let worldSpr=null, memSpr=null, worldBgG=null;
 let darkSpr=null, darkRT=null, darkScene=null, darkBgG=null;
 let ripplesG=null, lootLayer=null, propsLayer=null, extractC=null, pickupsLayer=null;
-let defendC=null, collectLayer=null, hostageC=null, lockedC=null, botsLayer=null;
+let defendC=null, collectLayer=null, hostageC=null, lockedC=null, botsLayer=null, turretG=null;
 let playerC=null, targetG=null, grenadeG=null, bulletG=null, tracerG=null;
 let radiusG=null, partG=null, floaterLayer=null, steamLayer=null, reticleG=null;
 let laserG=null, tintSpr=null, visorGlowSpr=null, visorDotSpr=null;
@@ -436,6 +436,7 @@ function createScene(){
   hostageC=makeHostageContainer(); worldLayer.addChild(hostageC.c);
   lockedC=makeLockedContainer(); worldLayer.addChild(lockedC.c);
   botsLayer=new PIXI.Container(); worldLayer.addChild(botsLayer);
+  turretG=new PIXI.Graphics(); worldLayer.addChild(turretG); // Torreta do Engenheiro: 1 Graphics reutilizado
   // rastro da Flecha: fica ENTRE os bots e o jogador (atrás do corpo)
   for(let i=0;i<6;i++){ const c=new PIXI.Container(); const glow=new PIXI.Graphics(); const spr=new PIXI.Sprite(PIXI.Texture.EMPTY); spr.anchor.set(.5); c.addChild(glow); c.addChild(spr); c.visible=false; worldLayer.addChild(c); afterPool.push({c:c,glow:glow,spr:spr}); }
   playerC=makePlayerContainer(); worldLayer.addChild(playerC.c);
@@ -637,6 +638,7 @@ function draw(){
     for(let i=botPoolList.length-1;i>=0;i--){ const bc=botPoolList[i]; if(!bc.used){ botsLayer.removeChild(bc.c); bc.c.destroy({children:true}); botPoolList.splice(i,1); } }
     for(const [b,bc] of botPool){ if(!botPoolList.includes(bc)) botPool.delete(b); }
   }
+  updateTurretDraw();
   if(game.player) drawPlayer(); else { playerC.c.visible=false; reticleG.clear(); }
   updateTarget();
   updateGrenades();
@@ -992,6 +994,13 @@ function drawAgent(b,dead){
     if(b.state==='engage'){ setText(bc.stateTxt,'!',true); bc.stateTxt.style.fill=game.settings.colorblind?'#fbbf24':'#ff3b4e'; }
     else if(b.state==='alert'){ setText(bc.stateTxt,'?',true); bc.stateTxt.style.fill='#ffb020'; }
     else bc.stateTxt.visible=false;
+    if(b.markT>0){ // marca do Lince: losango em volta do corpo (forma, não só cor)
+      const mr=b.r+11, ma=clamp(b.markT/2500,0,1);
+      mk.stroke({width:2.6,color:0xffffff,alpha:.35+.6*ma});
+      mk.poly([0,-mr,mr,0,0,mr,-mr,0],true); mk.stroke();
+      mk.stroke({width:1.6,color:game.settings.colorblind?0xfbbf24:0xc084fc,alpha:.9*ma});
+      mk.poly([0,-mr-4,mr+4,0,0,mr+4,-mr-4,0],true); mk.stroke();
+    }
     if(b.keycard){
       const kp=.6+Math.sin(performance.now()/160)*.4;
       bc.keyTxt.visible=true; bc.keyTxt.alpha=kp;
@@ -1030,7 +1039,12 @@ function updateBoss(bc,b){
   const ha=bc.handsG; ha.clear();
   const fl=bc.flashG; fl.clear();
   if(!cloak && b._hitFlashT>performance.now()){ fl.fill({color:0xffffff,alpha:.75}); fl.circle(0,0,23); fl.fill(); }
-  bc.stunG.clear(); bc.hpG.clear(); bc.markerG.clear();
+  bc.stunG.clear(); bc.hpG.clear();
+  const bmk=bc.markerG; bmk.clear();
+  if(b.markT>0){ const mr=34, ma=clamp(b.markT/2500,0,1);
+    bmk.stroke({width:2.6,color:0xffffff,alpha:.35+.6*ma}); bmk.poly([0,-mr,mr,0,0,mr,-mr,0],true); bmk.stroke();
+    bmk.stroke({width:1.6,color:game.settings.colorblind?0xfbbf24:0xc084fc,alpha:.9*ma}); bmk.poly([0,-mr-4,mr+4,0,0,mr+4,-mr-4,0],true); bmk.stroke();
+  }
   bc.stateTxt.visible=false; bc.keyTxt.visible=false; bc.reloadTxt.visible=false;
   setText(bc.nameTxt,'👑 '+b.bossDef.name,true);
   bc.nameTxt.style.fill=bcol; bc.nameTxt.alpha=cloak?.28:1;
@@ -1039,6 +1053,25 @@ function updateBoss(bc,b){
   const hp=bc.bossHpG; hp.clear();
   hp.fill({color:0x000000,alpha:.65}); hp.rect(-30,-36,60,6); hp.fill();
   hp.fill({color:hexToNum(game.settings.colorblind?'#fbbf24':'#ff3b4e')}); hp.rect(-30,-36,60*clamp(b.hp/b.maxhp,0,1),6); hp.fill(); // barra de HP do boss em campo: âmbar no modo daltônico (a de bot comum já tinha)
+}
+/* Torreta Sentinela: base tripé + cabeça giratória + anel de tempo
+   restante, tudo num Graphics reutilizado (sem textura nova). */
+function updateTurretDraw(){
+  const g=turretG; if(!g) return; g.clear();
+  const t=game.turret; if(!t) return;
+  g.fill({color:0x000000,alpha:.45}); g.ellipse(t.x+3,t.y+5,17,9); g.fill();
+  g.stroke({width:3,color:0x713f12}); g.lineCap='round';
+  for(let i=0;i<3;i++){ const a=i*TAU/3+0.5; g.moveTo(t.x,t.y); g.lineTo(t.x+Math.cos(a)*16,t.y+Math.sin(a)*16); }
+  g.stroke();
+  g.fill({color:0x854d0e}); g.circle(t.x,t.y,13); g.fill();
+  g.stroke({width:2,color:0x38bdf8}); g.circle(t.x,t.y,13); g.stroke();
+  const ca=Math.cos(t.angle), sa=Math.sin(t.angle);
+  g.stroke({width:6,color:0x1f2937}); g.moveTo(t.x,t.y); g.lineTo(t.x+ca*24,t.y+sa*24); g.stroke();
+  g.fill({color:0xa16207}); g.circle(t.x,t.y,8); g.fill();
+  g.fill({color:t.target?0xff3b4e:0x38bdf8}); g.circle(t.x+ca*5,t.y+sa*5,3); g.fill();
+  const frac=clamp(t.ttl/t.max,0,1);
+  g.stroke({width:3,color:0x000000,alpha:.55}); g.circle(t.x,t.y,19); g.stroke();
+  g.stroke({width:3,color:0x38bdf8}); g.moveTo(t.x+19,t.y); g.arc(t.x,t.y,19,-Math.PI/2,-Math.PI/2+frac*TAU); g.stroke();
 }
 function drawPlayer(){
   if(!appReady || !game.player) return;
@@ -1055,7 +1088,10 @@ function drawPlayer(){
   const pr=pc.protG; pr.clear();
   if(game.spawnProt>0){ pr.stroke({width:2,color:0x22d3ee,alpha:.7}); pr.circle(0,0,p.r+7+Math.sin(performance.now()/120)*2); pr.stroke(); }
   pc.rotC.rotation=p.angle+(p.rollT>0?p.rollT*18:0);
-  pc.rotC.alpha=p.rollT>0?.92:1;
+  pc.rotC.alpha=p.camoT>0?.42:(p.rollT>0?.92:1); // camuflado: translúcido p/ o jogador saber que está ativo
+  if(p.camoT>0){ const cg=pc.protG; cg.stroke({width:2,color:0xa3e635,alpha:.8});
+    for(let i=0;i<4;i++){ const a0=i*Math.PI/2+performance.now()/600; cg.moveTo(Math.cos(a0)*(p.r+8),Math.sin(a0)*(p.r+8)); cg.arc(0,0,p.r+8,a0,a0+0.9); }
+    cg.stroke(); }
   const step=Math.sin(p.stepPhase||0)*3.2;
   const bo=pc.bootsG; bo.clear();
   bo.fill({color:0x0d1512}); bo.ellipse(-3,-7.5+step*.4,4.6,3.2); bo.fill(); bo.ellipse(-3,7.5-step*.4,4.6,3.2); bo.fill();

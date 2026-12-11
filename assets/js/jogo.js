@@ -1,6 +1,9 @@
 import { startLoop } from './engine/loop.js';
 import { newUiTimer, cancelUiTimer, onUiTimersReset } from './engine/ui-timers.js';
 import { game } from './store.js';
+import { stepHearingRadius, operadorCdAfterKill, flechaRollFinishesReload, muralhaRegenTick,
+  linceMarkTick, camoDurationFor, turretDurationFor, turretDmgFor, TURRET_RANGE, TURRET_ROF,
+  recordHeroStat } from './systems/hero-rules.js';
 /* Last Echo — JOGO (módulo): estado da partida, jogador, spawn de missão,
    sobrevivência, combate, fluxo de objetivos e HUD. O loop principal vive
    em engine/loop.js, a IA em entities/bot-ai.js, a renderização em
@@ -17,6 +20,9 @@ game.player=null; game.bots=[]; game.bullets=[]; game.parts=[]; game.pickups=[];
 game.cam={x:0,y:0,shake:0};
 game.mission=1; game.totalKills=0; game.score=0; game.extract=null; game.missionDone=false;
 game.spawnProt=0;
+game.turret=null; // Torreta Sentinela do Engenheiro (uma por vez; ver updateTurret)
+game._playT=0; // relógio de jogo em segundos (só avança em play; pausa não conta)
+game._runHero=null; game._runEnded=true; game._heroStatsPersistT=0; // estatísticas por herói da partida atual
 game.conePulseT=0; game.prevAutoTarget=null; game.damageDirWorld=null; game.radiusFx=[];
 /* Rastro cinético da Flecha: 6 slots pré-alocados (sem alocação por
    frame), reutilizados em anel. Cada slot: posição/ângulo do jogador
@@ -84,7 +90,7 @@ function makePlayer(){
   return {x:game.WORLD.w/2,y:game.WORLD.h-260,r:15,hp:maxhp,maxhp:maxhp,armor:hero.armor||0,angle:-Math.PI/2,
     weapon:startWeapon, mag:fullMag, reserve:baseW.reserve, reloading:0, lastShot:0,
     aiming:false, aimBlend:0, speed:Math.round(235*(hero.speedMult||1)), dead:false, stepT:0, stepPhase:0, swapCd:0, autoTarget:null,
-    rollT:0,rollCd:0,rollDirX:0,rollDirY:-1,abilityCd:0,shieldT:0,adrenT:0,rarity:startRarity,attachment:startAtt,hero:game.selectedHero};
+    rollT:0,rollCd:0,rollDirX:0,rollDirY:-1,abilityCd:0,shieldT:0,adrenT:0,camoT:0,_lastDmgT:-99,_stillT:0,_stepNoiseT:0,rarity:startRarity,attachment:startAtt,hero:game.selectedHero};
 }
 function newWeaponState(key){ const w=getEffWeapon(key); return {mag:w.mag, reserve:w.reserve}; }
 
@@ -126,10 +132,15 @@ function spawnMission(n){
   else { game.missionType=missionTypeFor(n); game.activeModifier=modifierForMission(n); }
   game.player=null; game.player=makePlayer(); // null antes: getEffWeapon não pode ler a raridade da missão anterior
   if(hasModifier('novest')) game.player.armor=0;
-  game.bots=[]; if(typeof resetSquadAI==='function') resetSquadAI(); for(const ob of game.bullets) releaseBullet(ob); game.bullets=[]; for(const op of game.parts) releasePart(op); game.parts=[]; game.tracers=[]; game.pickups=[]; game.flashes=[]; game.floaters=[]; game.grenades=[]; game.bossRef=null; game.missionPhase='clear'; game.footstepRipples=[]; for(const s of game.afterimages) s.ttl=0;
+  game.turret=null; game.bots=[]; if(typeof resetSquadAI==='function') resetSquadAI(); for(const ob of game.bullets) releaseBullet(ob); game.bullets=[]; for(const op of game.parts) releasePart(op); game.parts=[]; game.tracers=[]; game.pickups=[]; game.flashes=[]; game.floaters=[]; game.grenades=[]; game.bossRef=null; game.missionPhase='clear'; game.footstepRipples=[]; for(const s of game.afterimages) s.ttl=0;
   game.hostage=null; game.defendPoint=null; game.defendTimer=0; game.defendReinforceT=0; game.collectItems=[]; game.collectTotal=0; game.collectGot=0; game.survivalBetweenT=0;
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.remove('on');
   resetMissionStats(); game.recentUnlocks=[]; // estatísticas e conquistas DESTA missão/onda começam do zero
+  // Estatísticas por herói: cada missão/partida iniciada conta 1
+  // "jogada" para o herói da partida (ondas da Sobrevivência não
+  // passam por aqui; reiniciar conta como nova tentativa).
+  game._runHero=game.player.hero; game._runEnded=false;
+  recordHeroStat(game.heroStats, game._runHero, 'played'); persistHeroStats();
   game.extract=null; game.missionDone=false; game.spawnProt=2.2;
   const count=Math.min(4+n*2, 16);
   const wpool=['pistol','pistol','smg','smg','rifle','shotgun','rifle','dmr','dual','dual','launcher'];
@@ -309,35 +320,74 @@ function explodeAt(x,y,radius,dmg,fromPlayer,source){
   if(fromPlayer){ for(const b of game.bots){ if(!b.dead && Math.hypot(b.x-x,b.y-y)<radius+b.r) damage(b,dmg,true,source); } }
   else if(game.player && !game.player.dead && Math.hypot(game.player.x-x,game.player.y-y)<radius+game.player.r){ if(game.player.rollT<=0 && game.player.shieldT<=0){ game.damageDirWorld=Math.atan2(y-game.player.y,x-game.player.x); damage(game.player,dmg,false); } }
 }
+/* Estatísticas por herói: encerra a partida atual contando o evento
+   ('completed' ao extrair, 'deaths' ao morrer) uma única vez. Sair
+   para o menu no meio não chama isto: a missão já contou como jogada
+   e o tempo já foi somado ao vivo (updateTimers). */
+function heroStatEvent(event){
+  if(game._runEnded||!game._runHero) return;
+  game._runEnded=true;
+  recordHeroStat(game.heroStats, game._runHero, event); persistHeroStats();
+}
+function finishReload(e){
+  const w=getEffWeapon(e.weapon);
+  const need=w.mag-e.mag;
+  const take=e.reserve===Infinity?need:Math.min(need,e.reserve);
+  e.mag+=take; if(e.reserve!==Infinity)e.reserve-=take;
+  e.reloading=0; updateHUD();
+}
 function doRoll(){
   if(!game.player||game.player.dead||game.state!=='play') return;
   if(game.player.rollCd>0||game.player.rollT>0) return;
   const v=inputVec(); let dx=v.x, dy=v.y;
   if(Math.hypot(dx,dy)<0.1){ dx=Math.cos(game.player.angle); dy=Math.sin(game.player.angle); }
   const l=Math.hypot(dx,dy)||1; game.player.rollDirX=dx/l; game.player.rollDirY=dy/l;
-  game.player.rollT=0.34; game.player.rollCd=rollCdTotal(); game.player.reloading=0;
+  game.player.rollT=0.34; game.player.rollCd=rollCdTotal();
+  // Flecha: rolar CONCLUI a recarga em andamento. Os outros heróis
+  // cancelam a recarga ao rolar, como sempre foi.
+  if(flechaRollFinishesReload(game.player.hero, game.player.reloading)){ finishReload(game.player); feed('💨 Rolamento concluiu a recarga!'); }
+  else game.player.reloading=0;
+  // Rolamento faz barulho (um pouco mais que o passo; Furtivo, menos)
+  alertBots(game.player.x,game.player.y,Math.round(stepHearingRadius(game.player.hero,false)*1.5));
   sfx.pickup(); spawnParts(game.player.x,game.player.y,8,'#22d3ee',140,260);
 }
 function useAbility(){
   if(!game.player||game.player.dead||game.state!=='play') return;
   if(game.player.abilityCd>0){ beep(300,.06,.08); return; }
   const ab=ABILITIES[game.selectedAbility]; if(!ab) return;
-  game.player.abilityCd=ab.cd;
+  game.player.abilityCd=abilityCdTotal(); // recarga já com o aprimoramento de habilidade
+  const eff=abilityEffect(); // efeito +15% por nível do aprimoramento
   if(game.selectedAbility==='grenade'){
     game.radiusFx.push({x:game.player.x+Math.cos(game.player.angle)*250,y:game.player.y+Math.sin(game.player.angle)*250,r:105,ttl:480,max:480});
-    game.grenades.push({x:game.player.x+Math.cos(game.player.angle)*22,y:game.player.y+Math.sin(game.player.angle)*22,vx:Math.cos(game.player.angle)*640,vy:Math.sin(game.player.angle)*640,fuse:620,fromPlayer:true,r:7});
+    game.grenades.push({x:game.player.x+Math.cos(game.player.angle)*22,y:game.player.y+Math.sin(game.player.angle)*22,vx:Math.cos(game.player.angle)*640,vy:Math.sin(game.player.angle)*640,fuse:620,fromPlayer:true,r:7,dmg:Math.round(95*eff)});
     beep(500,.07,.12);
-  } else if(game.selectedAbility==='shield'){ game.player.shieldT=3000; feed('🛡️ Escudo Tático ativo — 3s invencível'); beep(720,.12,.13,'sine'); }
+  } else if(game.selectedAbility==='shield'){ game.player.shieldT=Math.round(3000*eff); feed('🛡️ Escudo Tático ativo — '+(game.player.shieldT/1000).toFixed(1).replace('.',',')+'s invencível'); beep(720,.12,.13,'sine'); }
   else if(game.selectedAbility==='emp'){
-    game.radiusFx.push({x:game.player.x,y:game.player.y,r:280,ttl:520,max:520,type:'emp'});
-    game.flashes.push({x:game.player.x,y:game.player.y,r:300,ttl:220,max:220,angle:0,cone:6});
-    let hit=0; for(const b of game.bots){ if(!b.dead && Math.hypot(b.x-game.player.x,b.y-game.player.y)<280){ b.stunT=2800; hit++; spawnParts(b.x,b.y,8,'#22d3ee',160,300); } }
+    const empR=Math.round(280*eff), empStun=Math.round(2800*eff);
+    game.radiusFx.push({x:game.player.x,y:game.player.y,r:empR,ttl:520,max:520,type:'emp'});
+    game.flashes.push({x:game.player.x,y:game.player.y,r:empR+20,ttl:220,max:220,angle:0,cone:6});
+    let hit=0; for(const b of game.bots){ if(!b.dead && Math.hypot(b.x-game.player.x,b.y-game.player.y)<empR){ b.stunT=empStun; hit++; spawnParts(b.x,b.y,8,'#22d3ee',160,300); } }
     // Pulso EMP do Lince também apaga disjuntores no raio: a ala fica
     // com o cone dos bots reduzido por 12s (mesma regra do toque/tiro).
-    let brk=0; for(const p of (typeof game.mapProps!=='undefined'?game.mapProps:[])){ if(p.type==='breaker' && Math.hypot(p.x-game.player.x,p.y-game.player.y)<300 && triggerBreaker(p,true)) brk++; }
+    let brk=0; for(const p of (typeof game.mapProps!=='undefined'?game.mapProps:[])){ if(p.type==='breaker' && Math.hypot(p.x-game.player.x,p.y-game.player.y)<empR+20 && triggerBreaker(p,true)) brk++; }
     feed(hit?('⚡ EMP: '+hit+' inimigo(s) atordoado(s)'):'⚡ EMP lançado — ninguém no raio'); noise(.25,.3,2400,'highpass');
     if(brk) feed('⚡ EMP apagou '+brk+' disjuntor(es) — cone dos bots reduzido na ala por 12s');
-  } else if(game.selectedAbility==='adren'){ game.player.adrenT=5000; feed('💉 Adrenalina! Velocidade e cadência ↑ por 5s'); beep(880,.1,.12,'sine'); }
+  } else if(game.selectedAbility==='adren'){ game.player.adrenT=Math.round(5000*eff); feed('💉 Adrenalina! Velocidade e cadência ↑ por '+(game.player.adrenT/1000).toFixed(1).replace('.',',')+'s'); beep(880,.1,.12,'sine'); }
+  else if(game.selectedAbility==='camo'){
+    game.player.camoT=camoDurationFor(abilityUpgradeLvl());
+    if(typeof aiBreakContact==='function') aiBreakContact(game.player.x,game.player.y);
+    spawnParts(game.player.x,game.player.y,10,'#a3e635',120,320);
+    feed('🌫️ Camuflagem! Eles perderam você — atirar quebra o efeito'); beep(440,.12,.1,'sine');
+  } else if(game.selectedAbility==='turret'){
+    // Posiciona à frente do jogador (se o ponto estiver dentro de
+    // parede/caixa, nasce no pé dele). Uma por vez: reusar reposiciona.
+    let tx=game.player.x+Math.cos(game.player.angle)*38, ty=game.player.y+Math.sin(game.player.angle)*38;
+    if(solidAt(tx,ty,16)){ tx=game.player.x; ty=game.player.y; }
+    const dur=turretDurationFor(abilityUpgradeLvl());
+    game.turret={x:tx,y:ty,r:14,angle:game.player.angle,ttl:dur,max:dur,cd:0,scanT:0,target:null,dmg:turretDmgFor(abilityUpgradeLvl())};
+    spawnParts(tx,ty,10,'#38bdf8',140,300);
+    feed('🤖 Torreta Sentinela posicionada — '+(dur/1000)+'s de cobertura'); beep(660,.1,.12,'square');
+  }
   updateHUD();
 }
 
@@ -365,7 +415,7 @@ function fireBossShot(b){
   const bl=obtainBullet();
   bl.x=b.x+Math.cos(a)*26; bl.y=b.y+Math.sin(a)*26;
   bl.vx=Math.cos(a)*1500; bl.vy=Math.sin(a)*1500;
-  bl.dmg=(b.bossDef&&b.bossDef.laserDmg?b.bossDef.laserDmg:38)*DIFFS[game.diffIdx].eDmg;
+  bl.turret=false; bl.dmg=(b.bossDef&&b.bossDef.laserDmg?b.bossDef.laserDmg:38)*DIFFS[game.diffIdx].eDmg;
   bl.from='b'; bl.wk='dmr'; bl.life=900; bl.expl=null; bl.fast=true;
   game.bullets.push(bl); spawnTracer(bl.x,bl.y,bl.vx,bl.vy,'b');
   game.flashes.push({x:b.x+Math.cos(a)*30,y:b.y+Math.sin(a)*30,r:120,ttl:60,max:60,angle:a,cone:.5});
@@ -377,6 +427,7 @@ function shoot(e,isPlayer){
   if(now-e.lastShot<w.rof||e.reloading>0) return;
   if(e.mag<=0){ if(isPlayer){ sfx.empty(); startReload(e);} else startReload(e); e.lastShot=now; return; }
   e.lastShot=now; e.mag--;
+  if(isPlayer && e.camoT>0){ e.camoT=0; feed('🌫️ O tiro quebrou a camuflagem!'); }
   if(isPlayer && game.missionStats) game.missionStats.shots+=w.pellets; // estatística de precisão da missão
   const aimErr = isPlayer ? (game.player.aiming?.45:(playerMoving()?1.5:1)) : DIFFS[game.diffIdx].eAcc;
   const coneRange=(isPlayer?coneFor(e.weapon,game.player.aiming):coneFor(e.weapon,false)).range;
@@ -386,7 +437,7 @@ function shoot(e,isPlayer){
     const bl=obtainBullet(); // objeto do pool: reutilizado, sem alocação por tiro
     bl.x=e.x+Math.cos(e.angle)*20; bl.y=e.y+Math.sin(e.angle)*20; bl.vx=Math.cos(a)*w.speed; bl.vy=Math.sin(a)*w.speed;
     bl.dmg=w.dmg*rand(.85,1.15)*(isPlayer?1:DIFFS[game.diffIdx].eDmg*dmgMult); bl.from=isPlayer?'p':'b'; bl.wk=e.weapon; bl.life=(coneRange/w.speed)*1000;
-    bl.expl=w.expl?{r:w.expl.radius,dmg:Math.round(w.expl.dmg*(isPlayer?1:DIFFS[game.diffIdx].eDmg*dmgMult))}:null;
+    bl.expl=w.expl?{r:w.expl.radius,dmg:Math.round(w.expl.dmg*(isPlayer?1:DIFFS[game.diffIdx].eDmg*dmgMult))}:null; bl.turret=false;
     // Projéteis rápidos (DMR, speed >= 1300) e os do boss usam colisão
     // CONTÍNUA (segmento vs parede) no update — os demais, ponto final.
     bl.fast = e.weapon==='dmr' || w.speed>=1300 || !!e.isBoss;
@@ -436,6 +487,8 @@ function damage(target,dmg,fromPlayer,source){
     if(fromPlayer && target!==game.player){ game.missionStats.dmgDealt+=dmg; if(target.isBoss) game.missionStats.bossSources[source||'outro']=true; }
     if(target===game.player) game.missionStats.dmgTaken+=dmg;
   }
+  target._lastSrc=source||null;
+  if(target===game.player) game.player._lastDmgT=game._playT;
   let rest=dmg;
   if(target.armor>0){ const absorbed=Math.min(target.armor, dmg*.65); target.armor-=absorbed; rest=dmg-absorbed; }
   target.hp-=rest;
@@ -469,6 +522,10 @@ function kill(t,fromPlayer){
   // faz aparecer o loot garantido dentro dela (ver mapa.js).
   if(t.keycard && typeof unlockKeycardDoor==='function'){ unlockKeycardDoor(); }
   if(t===game.player){ gameOver(); return; }
+  // Operador: cada abate corta 1,5s da recarga da granada.
+  if(fromPlayer && game.player && game.player.hero==='operador' && game.player.abilityCd>0){
+    game.player.abilityCd=operadorCdAfterKill(game.player.abilityCd);
+  }
   // Contadores vitalícios + conquistas ligadas a abates
   game.lifetime.kills++; if(fromPlayer && game.missionStats) game.missionStats.kills++;
   if(t.isBoss){
@@ -498,7 +555,7 @@ function kill(t,fromPlayer){
     const bcone=(typeof botCone==='function')?botCone(t):coneFor(t.weapon,false);
     const behind=Math.abs(angDiff(toP,t.angle))>bcone.half;
     const othersAlerted=game.bots.some(b=>!b.dead && b!==t && b.state==='engage');
-    silent = behind || !othersAlerted;
+    silent = (behind || !othersAlerted) && t._lastSrc!=='torreta'; // abate da torreta não é silencioso
   }
   if(silent){
     if(game.missionStats) game.missionStats.silentKills++;
@@ -638,17 +695,24 @@ function enemyInView(b){
   if(losBlockedFull(game.player.x,game.player.y,b.x,b.y)) return false; // parede OU nuvem de vapor no caminho
   return targetInCone(game.player.x,game.player.y,game.player.angle,b.x,b.y,playerCone(),80);
 }
-function findAutoTarget(){
+function findAutoTarget(dt){
   let best=null, bestD=Infinity;
-  for(const b of game.bots){ if(enemyInView(b)){ const d=dist(game.player,b); if(d<bestD){ bestD=d; best=b; } } }
+  const lince=game.player.hero==='lince';
+  for(const b of game.bots){
+    const inView=enemyInView(b);
+    // Lince: inimigo dentro do cone fica marcado (2,5s após sair).
+    // Aproveita a varredura que o tiro automático já faz — sem custo novo.
+    if(lince) b.markT=linceMarkTick(b.markT||0, inView && !b.dead, (dt||0)*1000);
+    if(inView){ const d=dist(game.player,b); if(d<bestD){ bestD=d; best=b; } }
+  }
   return best;
 }
 function playerUpdate(dt){
   if(game.player.dead) return;
   if(game.spawnProt>0) game.spawnProt-=dt;
   if(game.player.rollCd>0)game.player.rollCd-=dt*1000; if(game.player.abilityCd>0)game.player.abilityCd-=dt*1000;
-  if(game.player.shieldT>0)game.player.shieldT-=dt*1000; if(game.player.adrenT>0)game.player.adrenT-=dt*1000;
-  if(game.player.reloading>0){ game.player.reloading-=dt*1000; if(game.player.reloading<=0){ const w=getEffWeapon(game.player.weapon); const need=w.mag-game.player.mag; const take=game.player.reserve===Infinity?need:Math.min(need,game.player.reserve); game.player.mag+=take; if(game.player.reserve!==Infinity)game.player.reserve-=take; updateHUD(); } }
+  if(game.player.shieldT>0)game.player.shieldT-=dt*1000; if(game.player.adrenT>0)game.player.adrenT-=dt*1000; if(game.player.camoT>0)game.player.camoT-=dt*1000;
+  if(game.player.reloading>0){ game.player.reloading-=dt*1000; if(game.player.reloading<=0) finishReload(game.player); }
   const intent=getIntent(game.player,game.cam); // input/controls.js: intenção unificada (moveVec, aimAngle, aiming) — uma só chamada por frame
   game.player.aiming = intent.aiming;
   // Fechamento gradual do cone: o blend anda até 1 (mirando fechado) ou
@@ -674,6 +738,19 @@ function playerUpdate(dt){
     // pool de partículas que já existe; some rápido, sem poluir.
     if(!game.player._dustT || performance.now()-game.player._dustT>280){ game.player._dustT=performance.now(); spawnParts(game.player.x,game.player.y,1,'#9aa7b8',26,320); }
   }
+  // Muralha: parado (sem input e sem rolar) acumula tempo parado;
+  // sem dano há 4s + parado há 1,5s, o colete regenera até 40.
+  const movingNow=Math.hypot(v.x,v.y)>0.1||game.player.rollT>0;
+  game.player._stillT=movingNow?0:(game.player._stillT||0)+dt;
+  if(game.player.hero==='muralha'){
+    game.player.armor=muralhaRegenTick(game.player.armor,dt,game._playT-(game.player._lastDmgT==null?-99:game.player._lastDmgT),game.player._stillT,hasModifier('novest'));
+  }
+  // Passos do jogador fazem barulho: bot perto investiga a área e
+  // relata por rádio (raio curto; Furtivo e mirar fechado reduzem).
+  if(movingNow && game.player.rollT<=0){
+    game.player._stepNoiseT=(game.player._stepNoiseT||0)-dt;
+    if(game.player._stepNoiseT<=0){ game.player._stepNoiseT=0.45; alertBots(game.player.x,game.player.y,stepHearingRadius(game.player.hero,game.player.aiming)); }
+  }
   // Rastro cinético da Flecha: grava a posição a cada ~40ms durante a
   // Adrenalina ou o rolamento, no slot mais velho do anel (sem alocar).
   if(game.player.hero==='flecha' && (game.player.adrenT>0 || game.player.rollT>0)){
@@ -688,7 +765,7 @@ function playerUpdate(dt){
   // semiautomáticas no clique): quem limita o ritmo é a cadência (rof)
   // de cada uma, checada dentro de shoot(). Clique do mouse e empurrar a
   // alavanca direita até o fim NÃO atiram mais — só apontam a mira/cone.
-  game.player.autoTarget=game.player.rollT>0?null:findAutoTarget();
+  game.player.autoTarget=game.player.rollT>0?null:findAutoTarget(dt);
   if(game.player.autoTarget && game.player.autoTarget!==game.prevAutoTarget){ game.conePulseT=300; sfx.dry(); }
   game.prevAutoTarget=game.player.autoTarget;
   if(game.player.autoTarget){
@@ -781,7 +858,15 @@ function applyPickup(p){
    único assunto, chamada na MESMA ordem de antes — sem mudar
    comportamento. */
 function updateTimers(dt){
+  game._playT+=dt;
   if(game.missionStats) game.missionStats.time+=dt; // tempo da missão (pausa não conta: update só roda em play)
+  // Tempo jogado por herói: soma ao vivo e grava a cada ~5s (se o
+  // aparelho fechar no meio, perde no máximo esses segundos).
+  if(game._runHero && game.player && !game.player.dead){
+    recordHeroStat(game.heroStats, game._runHero, 'time', dt);
+    game._heroStatsPersistT+=dt;
+    if(game._heroStatsPersistT>=5){ game._heroStatsPersistT=0; persistHeroStats(); }
+  }
   // REPLAY TÁTICO: amostra a posição do jogador ~1x por segundo.
   if(game.player && !game.player.dead && game.missionReplay){
     game.missionReplay.t+=dt;
@@ -896,7 +981,7 @@ function updateBullets(dt){
       if(dead) hitWall=true;
     }
     if(!dead){
-      if(bl.from==='p'){ const near=dynNear(dynBots,bl.x,bl.y,48,_dynOut); for(const b of near){ if(!b.dead && Math.hypot(b.x-bl.x,b.y-bl.y)<b.r+3){ if(game.missionStats) game.missionStats.hits++; damage(b,bl.dmg,true,bl.wk); dead=true; break; } } }
+      if(bl.from==='p'){ const near=dynNear(dynBots,bl.x,bl.y,48,_dynOut); for(const b of near){ if(!b.dead && Math.hypot(b.x-bl.x,b.y-bl.y)<b.r+3){ if(game.missionStats && !bl.turret) game.missionStats.hits++; damage(b,bl.dmg,true,bl.wk); dead=true; break; } } }
       else if(!game.player.dead && Math.hypot(game.player.x-bl.x,game.player.y-bl.y)<game.player.r+3){ game.damageDirWorld=Math.atan2(-bl.vy,-bl.vx); damage(game.player,bl.dmg,false); dead=true; }
     }
     if(dead){ if(bl.expl) explodeAt(bl.x,bl.y,bl.expl.r,bl.expl.dmg,bl.from==='p',bl.wk);
@@ -916,13 +1001,56 @@ function updateFx(dt){
   for(let i=game.floaters.length-1;i>=0;i--){ game.floaters[i].ttl-=dt*1000; game.floaters[i].y-=22*dt; if(game.floaters[i].ttl<=0) swapPop(game.floaters,i); }
   for(const p of game.pickups){ p.bob+=dt*3; if(p.lockT>0) p.lockT-=dt*1000; }
   for(let i=game.grenades.length-1;i>=0;i--){ const g=game.grenades[i]; g.x+=g.vx*dt; g.y+=g.vy*dt; g.vx*=.96; g.vy*=.96; g.fuse-=dt*1000; if(solidAt(g.x,g.y,4)){ g.vx*=-.4; g.vy*=-.4; }
-    if(g.fuse<=0){ explodeAt(g.x,g.y,105,g.fromPlayer?95:38,g.fromPlayer,g.fromPlayer?'granada':null); swapPop(game.grenades,i); } }}
+    if(g.fuse<=0){ explodeAt(g.x,g.y,105,g.fromPlayer?(g.dmg||95):38,g.fromPlayer,g.fromPlayer?'granada':null); swapPop(game.grenades,i); } }}
+/* Torreta Sentinela do Engenheiro: entidade única e estática.
+   Aquisição de alvo em tick espaçado (120ms); entre ticks ela só
+   gira para o alvo guardado e atira no ritmo dela, com projéteis do
+   pool (sem alocação por frame nem textura nova — o desenho é
+   primitiva reutilizada nos dois renderers). Só atira com linha de
+   visão livre; o tiro faz barulho na posição dela (bots investigam
+   a torreta, não o jogador). Dano conta como do jogador para
+   pontos/XP, mas não entra na precisão nem vira abate silencioso. */
+function updateTurret(dt){
+  const t=game.turret; if(!t) return;
+  t.ttl-=dt*1000;
+  if(t.ttl<=0){ spawnParts(t.x,t.y,8,'#38bdf8',120,260); game.turret=null; feed('🤖 Torreta recolhida'); return; }
+  t.scanT-=dt*1000;
+  if(t.scanT<=0){
+    t.scanT=0.12;
+    let best=null,bestD=TURRET_RANGE;
+    for(const b of game.bots){
+      if(b.dead) continue;
+      const d=Math.hypot(b.x-t.x,b.y-t.y);
+      if(d<bestD && !losBlockedFull(t.x,t.y,b.x,b.y)){ bestD=d; best=b; }
+    }
+    t.target=best;
+  }
+  if(t.target && (t.target.dead || Math.hypot(t.target.x-t.x,t.target.y-t.y)>TURRET_RANGE+30)) t.target=null;
+  if(t.cd>0) t.cd-=dt*1000;
+  if(t.target){
+    const want=Math.atan2(t.target.y-t.y,t.target.x-t.x);
+    t.angle+=clamp(angDiff(want,t.angle),-dt*9,dt*9);
+    if(t.cd<=0 && Math.abs(angDiff(want,t.angle))<0.12 && !losBlockedFull(t.x,t.y,t.target.x,t.target.y)){
+      t.cd=TURRET_ROF;
+      const bl=obtainBullet();
+      bl.x=t.x+Math.cos(t.angle)*18; bl.y=t.y+Math.sin(t.angle)*18;
+      bl.vx=Math.cos(t.angle)*1020; bl.vy=Math.sin(t.angle)*1020;
+      bl.dmg=t.dmg*rand(.9,1.1); bl.from='p'; bl.wk='torreta'; bl.turret=true;
+      bl.life=(TURRET_RANGE/1020)*1000; bl.expl=null; bl.fast=false;
+      game.bullets.push(bl); spawnTracer(bl.x,bl.y,bl.vx,bl.vy,'p');
+      game.flashes.push({x:t.x+Math.cos(t.angle)*20,y:t.y+Math.sin(t.angle)*20,r:70,ttl:50,max:50,angle:t.angle,cone:.5});
+      alertBots(t.x,t.y,320);
+      if(dist(t,game.player)<560) sfx.shot('pistol');
+    }
+  }
+}
 function update(dt){
   updateTimers(dt);
   tutorialUpdate(dt);
   playerUpdate(dt);
   if(typeof aiTick==='function') aiTick(dt); // decisão de esquadrão (150ms)
   for(const b of game.bots) botUpdate(b,dt);
+  updateTurret(dt);
   updateAudioCues(dt);
   updateMissionTimers(dt);
   updateBullets(dt);
@@ -953,7 +1081,7 @@ function syncCooldownButtons(){
   const ba=$('btnAbility'), af=$('abilityFill'), al=$('abilityLabel');
   if(ba&&ab){
     const cd=game.player?game.player.abilityCd:0, ready=cd<=0;
-    const prog=ready?1:clamp(1-cd/ab.cd,0,1);
+    const prog=ready?1:clamp(1-cd/abilityCdTotal(),0,1);
     // dirty checking: style/classe/atributo só mudam quando o valor muda
     if(af){ const hs=(prog*100).toFixed(1)+'%'; if(af._lh!==hs){ af._lh=hs; af.style.height=hs; } }
     if(al) setLabel2(al,ab.icon,ready?'HAB.':Math.ceil(cd/1000)+'s');
@@ -1031,5 +1159,5 @@ setInterval(()=>{ if(game.state==='play') updateHUD(); },200);
 /* Publica a API deste módulo para os demais (telas, IA, renderer, controls)
    e arranca o loop principal (engine/loop.js: rAF + dt com clamp de 0.05 +
    pausa automática ao trocar de aba). */
-Object.assign(globalThis,{snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,scheduleBossSpawn,scheduleGameOver,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
+Object.assign(globalThis,{heroStatEvent,finishReload,updateTurret,snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,scheduleBossSpawn,scheduleGameOver,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
 startLoop(update, draw);

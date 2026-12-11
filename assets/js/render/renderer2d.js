@@ -257,6 +257,7 @@ function draw(){
   // ordem do array — a sobreposição eventual de um corpo sobre um bot
   // vivo é o único efeito colateral aceito desta fusão.
   for(const b of game.bots){ if(!inView(b.x,b.y)) continue; drawAgent(b,b.dead); }
+  drawTurret();
   if(game.player) drawPlayer();
   // alvo travado pelo disparo automático: cantoneiras vermelhas no inimigo
   if(game.player && game.player.autoTarget && !game.player.autoTarget.dead){
@@ -385,6 +386,7 @@ function drawAgent(b,dead){
     if(b.stunT>0){ game.ctx.fillStyle='#22d3ee'; game.ctx.font='900 16px Inter'; game.ctx.fillText('⚡ ATORDOADO',0,-56); }
     game.ctx.restore();
     game.ctx.fillStyle='rgba(0,0,0,.65)'; game.ctx.fillRect(b.x-30,b.y-36,60,6); game.ctx.fillStyle=game.settings.colorblind?'#fbbf24':'#ff3b4e'; game.ctx.fillRect(b.x-30,b.y-36,60*clamp(b.hp/b.maxhp,0,1),6); // barra de HP do boss em campo: âmbar no modo daltônico
+    if(b.markT>0) drawLinceMark(b.x,b.y,34,b.markT);
     return;
   }
   const skin=BOT_SKINS[b.variant%BOT_SKINS.length];
@@ -447,6 +449,7 @@ function drawAgent(b,dead){
     else if(bkind==='rush'){ game.ctx.moveTo(-8,-5); game.ctx.lineTo(0,1); game.ctx.lineTo(8,-5); game.ctx.moveTo(-8,2); game.ctx.lineTo(0,8); game.ctx.lineTo(8,2); }
     else { game.ctx.moveTo(0,-8); game.ctx.lineTo(7,0); game.ctx.lineTo(0,8); game.ctx.lineTo(-7,0); game.ctx.closePath(); }
     game.ctx.stroke(); game.ctx.restore();
+    if(b.markT>0) drawLinceMark(b.x,b.y,b.r+11,b.markT);
     if(b.state==='engage'){ game.ctx.fillStyle=game.settings.colorblind?'#fbbf24':'#ff3b4e'; game.ctx.font='900 15px Inter'; game.ctx.textAlign='center'; game.ctx.fillText('!',b.x,b.y-52); }
     else if(b.state==='alert'){ game.ctx.fillStyle='#ffb020'; game.ctx.font='900 15px Inter'; game.ctx.textAlign='center'; game.ctx.fillText('?',b.x,b.y-52); }
     // Portador do Keycard: brilho dourado discreto (🔑 pulsante) acima
@@ -458,6 +461,34 @@ function drawAgent(b,dead){
     }
   }
 }
+/* Marca do Lince: losango duplo em volta do inimigo — FORMA além de
+   cor (branco + roxo; âmbar no modo daltônico), apagando com o tempo. */
+function drawLinceMark(x,y,mr,markT){
+  const ma=clamp(markT/2500,0,1);
+  game.ctx.lineWidth=2.6; game.ctx.strokeStyle='rgba(255,255,255,'+(.35+.6*ma)+')';
+  game.ctx.beginPath(); game.ctx.moveTo(x,y-mr); game.ctx.lineTo(x+mr,y); game.ctx.lineTo(x,y+mr); game.ctx.lineTo(x-mr,y); game.ctx.closePath(); game.ctx.stroke();
+  game.ctx.lineWidth=1.6; game.ctx.strokeStyle=game.settings.colorblind?('rgba(251,191,36,'+(.9*ma)+')'):('rgba(192,132,252,'+(.9*ma)+')');
+  const r2=mr+4;
+  game.ctx.beginPath(); game.ctx.moveTo(x,y-r2); game.ctx.lineTo(x+r2,y); game.ctx.lineTo(x,y+r2); game.ctx.lineTo(x-r2,y); game.ctx.closePath(); game.ctx.stroke();
+}
+/* Torreta Sentinela do Engenheiro (mesmo desenho do renderer Pixi). */
+function drawTurret(){
+  const t=game.turret; if(!t) return;
+  const g=game.ctx;
+  g.fillStyle='rgba(0,0,0,.45)'; g.beginPath(); g.ellipse(t.x+3,t.y+5,17,9,0,0,TAU); g.fill();
+  g.strokeStyle='#713f12'; g.lineWidth=3; g.lineCap='round'; g.beginPath();
+  for(let i=0;i<3;i++){ const a=i*TAU/3+0.5; g.moveTo(t.x,t.y); g.lineTo(t.x+Math.cos(a)*16,t.y+Math.sin(a)*16); }
+  g.stroke();
+  g.fillStyle='#854d0e'; g.beginPath(); g.arc(t.x,t.y,13,0,TAU); g.fill();
+  g.strokeStyle='#38bdf8'; g.lineWidth=2; g.beginPath(); g.arc(t.x,t.y,13,0,TAU); g.stroke();
+  const ca=Math.cos(t.angle), sa=Math.sin(t.angle);
+  g.strokeStyle='#1f2937'; g.lineWidth=6; g.beginPath(); g.moveTo(t.x,t.y); g.lineTo(t.x+ca*24,t.y+sa*24); g.stroke();
+  g.fillStyle='#a16207'; g.beginPath(); g.arc(t.x,t.y,8,0,TAU); g.fill();
+  g.fillStyle=t.target?'#ff3b4e':'#38bdf8'; g.beginPath(); g.arc(t.x+ca*5,t.y+sa*5,3,0,TAU); g.fill();
+  const frac=clamp(t.ttl/t.max,0,1);
+  g.strokeStyle='rgba(0,0,0,.55)'; g.lineWidth=3; g.beginPath(); g.arc(t.x,t.y,19,0,TAU); g.stroke();
+  g.strokeStyle='#38bdf8'; g.beginPath(); g.arc(t.x,t.y,19,-Math.PI/2,-Math.PI/2+frac*TAU); g.stroke();
+}
 function drawPlayer(){
   const p=game.player, hpal=effectiveHeroPalette(p.hero||game.selectedHero);
   /* Rastro cinético da Flecha: as imagens-fantasma ficam ATRÁS do corpo,
@@ -466,7 +497,9 @@ function drawPlayer(){
   game.ctx.save(); game.ctx.translate(p.x,p.y);
   game.ctx.fillStyle='rgba(0,0,0,.45)'; game.ctx.beginPath(); game.ctx.ellipse(3,5,p.r+3,p.r-1,0,0,TAU); game.ctx.fill();
   if(p.adrenT>0){ game.ctx.strokeStyle='rgba(46,224,111,.7)'; game.ctx.lineWidth=2; game.ctx.beginPath(); game.ctx.arc(0,0,p.r+6+Math.sin(performance.now()/90)*2,0,TAU); game.ctx.stroke(); }
-  if(p.rollT>0){ game.ctx.rotate(p.rollT*18); game.ctx.globalAlpha=.92; }
+  if(p.camoT>0){ game.ctx.globalAlpha=.42; game.ctx.strokeStyle='rgba(163,230,53,.85)'; game.ctx.lineWidth=2;
+    for(let i=0;i<4;i++){ const a0=i*Math.PI/2+performance.now()/600; game.ctx.beginPath(); game.ctx.arc(0,0,p.r+8,a0,a0+0.9); game.ctx.stroke(); } }
+  if(p.rollT>0){ game.ctx.rotate(p.rollT*18); if(p.camoT<=0) game.ctx.globalAlpha=.92; }
   if(game.spawnProt>0){ game.ctx.strokeStyle='rgba(34,211,238,.7)'; game.ctx.lineWidth=2; game.ctx.beginPath(); game.ctx.arc(0,0,p.r+7+Math.sin(performance.now()/120)*2,0,TAU); game.ctx.stroke(); }
   game.ctx.rotate(p.angle);
   const step=Math.sin(p.stepPhase||0)*3.2;
