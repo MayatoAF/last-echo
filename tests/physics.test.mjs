@@ -145,24 +145,26 @@ describe('physics: visibilityPolygon (oclusão da luz do cone)', () => {
     }
     return inside;
   }
-  it('ponto atrás da parede fica fora; na frente e dentro dela, dentro', () => {
+  it('ponto atrás da parede fica fora; na frente e na superfície, dentro; interior fora', () => {
     game.walls = [wall(200, 460, 26, 80)]; // parede vertical à frente do jogador
     game.crates = [];
     game.solidsCache = null;
     phys.buildWallGrid();
     const pts = phys.visibilityPolygon(100, 500, 430, 0, 0.5, []);
     assert.equal(pointInPoly(180, 500, pts), true);  // chão antes da parede: iluminado
-    assert.equal(pointInPoly(213, 500, pts), true);  // dentro da parede: a luz bate nela
+    assert.equal(pointInPoly(201, 500, pts), true);  // superfície: penetração mínima (~1,5px)
+    assert.equal(pointInPoly(213, 500, pts), false); // interior da parede: NÃO acende
     assert.equal(pointInPoly(300, 500, pts), false); // atrás da parede: sombra
     assert.equal(pointInPoly(420, 370, pts), true);  // ao lado, fora da sombra: iluminado
   });
-  it('caixote também projeta sombra e o top dele fica iluminado', () => {
+  it('caixote também projeta sombra e o interior dele fica escuro', () => {
     game.walls = [];
     game.crates = [wall(200, 470, 60, 60)];
     game.solidsCache = null;
     phys.buildWallGrid();
     const pts = phys.visibilityPolygon(100, 500, 430, 0, 0.5, []);
-    assert.equal(pointInPoly(230, 500, pts), true);  // top do caixote
+    assert.equal(pointInPoly(201, 500, pts), true);  // superfície do caixote
+    assert.equal(pointInPoly(230, 500, pts), false); // interior do caixote: escuro
     assert.equal(pointInPoly(320, 500, pts), false); // sombra atrás
   });
   it('sem sólidos, o setor inteiro está visível até o alcance', () => {

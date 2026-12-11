@@ -218,11 +218,15 @@ celular): o sprite difuso era apagado da escuridão sem recorte.
 Agora cada cone — e o brilho curto ao redor do agente, jogador e
 bots — é recortado por um polígono de visibilidade calculado por
 raycasting aos vértices dos sólidos próximos (grid espacial, só
-quem está no alcance). O raio penetra até a face de trás do sólido
-atingido: a face/top do objeto fica iluminado (a luz bate nele) e
-a sombra começa atrás dele. No Pixi o recorte é máscara (Graphics
-em pool, sem textura nova por frame — o churn de sprite do cone
-continua proibido); no fallback 2D é `clip()` no canvas da
-escuridão. O tingimento quente do cone usa o mesmo polígono.
+quem está no alcance). O raio para na face da frente do sólido,
+com penetração mínima (~1,5px) só para a superfície receber luz
+suave: o interior da parede/caixote não acende como chão, e a
+sombra começa atrás do objeto. No Pixi o recorte é máscara
+(Graphics em pool, sem textura nova por frame — o churn de sprite
+do cone continua proibido); máscaras não usadas no frame são
+apagadas e escondidas, porque uma máscara desanexada (ex.: bot
+que morreu) pode voltar a ser desenhada como polígono branco.
+No fallback 2D é `clip()` no canvas da escuridão. O tingimento
+quente do cone usa o mesmo polígono.
 Bots fora da tela são pulados (visual idêntico). Custo medido:
 ~36µs por cone em mapa denso (Node), buffers reutilizados.

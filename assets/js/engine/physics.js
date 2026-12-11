@@ -128,10 +128,10 @@ function losBlockedFull(x1,y1,x2,y2){ return losBlocked(x1,y1,x2,y2) || steamBlo
    brilho curto ao redor do agente) é recortado por este polígono:
    raios do agente aos vértices dos sólidos próximos (± epsilon,
    para enxergar "ao redor" da quina) + raios regulares pelo setor;
-   cada raio para no sólido mais próximo. Detalhe importante: o
-   raio penetra até a face de TRÁS do sólido atingido — assim a
-   face/top do objeto fica iluminado (a luz bate nele) e a sombra
-   começa atrás dele, em vez de o objeto inteiro ficar escuro.
+   cada raio para na face da FRENTE do sólido mais próximo, com
+   penetração mínima (~1,5px) só para a superfície receber luz
+   suave — o interior da parede/caixote NÃO acende como se fosse
+   chão, e a sombra começa atrás do objeto.
    Buffers reutilizados: zero alocação por chamada além do `out`
    do chamador (pool nos renderers). half>=PI = círculo completo
    (brilho ao redor); senão setor [angle-half, angle+half] com a
@@ -187,7 +187,7 @@ function visibilityPolygon(x,y,range,angle,half,out){
       t1=(s.y-y)*idy; t2=(s.y+s.h-y)*idy;
       tIn=Math.max(tIn,Math.min(t1,t2)); tOut=Math.min(tOut,Math.max(t1,t2));
       if(tOut<tIn || tIn<0 || tIn>=bestIn) continue;
-      bestIn=tIn; best=Math.min(range,tOut);
+      bestIn=tIn; best=Math.min(range,tIn+1.5); // só a superfície: interior fica escuro
     }
     out.push(x+dx*best,y+dy*best);
   }

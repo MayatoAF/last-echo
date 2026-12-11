@@ -458,14 +458,14 @@ function createScene(){
   for(let i=0;i<32;i++){ const s=new PIXI.Sprite(PIXI.Texture.EMPTY); s.anchor.set(.5); s.blendMode='erase'; s.visible=false; darkScene.addChild(s); darkConePool.push(s); }
   // Máscaras de oclusão: recortam cada cone/brilho pelo polígono de
   // visibilidade (a luz para na parede/caixote, sombra atrás).
-  for(let i=0;i<48;i++){ const g=new PIXI.Graphics(); darkScene.addChild(g); darkMaskPool.push(g); }
+  for(let i=0;i<48;i++){ const g=new PIXI.Graphics(); g.visible=false; darkScene.addChild(g); darkMaskPool.push(g); }
 
   memLayer=new PIXI.Container(); stage.addChild(memLayer);
   memSpr=new PIXI.Sprite(PIXI.Texture.EMPTY); memSpr.visible=false; memSpr.scale.set(1/MEMORY_SCALE); memLayer.addChild(memSpr);
 
   screenFx=new PIXI.Container(); stage.addChild(screenFx);
   tintSpr=new PIXI.Sprite(PIXI.Texture.EMPTY); tintSpr.anchor.set(.5); tintSpr.blendMode='overlay'; tintSpr.visible=false; screenFx.addChild(tintSpr);
-  tintMaskG=new PIXI.Graphics(); screenFx.addChild(tintMaskG);
+  tintMaskG=new PIXI.Graphics(); tintMaskG.visible=false; screenFx.addChild(tintMaskG);
   visorGlowSpr=new PIXI.Sprite(soft); visorGlowSpr.anchor.set(.5); visorGlowSpr.blendMode='add'; visorGlowSpr.visible=false; screenFx.addChild(visorGlowSpr);
   visorDotSpr=new PIXI.Sprite(soft); visorDotSpr.anchor.set(.5); visorDotSpr.blendMode='add'; visorDotSpr.visible=false; screenFx.addChild(visorDotSpr);
   laserG=new PIXI.Graphics(); screenFx.addChild(laserG);
@@ -1206,7 +1206,8 @@ function drawDarkness(shx,shy){
   // a máscara é desenhada em coords de mundo e deslocada p/ a tela.
   const applyMask=(spr,pts)=>{
     const g=darkMaskPool[mi++];
-    if(!g || !pts || pts.length<6){ spr.mask=null; return; }
+    if(!g || !pts || pts.length<6){ spr.mask=null; if(g){ g.clear(); g.visible=false; } return; }
+    g.visible=true;
     g.clear(); g.poly(pts); g.fill({color:0xffffff});
     g.position.set(ox,oy);
     spr.mask=g;
@@ -1269,6 +1270,11 @@ function drawDarkness(shx,shy){
   if(game.currentMapId==='lab'){ erase(game.WORLD.w/2+ox,game.WORLD.h/2+oy,170,.28); }
   for(let i=ei;i<darkErasePool.length;i++){ darkErasePool[i].visible=false; darkErasePool[i].mask=null; }
   for(let i=ci;i<darkConePool.length;i++){ darkConePool[i].visible=false; darkConePool[i].mask=null; }
+  // Máscaras não usadas neste frame (ex.: bot que morreu e saiu do
+  // desenho) são apagadas e escondidas: uma máscara Graphics
+  // desanexada do sprite pode voltar a ser desenhada como polígono
+  // branco sólido na tela (artefato visto no celular ao matar bot).
+  for(let i=mi;i<darkMaskPool.length;i++){ darkMaskPool[i].clear(); darkMaskPool[i].visible=false; }
   app.renderer.render(darkScene,{renderTexture:darkRT, clear:true});
   darkSpr.visible=true;
 }
@@ -1302,10 +1308,11 @@ function updateScreenFx(ox,oy){
     tintSpr.visible=true; tintSpr.position.set(game.player.x+ox,game.player.y+oy); tintSpr.rotation=game.player.angle; tintSpr.scale.set(2*pc.range/(tintConeSpr._bakeRange||pc.range));
     tintSpr.alpha=clamp(baseA*1.35,0,.22);
     if(tintMaskG && _playerConePts && _playerConePts.length>=6){
+      tintMaskG.visible=true;
       tintMaskG.clear(); tintMaskG.poly(_playerConePts); tintMaskG.fill({color:0xffffff});
       tintMaskG.position.set(ox,oy); tintSpr.mask=tintMaskG;
-    } else tintSpr.mask=null;
-  } else { tintSpr.visible=false; tintSpr.mask=null; }
+    } else { tintSpr.mask=null; if(tintMaskG){ tintMaskG.clear(); tintMaskG.visible=false; } }
+  } else { tintSpr.visible=false; tintSpr.mask=null; if(tintMaskG){ tintMaskG.clear(); tintMaskG.visible=false; } }
   // LASER DO BOSS SNIPER (Fantasma): desenhado DEPOIS da escuridão
   // (em coordenadas de tela), senão a escuridão o esconderia — e o
   // jogador precisa VÊ-LO para rolar no timing certo. Linha fina
