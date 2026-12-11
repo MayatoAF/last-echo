@@ -2,6 +2,7 @@
    falha de gravação (storage cheio/bloqueado). Rodar: node --test tests/*.test.mjs */
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { game } from '../assets/js/store.js';
 
 /* localStorage falso (Map), com chave para simular quota/bloqueio. */
 function makeStorage() {
@@ -89,7 +90,7 @@ describe('persistSaves / loadSaves', () => {
 
 describe('persistSettings', () => {
   it('devolve true ao gravar e false com storage bloqueado', () => {
-    globalThis.settings = { sound: true };
+    game.settings = { sound: true };
     assert.equal(save.persistSettings(), true);
     storage.throwing = true;
     assert.equal(save.persistSettings(), false);

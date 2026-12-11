@@ -2,6 +2,8 @@
    deltaTime com clamping rigoroso (Math.min(dt, 0.05)) — uma queda brusca
    de FPS ou uma troca de aba nunca vira um passo gigante de simulação —
    e pausa automática quando a aba/janela some (visibilitychange). */
+import { game } from '../store.js';
+
 export function clampDeltaSeconds(nowMs, lastMs){
   return Math.min((nowMs - lastMs) / 1000 || 0, 0.05);
 }
@@ -11,7 +13,7 @@ export function startLoop(update, draw){
     requestAnimationFrame(frame);
     const dt = clampDeltaSeconds(t, lastT);
     lastT = t;
-    if (globalThis.state === 'play'){
+    if (game.state === 'play'){
       update(dt);
       if (typeof globalThis.syncCooldownButtons === 'function') globalThis.syncCooldownButtons();
       draw();
@@ -19,7 +21,7 @@ export function startLoop(update, draw){
   }
   requestAnimationFrame(frame);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && globalThis.state === 'play' && typeof globalThis.pauseGame === 'function') globalThis.pauseGame();
+    if (document.hidden && game.state === 'play' && typeof globalThis.pauseGame === 'function') globalThis.pauseGame();
     lastT = performance.now(); // sem salto de dt ao voltar para a aba
   });
 }

@@ -4,15 +4,17 @@
    (Node 18+; usa só o runner embutido node:test.) */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { game } from '../assets/js/store.js';
 
-/* O jogo publica tudo em globalThis (módulos ES com globais
-   compartilhados); os testes fazem o mesmo: definem os globais que
-   cada módulo espera antes de importar. */
+/* O estado do jogo vive no objeto exportado `game` (store.js); os
+   testes definem os campos que cada módulo espera antes de importar.
+   `clamp` continua um helper global (publicado por dados.js no jogo),
+   por isso segue em globalThis aqui. */
 globalThis.clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-globalThis.WORLD = { w: 2600, h: 1900 };
-globalThis.walls = [];
-globalThis.crates = [];
-globalThis.steamClouds = [];
+game.WORLD = { w: 2600, h: 1900 };
+game.walls = [];
+game.crates = [];
+game.steamClouds = [];
 
 const phys = await import('../assets/js/engine/physics.js');
 
@@ -20,29 +22,29 @@ function wall(x, y, w, h) { return { x, y, w, h }; }
 
 describe('physics: solidAt / solidsInRect / losBlocked', () => {
   it('solidAt acha a parede que contém o ponto e devolve null fora', () => {
-    globalThis.walls = [wall(100, 100, 50, 50)];
-    globalThis.crates = [];
-    globalThis.solidsCache = null;
+    game.walls = [wall(100, 100, 50, 50)];
+    game.crates = [];
+    game.solidsCache = null;
     phys.buildWallGrid();
-    assert.equal(phys.solidAt(120, 120, 2), globalThis.walls[0]);
+    assert.equal(phys.solidAt(120, 120, 2), game.walls[0]);
     assert.equal(phys.solidAt(10, 10, 2), null);
-    assert.equal(phys.solidAt(149, 149, 2), globalThis.walls[0]);
+    assert.equal(phys.solidAt(149, 149, 2), game.walls[0]);
     assert.equal(phys.solidAt(160, 160, 2), null); // fora do alcance do raio
   });
   it('solidsInRect só traz os sólidos do retângulo pedido', () => {
-    globalThis.walls = [wall(0, 0, 50, 50), wall(1000, 1000, 50, 50), wall(2000, 0, 50, 50)];
-    globalThis.crates = [];
-    globalThis.solidsCache = null;
+    game.walls = [wall(0, 0, 50, 50), wall(1000, 1000, 50, 50), wall(2000, 0, 50, 50)];
+    game.crates = [];
+    game.solidsCache = null;
     phys.buildWallGrid();
     const out = [];
     phys.solidsInRect(0, 0, 60, 60, out);
     assert.equal(out.length, 1);
-    assert.equal(out[0], globalThis.walls[0]);
+    assert.equal(out[0], game.walls[0]);
   });
   it('losBlocked: segmento que cruza a parede é bloqueado; livre passa', () => {
-    globalThis.walls = [wall(100, 90, 20, 20)];
-    globalThis.crates = [];
-    globalThis.solidsCache = null;
+    game.walls = [wall(100, 90, 20, 20)];
+    game.crates = [];
+    game.solidsCache = null;
     phys.buildWallGrid();
     assert.equal(phys.losBlocked(0, 100, 200, 100), true);
     assert.equal(phys.losBlocked(0, 0, 200, 0), false);
@@ -52,9 +54,9 @@ describe('physics: solidAt / solidsInRect / losBlocked', () => {
 
 describe('physics: collide', () => {
   it('empurra a entidade para fora da parede e prende no mundo', () => {
-    globalThis.walls = [wall(100, 100, 100, 100)];
-    globalThis.crates = [];
-    globalThis.solidsCache = null;
+    game.walls = [wall(100, 100, 100, 100)];
+    game.crates = [];
+    game.solidsCache = null;
     phys.buildWallGrid();
     const e = { x: 105, y: 150, r: 10 };
     phys.collide(e);

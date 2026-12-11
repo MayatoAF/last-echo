@@ -1,10 +1,12 @@
 /* Last Echo — ÁUDIO (módulo): sons sintetizados via WebAudio (tiros, passos
    usam noise/beep daqui). Compressor master, buffer de ruído único e
    throttle por tipo de som — Fase 1 de performance, sem mudança de timbre. */
+import { game } from './store.js';
+
 import { dbgWarn } from './systems/save.js'; // erros de áudio viram warn em modo debug (le_debug='1')
 /* ============ AUDIO (sintetizado) ============ */
 let AC=null;
-function audio(){ if(settings && settings.sound===false) return null; if(!AC){ try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){ dbgWarn('audio: AudioContext falhou',e); } } if(AC&&AC.state==='suspended')AC.resume(); return AC; }
+function audio(){ if(game.settings && game.settings.sound===false) return null; if(!AC){ try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){ dbgWarn('audio: AudioContext falhou',e); } } if(AC&&AC.state==='suspended')AC.resume(); return AC; }
 /* Saída master: TODOS os efeitos passam por um DynamicsCompressorNode
    antes do destino — com vários bots atirando juntos, sem ele a soma
    dos ganhos estoura (clipping/distorção). Criado uma vez por contexto. */

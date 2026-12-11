@@ -1,39 +1,36 @@
-/* Last Echo — STORE (store.js): fundação da migração globalThis →
-   objeto exportado. Hoje quase todo o estado do jogo vive solto em
-   globalThis (state, settings, mission, score, player, bots...) e os
-   módulos se comunicam por globais — funciona, mas qualquer módulo
-   pode sobrescrever qualquer coisa sem ninguém perceber.
-   O caminho é gradual: este store exporta `state` e `settings`
-   (o coração do jogo) como um único objeto; os acessos antigos
-   continuam funcionando durante a transição porque o store MANTÉM
-   os mesmos objetos em globalThis (alias, não cópia). Novos códigos
-   devem importar { game } daqui; a migração dos demais campos
-   (player, bots, mission...) é trabalho futuro, item por item, com
-   teste a cada passo — não uma reescrita de uma vez. */
+/* Last Echo — STORE (store.js): o estado compartilhado do jogo vive
+   AQUI, no objeto exportado `game` — e em nenhum outro lugar.
+   Cada módulo importa `{ game }` e lê/escreve `game.X`; os módulos
+   donos inicializam seus campos na carga (dados.js: W/H/DPR/settings e
+   progressão; jogo.js: WORLD/state/jogador/bots/...; mapa.js: mapa e
+   loot; controls.js: input; physics.js: solidsCache).
+   O que CONTINUA em globalThis (API pública deliberada, documentada):
+   - `game` (este objeto, para depuração no console e ferramentas de teste);
+   - as FUNÇÕES dos módulos (publicadas por cada módulo no seu
+     Object.assign final: draw, update, spawnBot, telas, ...), porque
+     converter todas as chamadas entre módulos para imports quebraria
+     as dependências circulares jogo.js <-> telas.js.
+   O que NÃO existe mais em globalThis: nenhum campo de estado solto
+   (state, player, bots, mission, settings, ...). */
 import { loadSettings, persistSettings } from './systems/save.js';
-export const game={
-  /* Estado da sessão (antes: globalThis.state etc.). */
-  state:'menu',
-  /* Configurações do aparelho (antes: globalThis.settings). */
-  settings:null,
+
+export const game = {
+  state: 'menu', // menu | play | pause | over
+  settings: null, // carregado por dados.js (loadSettings); demais campos inicializados pelos módulos donos
 };
+
+/* Garante settings carregadas (dados.js já faz isso na carga; isto
+   cobre importação isolada do store em testes/ferramentas). */
 export function initStore(defaultSettings){
-  /* Reutiliza o settings já carregado por dados.js (mesmo objeto, sem
-     recarregar do storage) — o store só passa a ser o dono dele. */
-  game.settings=(globalThis.settings && typeof globalThis.settings==='object')
-    ? globalThis.settings : loadSettings(defaultSettings);
-  /* Compatibilidade da transição: os mesmos objetos continuam
-     visíveis em globalThis, então o código antigo não quebra. */
-  globalThis.settings=game.settings;
-  Object.defineProperty(globalThis,'state',{
-    get(){ return game.state; },
-    set(v){ game.state=v; },
-    configurable:true, enumerable:true,
-  });
+  if(!game.settings) game.settings = loadSettings(defaultSettings || {});
   return game;
 }
+
+/* Persiste as settings atuais (lê game.settings). */
 export function saveSettings(){
-  globalThis.settings=game.settings;
   return persistSettings();
 }
-Object.assign(globalThis,{ game, initStore, saveSettings });
+
+/* Publicação deliberada em globalThis: só o objeto `game` e as duas
+   funções acima — nunca campos de estado soltos. */
+Object.assign(globalThis, { game, initStore, saveSettings });

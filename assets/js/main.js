@@ -16,8 +16,8 @@ import './render/renderer.js';
 import './jogo.js';
 import './telas.js';
 
-/* Fundação do store (ver store.js): depois que todos os módulos
-   avaliaram e publicaram seus globais, `state` e `settings` passam
-   a viver no objeto exportado `game`, mantendo os mesmos objetos em
-   globalThis para compatibilidade durante a transição. */
+/* Store (ver store.js): depois que todos os módulos avaliaram, o
+   estado compartilhado vive no objeto exportado `game`; initStore()
+   só garante que as settings estão carregadas. As funções dos
+   módulos continuam publicadas em globalThis (API pública). */
 initStore();

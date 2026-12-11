@@ -323,5 +323,20 @@
 
 
 <script type="module" src="assets/js/main.js"></script>
+<script>
+/* Service worker (PWA): cache dos arquivos do jogo para jogar offline
+   e carregar rápido na volta. Só registra se o navegador suportar;
+   sem SW o jogo funciona igual (só sem offline). */
+if('serviceWorker' in navigator){
+  window.addEventListener('load',function(){
+    navigator.serviceWorker.register('./sw.js').then(function(reg){
+      /* Força a checagem de atualização do sw.js a cada carga — sem
+         isso o navegador só checaria 1x a cada 24h e um deploy novo
+         poderia demorar um dia para chegar. */
+      if(reg && reg.update) reg.update();
+    }).catch(function(){ /* sem SW: jogo segue normal, sem offline */ });
+  });
+}
+</script>
 </body>
 </html>

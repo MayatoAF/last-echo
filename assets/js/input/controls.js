@@ -3,37 +3,39 @@
    normalizada: getIntent() devolve { moveVec, aimAngle, aiming }.
    Os listeners discretos (rolar, habilidade, recarregar, pausar, Enter)
    continuam aqui, como sempre estiveram no bloco de input do jogo. */
+import { game } from '../store.js';
+
 /* ============ INPUT ============ */
-globalThis.keys={}; globalThis.mouse={x:W/2,y:H/3};
+game.keys={}; game.mouse={x:game.W/2,y:game.H/3};
 addEventListener('keydown',e=>{
   const k=(e.key||'').toLowerCase(), code=(e.code||'').toLowerCase();
   const typing = document.activeElement && document.activeElement.tagName==='INPUT';
-  if(typing){ if(k==='enter' && state==='complete'){ document.activeElement.blur(); } return; }
-  keys[k]=true; if(code) keys[code]=true;
+  if(typing){ if(k==='enter' && game.state==='complete'){ document.activeElement.blur(); } return; }
+  game.keys[k]=true; if(code) game.keys[code]=true;
   if(k.startsWith('arrow')||k===' ') e.preventDefault();
   if(e.repeat) return;
-  if(k==='enter' && state==='complete'){ goNextMission(); return; }
-  if(k==='enter' && state==='over'){ if(gameMode==='survival') startSurvivalGame(); else startGame(); return; }
-  if(k==='enter' && state==='menu'){ const ng=document.getElementById('newGameScreen'); if(ng && ng.style.display!=='none' && !ng.classList.contains('hidden')) startGame(); else if(typeof openScreen==='function') openScreen('newgame'); return; }
-  if(state==='play'){
+  if(k==='enter' && game.state==='complete'){ goNextMission(); return; }
+  if(k==='enter' && game.state==='over'){ if(game.gameMode==='survival') startSurvivalGame(); else startGame(); return; }
+  if(k==='enter' && game.state==='menu'){ const ng=document.getElementById('newGameScreen'); if(ng && ng.style.display!=='none' && !ng.classList.contains('hidden')) startGame(); else if(typeof openScreen==='function') openScreen('newgame'); return; }
+  if(game.state==='play'){
     if(k===' '||code==='space'){ doRoll(); }
     if(k==='q'||code==='keyq'){ useAbility(); }
-    if(k==='r') startReload(player);
+    if(k==='r') startReload(game.player);
     if(k==='p'||e.key==='Escape') pauseGame();
-  } else if(state==='pause' && (k==='p'||e.key==='Escape')) resumeGame();
+  } else if(game.state==='pause' && (k==='p'||e.key==='Escape')) resumeGame();
 });
-addEventListener('keyup',e=>{ const k=(e.key||'').toLowerCase(), code=(e.code||'').toLowerCase(); keys[k]=false; if(code) keys[code]=false; });
-addEventListener('blur',()=>{ for(const k in keys) keys[k]=false; });
-addEventListener('pointermove',e=>{ if(e.pointerType==='mouse'||!e.pointerType){ mouse.x=e.clientX; mouse.y=e.clientY; } });
+addEventListener('keyup',e=>{ const k=(e.key||'').toLowerCase(), code=(e.code||'').toLowerCase(); game.keys[k]=false; if(code) game.keys[code]=false; });
+addEventListener('blur',()=>{ for(const k in game.keys) game.keys[k]=false; });
+addEventListener('pointermove',e=>{ if(e.pointerType==='mouse'||!e.pointerType){ game.mouse.x=e.clientX; game.mouse.y=e.clientY; } });
 // Um só listener de clique do mouse: #stage é o pai direto do canvas e o
 // canvas ocupa 100% dele — o evento borbulha e chegava duas vezes.
-document.getElementById('stage').addEventListener('pointerdown',e=>{ if(e.pointerType==='mouse'){ mouse.x=e.clientX; mouse.y=e.clientY; audio(); } });
-cv.addEventListener('contextmenu',e=>e.preventDefault());
+document.getElementById('stage').addEventListener('pointerdown',e=>{ if(e.pointerType==='mouse'){ game.mouse.x=e.clientX; game.mouse.y=e.clientY; audio(); } });
+game.cv.addEventListener('contextmenu',e=>e.preventDefault());
 
 /* Touch joysticks */
-globalThis.isTouch = matchMedia('(pointer:coarse)').matches;
-if(isTouch) document.body.classList.add('touch');
-globalThis.joy={L:{x:0,y:0,id:null},R:{x:0,y:0,id:null}};
+game.isTouch = matchMedia('(pointer:coarse)').matches;
+if(game.isTouch) document.body.classList.add('touch');
+game.joy={L:{x:0,y:0,id:null},R:{x:0,y:0,id:null}};
 function bindStick(id,key){
   const el=document.getElementById(id), nub=el.querySelector('.nub');
   // Cada alavanca guarda o SEU pointerId: o fim/cancelamento de um dedo
@@ -45,32 +47,32 @@ function bindStick(id,key){
     const r=el.getBoundingClientRect(), cx=r.left+r.width/2, cy=r.top+r.height/2;
     let dx=clientX-cx, dy=clientY-cy; const d=Math.hypot(dx,dy), m=r.width/2-8;
     if(d>m){ dx*=m/d; dy*=m/d; }
-    joy[key].x=dx/m; joy[key].y=dy/m;
+    game.joy[key].x=dx/m; game.joy[key].y=dy/m;
     nub.style.transform='translate(calc(-50% + '+dx+'px), calc(-50% + '+dy+'px))';
   }
   function clear(){
-    joy[key].id=null; joy[key].x=0; joy[key].y=0;
+    game.joy[key].id=null; game.joy[key].x=0; game.joy[key].y=0;
     nub.style.transform='translate(-50%,-50%)';
   }
   el.addEventListener('pointerdown',e=>{
     e.preventDefault(); e.stopPropagation();
-    if(joy[key].id!==null) return; // já tem um dedo nesta alavanca
-    joy[key].id=e.pointerId;
+    if(game.joy[key].id!==null) return; // já tem um dedo nesta alavanca
+    game.joy[key].id=e.pointerId;
     try{ el.setPointerCapture(e.pointerId); }catch(err){}
     audio(); apply(e.clientX,e.clientY);
   },{passive:false});
   el.addEventListener('pointermove',e=>{
-    if(joy[key].id!==e.pointerId) return;
+    if(game.joy[key].id!==e.pointerId) return;
     e.preventDefault(); apply(e.clientX,e.clientY);
   },{passive:false});
   // Rede de segurança na janela: mesmo que o dedo deslize para fora da
   // alavanca (ou a captura falhe no webview), o movimento continua sendo
   // lido enquanto o MESMO pointer estiver ativo, sem afetar o outro stick.
   addEventListener('pointermove',e=>{
-    if(joy[key].id===e.pointerId) apply(e.clientX,e.clientY);
+    if(game.joy[key].id===e.pointerId) apply(e.clientX,e.clientY);
   },{passive:true});
   let touchId=null;
-  const end=e=>{ if(joy[key].id===e.pointerId){ joy[key].id=null; if(touchId===null) clear(); else joy[key].id=null; } };
+  const end=e=>{ if(game.joy[key].id===e.pointerId){ game.joy[key].id=null; if(touchId===null) clear(); else game.joy[key].id=null; } };
   el.addEventListener('pointerup',end);
   el.addEventListener('pointercancel',end);
   addEventListener('pointerup',end);
@@ -89,23 +91,23 @@ function bindStick(id,key){
   },{passive:false});
   const tend=e=>{
     for(const t of e.changedTouches){
-      if(t.identifier===touchId){ touchId=null; if(joy[key].id===null) clear(); }
+      if(t.identifier===touchId){ touchId=null; if(game.joy[key].id===null) clear(); }
     }
   };
   el.addEventListener('touchend',tend);
   el.addEventListener('touchcancel',tend);
 }
 bindStick('stickL','L'); bindStick('stickR','R');
-document.getElementById('btnReload').addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); if(player) startReload(player); },{passive:false});
+document.getElementById('btnReload').addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); if(game.player) startReload(game.player); },{passive:false});
 document.getElementById('btnRoll').addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); doRoll(); },{passive:false});
 document.getElementById('btnAbility').addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); useAbility(); },{passive:false});
 
 
 function inputVec(){
   let x=0,y=0;
-  if(keys['w']||keys['arrowup']||keys['keyw'])y-=1; if(keys['s']||keys['arrowdown']||keys['keys'])y+=1;
-  if(keys['a']||keys['arrowleft']||keys['keya'])x-=1; if(keys['d']||keys['arrowright']||keys['keyd'])x+=1;
-  if(Math.abs(joy.L.x)>.12||Math.abs(joy.L.y)>.12){ x=joy.L.x; y=joy.L.y; }
+  if(game.keys['w']||game.keys['arrowup']||game.keys['keyw'])y-=1; if(game.keys['s']||game.keys['arrowdown']||game.keys['keys'])y+=1;
+  if(game.keys['a']||game.keys['arrowleft']||game.keys['keya'])x-=1; if(game.keys['d']||game.keys['arrowright']||game.keys['keyd'])x+=1;
+  if(Math.abs(game.joy.L.x)>.12||Math.abs(game.joy.L.y)>.12){ x=game.joy.L.x; y=game.joy.L.y; }
   const l=Math.hypot(x,y); if(l>1){x/=l;y/=l;}
   return {x,y};
 }
@@ -115,12 +117,12 @@ function inputVec(){
    das ações. É a ÚNICA porta de entrada do input para a simulação. */
 export function getIntent(origin, camPos){
   const moveVec=inputVec();
-  const rMag=Math.hypot(joy.R.x,joy.R.y);
-  const aiming=!!keys['shift'] || (rMag>.25 && rMag<.75);
+  const rMag=Math.hypot(game.joy.R.x,game.joy.R.y);
+  const aiming=!!game.keys['shift'] || (rMag>.25 && rMag<.75);
   let aimAngle=null;
   if(origin){
-    if(rMag>.2) aimAngle=Math.atan2(joy.R.y,joy.R.x);
-    else if(!isTouch && camPos) aimAngle=Math.atan2(mouse.y-(origin.y-camPos.y), mouse.x-(origin.x-camPos.x));
+    if(rMag>.2) aimAngle=Math.atan2(game.joy.R.y,game.joy.R.x);
+    else if(!game.isTouch && camPos) aimAngle=Math.atan2(game.mouse.y-(origin.y-camPos.y), game.mouse.x-(origin.x-camPos.x));
   }
   return { moveVec:moveVec, aimAngle:aimAngle, aiming:aiming };
 }

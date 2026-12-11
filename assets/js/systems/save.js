@@ -8,6 +8,8 @@
    tinha salvo e perdia o progresso; quem chama agora mostra o aviso.
    (2) Migração de schema de verdade (migrateSaveRecord) com switch
    por versão. (3) Teto de saves (MAX_SAVES): o mais antigo sai. */
+import { game } from '../store.js';
+
 export const SAVE_SCHEMA_VERSION = 2;
 export const MAX_SAVES = 10; // teto da lista de saves (o mais antigo sai ao estourar)
 export const SETTINGS_KEY = 'bulletEchoSolo_settings_v1';
@@ -38,7 +40,7 @@ export function loadSettings(defaults){
   return isPlainObject(saved) ? Object.assign({}, defaults, saved) : Object.assign({}, defaults);
 }
 /* Devolve true se gravou, false se o storage recusou (cheio/bloqueado). */
-export function persistSettings(){ return writeJSON(SETTINGS_KEY, globalThis.settings || {}); }
+export function persistSettings(){ return writeJSON(SETTINGS_KEY, game.settings || {}); }
 
 /* --- Migração de schema ---
    v1 (sem campo `v`, formato anterior ao carimbo): saves gravados

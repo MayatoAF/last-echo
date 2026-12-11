@@ -2,12 +2,14 @@
    grid espacial de paredes e raycasting de visão/tiro (segmento x retângulo).
    O grid (células de 100px) é construído uma vez por mapa em genMap; as
    consultas só varrem as células sob o retângulo/segmento pedido. */
+import { game } from '../store.js';
+
 /* Cache da lista de sólidos (paredes + caixas): solidAt/collide/losBlocked
    são chamados centenas de vezes por frame (IA, balas, patrulha) e faziam
    walls.concat(crates) — uma alocação nova por chamada — gerando coleta de
    lixo constante e microtravamentos. O mapa só muda no genMap: cacheia lá. */
-globalThis.solidsCache=null;
-function solids(){ if(!solidsCache) solidsCache=walls.concat(crates); return solidsCache; }
+game.solidsCache=null;
+function solids(){ if(!game.solidsCache) game.solidsCache=game.walls.concat(game.crates); return game.solidsCache; }
 /* ============ GRID ESPACIAL DE PAREDES (performance) ============
    Grade de células de 100px sobre os sólidos (paredes + caixas),
    construída junto com o mapa em genMap. losBlocked, solidAt, collide
@@ -19,9 +21,9 @@ let wallGrid=null, wallGridCols=0, wallGridRows=0;
 const _gridSeen=[]; let _gridStamp=0;
 const _gridOut=[]; // array de trabalho reutilizado (não aninhar consultas)
 function buildWallGrid(){
-  solidsCache=null;
+  game.solidsCache=null;
   const all=solids();
-  wallGridCols=Math.max(1,Math.ceil(WORLD.w/GRID_CELL)); wallGridRows=Math.max(1,Math.ceil(WORLD.h/GRID_CELL));
+  wallGridCols=Math.max(1,Math.ceil(game.WORLD.w/GRID_CELL)); wallGridRows=Math.max(1,Math.ceil(game.WORLD.h/GRID_CELL));
   wallGrid=new Map();
   for(let i=0;i<all.length;i++){
     const s=all[i];
@@ -68,7 +70,7 @@ function collide(e){
       const d=Math.sqrt(d2); e.x=nx+dx/d*e.r; e.y=ny+dy/d*e.r;
     }
   }
-  e.x=clamp(e.x,e.r,WORLD.w-e.r); e.y=clamp(e.y,e.r,WORLD.h-e.r);
+  e.x=clamp(e.x,e.r,game.WORLD.w-e.r); e.y=clamp(e.y,e.r,game.WORLD.h-e.r);
 }
 function losBlocked(x1,y1,x2,y2){
   // Só os sólidos das células sob a caixa do segmento podem cruzá-lo.
@@ -94,7 +96,7 @@ function segSeg(x1,y1,x2,y2,x3,y3,x4,y4){
    durar (8s). Distância do centro da nuvem ao segmento < raio efetivo
    = bloqueado. steamClouds vive em mapa.js (global). */
 function steamBlocksSegment(x1,y1,x2,y2){
-  const clouds=(typeof steamClouds!=='undefined')?steamClouds:null;
+  const clouds=(typeof game.steamClouds!=='undefined')?game.steamClouds:null;
   if(!clouds || !clouds.length) return false;
   const dx=x2-x1, dy=y2-y1, len2=dx*dx+dy*dy||1;
   for(const c of clouds){

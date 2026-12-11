@@ -1,5 +1,6 @@
 import { loadSettings, persistSettings, dbgWarn } from './systems/save.js'; // dbgWarn: erros de persistência viram warn em modo debug (le_debug='1')
 import { rngNow } from './engine/rng.js';
+import { game } from './store.js';
 /* Last Echo — DADOS (módulo): setup da tela, helpers, configurações do
    aparelho, armas, raridades, habilidades, upgrades, heróis/XP, missões e
    recompensas (dados). A serialização/validação do localStorage vive em
@@ -8,10 +9,10 @@ import { rngNow } from './engine/rng.js';
 /* ============ SETUP ============ */
 const cv = document.getElementById('game'), ctx = cv.getContext('2d');
 const dark = document.createElement('canvas'), dctx = dark.getContext('2d');
-globalThis.W=0; globalThis.H=0; globalThis.DPR=1;
+game.W=0; game.H=0; game.DPR=1;
 /* Teto de resolução menor no celular (1.5x): menos overdraw, frame mais estável. */
 function resize(){
-  DPR=Math.min(devicePixelRatio||1, matchMedia('(pointer:coarse)').matches?1.5:2);
+  game.DPR=Math.min(devicePixelRatio||1, matchMedia('(pointer:coarse)').matches?1.5:2);
   // No navegador do celular (ex.: GitHub Pages no Chrome/Safari) a barra de
   // endereço aparece/some e MUDA a altura visível SEM mudar o layout: usar
   // só innerHeight dessincronizava canvas e HUD (HUD ancorado no rodapé do
@@ -19,10 +20,10 @@ function resize(){
   // visível — canvas, #app (via --app-h) e os dois joysticks passam a
   // medir a mesma tela.
   const vv=window.visualViewport;
-  W=Math.round(vv?vv.width:innerWidth); H=Math.round(vv?vv.height:innerHeight);
-  if(W<50||H<50){ W=innerWidth; H=innerHeight; }
-  cv.width=W*DPR; cv.height=H*DPR; dark.width=W; dark.height=H; ctx.setTransform(DPR,0,0,DPR,0,0);
-  document.documentElement.style.setProperty('--app-h',H+'px');
+  game.W=Math.round(vv?vv.width:innerWidth); game.H=Math.round(vv?vv.height:innerHeight);
+  if(game.W<50||game.H<50){ game.W=innerWidth; game.H=innerHeight; }
+  cv.width=game.W*game.DPR; cv.height=game.H*game.DPR; dark.width=game.W; dark.height=game.H; ctx.setTransform(game.DPR,0,0,game.DPR,0,0);
+  document.documentElement.style.setProperty('--app-h',game.H+'px');
 }
 addEventListener('resize',resize);
 if(window.visualViewport) window.visualViewport.addEventListener('resize',resize);
@@ -39,8 +40,8 @@ const rand=(a,b)=>a+rngNow()*(b-a);
 const randi=(a,b)=>Math.floor(rand(a,b+1));
 
 /* ============ CONFIGURAÇÕES + SAVES (neste aparelho) ============ */
-globalThis.settings=loadSettings({sound:true,shake:true,lightOn:true,difficulty:1,hudScale:1,coneOpacity:.55,stickScale:1,colorblind:false,vibration:true,tutorialDone:false,minimap:true});
-globalThis.pendingNextMission=null; globalThis.pendingSaved=false;
+game.settings=loadSettings({sound:true,shake:true,lightOn:true,difficulty:1,hudScale:1,coneOpacity:.55,stickScale:1,colorblind:false,vibration:true,tutorialDone:false,minimap:true});
+game.pendingNextMission=null; game.pendingSaved=false;
 
 /* ============ DADOS ============ */
 const WEAPONS={
@@ -107,7 +108,7 @@ const DIFFS=[
   {name:'Operador', eHp:1, eDmg:1, eAcc:1.25, eSpeed:1, eReact:340},
   {name:'Fantasma', eHp:1.25, eDmg:1.35, eAcc:.8, eSpeed:1.12, eReact:200},
 ];
-globalThis.diffIdx=(typeof settings!=='undefined' && typeof settings.difficulty==='number')? settings.difficulty : 1;
+game.diffIdx=(typeof game.settings!=='undefined' && typeof game.settings.difficulty==='number')? game.settings.difficulty : 1;
 /* ============ HABILIDADES, UPGRADES E BOSSES ============ */
 const ABILITIES={
   grenade:{name:'Granada Frag',icon:'💣',cd:11000,desc:'Arremessa uma granada na direção da mira: explosão com 95 de dano em área. Ótima contra grupos e o boss.'},
@@ -115,7 +116,7 @@ const ABILITIES={
   emp:{name:'Pulso EMP',icon:'⚡',cd:15000,desc:'Onda que atordoa todos os bots (e o boss) num raio de 260 por 2,8s — eles param de andar e atirar.'},
   adren:{name:'Adrenalina',icon:'💉',cd:16000,desc:'Por 5s: +45% de velocidade e cadência de tiro muito mais rápida. Para limpar a sala ou fugir.'},
 };
-globalThis.selectedAbility=(settings && settings.ability && ABILITIES[settings.ability])?settings.ability:'grenade';
+game.selectedAbility=(game.settings && game.settings.ability && ABILITIES[game.settings.ability])?game.settings.ability:'grenade';
 /* ============ HERÓIS, NÍVEL E XP ============
    Cada herói tem uma PASSIVA própria. XP vem de abates (+25), do boss
    (+150) e da missão cumprida (+80); subir de nível libera heróis,
@@ -127,7 +128,7 @@ const HEROES={
   muralha:{name:'Muralha',icon:'🧱',unlock:3,hp:45,speedMult:.93,armor:40,rollMult:1.15,coneMult:1,coneHalfMult:1,desc:'Passiva: +45 de vida máxima e começa cada missão com 40 de colete. Custa −7% de velocidade e rolamento um pouco mais lento.'},
   lince:{name:'Lince',icon:'👁️',unlock:4,hp:0,speedMult:1,armor:0,rollMult:1,coneMult:1.15,coneHalfMult:1.14,desc:'Passiva: cone de tiro 15% mais longo e 14% mais aberto em TODAS as armas — enxerga (e atira) mais longe.'},
 };
-globalThis.selectedHero='operador';
+game.selectedHero='operador';
 /* Habilidade FIXA de cada herói — não se escolhe mais: trocar o herói
    troca a habilidade junto. */
 const HERO_ABILITY={operador:'grenade', flecha:'adren', muralha:'shield', lince:'emp'};
@@ -138,15 +139,15 @@ const HERO_COLORS={
   lince:{torso:'#4c1d95',inner:'#5b21b6',helm:'#2e1065',visor:'#e879f9',pack:'#1e1b4b',r:33},
 };
 function heroAbilityKey(hk){ return HERO_ABILITY[hk]||'grenade'; }
-function syncAbilityToHero(){ selectedAbility=heroAbilityKey(selectedHero); try{ settings.ability=selectedAbility; }catch(e){ dbgWarn('dados',e); } }
-globalThis.heroBrowseKey='operador'; // herói MOSTRADO no carrossel (pode ser um bloqueado, só para ver as stats)
+function syncAbilityToHero(){ game.selectedAbility=heroAbilityKey(game.selectedHero); try{ game.settings.ability=game.selectedAbility; }catch(e){ dbgWarn('dados',e); } }
+game.heroBrowseKey='operador'; // herói MOSTRADO no carrossel (pode ser um bloqueado, só para ver as stats)
 const MAX_LEVEL=10;
-globalThis.playerLevel=1; globalThis.playerXp=0;
+game.playerLevel=1; game.playerXp=0;
 function xpForLevel(l){ return Math.round(110*Math.pow(l,1.35)); }
 function unlocksAtLevel(l){ const out=[]; for(const k of Object.keys(HEROES)) if(HEROES[k].unlock===l) out.push('herói '+HEROES[k].name); for(const d of UPGRADE_DEFS) if((d.unlock||1)===l) out.push('aprimoramento '+d.name); return out; }
-function gainXp(n){ if(playerLevel>=MAX_LEVEL) return; playerXp+=n; let leveled=false; while(playerLevel<MAX_LEVEL && playerXp>=xpForLevel(playerLevel)){ playerXp-=xpForLevel(playerLevel); playerLevel++; leveled=true; } if(leveled) onLevelUp(); persistProgression(); }
-function onLevelUp(){ const un=unlocksAtLevel(playerLevel); beep(660,.1,.13,'sine'); setTimeout(()=>beep(990,.14,.13,'sine'),90); feed('⭐ NÍVEL '+playerLevel+'!'+(un.length?' Liberou: '+un.join(', '):'')); showBanner('⭐ Nível '+playerLevel, un.length?('Novo: '+un.join(' · ')):'+4 de vida máxima'); if(player && !player.dead){ player.maxhp+=4; player.hp=Math.min(player.maxhp,player.hp+10); } }
-function rollCdTotal(){ const h=HEROES[selectedHero]; return Math.round(2200*((h&&h.rollMult)||1)); }
+function gainXp(n){ if(game.playerLevel>=MAX_LEVEL) return; game.playerXp+=n; let leveled=false; while(game.playerLevel<MAX_LEVEL && game.playerXp>=xpForLevel(game.playerLevel)){ game.playerXp-=xpForLevel(game.playerLevel); game.playerLevel++; leveled=true; } if(leveled) onLevelUp(); persistProgression(); }
+function onLevelUp(){ const un=unlocksAtLevel(game.playerLevel); beep(660,.1,.13,'sine'); setTimeout(()=>beep(990,.14,.13,'sine'),90); feed('⭐ NÍVEL '+game.playerLevel+'!'+(un.length?' Liberou: '+un.join(', '):'')); showBanner('⭐ Nível '+game.playerLevel, un.length?('Novo: '+un.join(' · ')):'+4 de vida máxima'); if(game.player && !game.player.dead){ game.player.maxhp+=4; game.player.hp=Math.min(game.player.maxhp,game.player.hp+10); } }
+function rollCdTotal(){ const h=HEROES[game.selectedHero]; return Math.round(2200*((h&&h.rollMult)||1)); }
 const UPGRADE_DEFS=[
   {key:'dmg',name:'Dano',desc:'+15% de dano por nível em todas as armas',max:3},
   {key:'rof',name:'Cadência',desc:'Dispara 12% mais rápido por nível',max:3},
@@ -154,23 +155,23 @@ const UPGRADE_DEFS=[
   {key:'reload',name:'Recarga rápida',desc:'Recarrega 16% mais rápido por nível',max:3},
 ];
 UPGRADE_DEFS[0].unlock=1; UPGRADE_DEFS[1].unlock=3; UPGRADE_DEFS[2].unlock=2; UPGRADE_DEFS[3].unlock=4;
-globalThis.upgrades={dmg:0,rof:0,mag:0,reload:0};
-globalThis.upgradePoints=0;
-try{ if(settings && settings.upgrades) upgrades=Object.assign(upgrades,settings.upgrades); if(settings && typeof settings.upgradePoints==='number') upgradePoints=settings.upgradePoints; if(settings && settings.hero && HEROES[settings.hero]) selectedHero=settings.hero; if(settings && typeof settings.level==='number') playerLevel=clamp(Math.round(settings.level),1,MAX_LEVEL); if(settings && typeof settings.xp==='number') playerXp=Math.max(0,Math.round(settings.xp)); }catch(e){ dbgWarn('dados',e); }
-function persistProgression(){ try{ settings.upgrades=Object.assign({},upgrades); settings.upgradePoints=upgradePoints; settings.ability=selectedAbility; settings.hero=selectedHero; settings.level=playerLevel; settings.xp=playerXp; persistSettings(); }catch(e){ dbgWarn('dados',e); } }
+game.upgrades={dmg:0,rof:0,mag:0,reload:0};
+game.upgradePoints=0;
+try{ if(game.settings && game.settings.upgrades) game.upgrades=Object.assign(game.upgrades,game.settings.upgrades); if(game.settings && typeof game.settings.upgradePoints==='number') game.upgradePoints=game.settings.upgradePoints; if(game.settings && game.settings.hero && HEROES[game.settings.hero]) game.selectedHero=game.settings.hero; if(game.settings && typeof game.settings.level==='number') game.playerLevel=clamp(Math.round(game.settings.level),1,MAX_LEVEL); if(game.settings && typeof game.settings.xp==='number') game.playerXp=Math.max(0,Math.round(game.settings.xp)); }catch(e){ dbgWarn('dados',e); }
+function persistProgression(){ try{ game.settings.upgrades=Object.assign({},game.upgrades); game.settings.upgradePoints=game.upgradePoints; game.settings.ability=game.selectedAbility; game.settings.hero=game.selectedHero; game.settings.level=game.playerLevel; game.settings.xp=game.playerXp; persistSettings(); }catch(e){ dbgWarn('dados',e); } }
 /* Jogo NOVO = campanha nova: aprimoramentos e pontos são DESTA campanha.
    Sem zerar aqui, o jogo novo herdava os upgrades/pontos do save carregado
    (eles vivem nas configurações do aparelho e o loadSave os injeta nas
    variáveis globais). Os saves em si guardam cópia própria e não mudam. */
-function resetCampaignProgression(){ upgrades={dmg:0,rof:0,mag:0,reload:0}; upgradePoints=0; playerLevel=1; playerXp=0; selectedHero='operador'; heroBrowseKey='operador'; syncAbilityToHero(); persistProgression(); }
+function resetCampaignProgression(){ game.upgrades={dmg:0,rof:0,mag:0,reload:0}; game.upgradePoints=0; game.playerLevel=1; game.playerXp=0; game.selectedHero='operador'; game.heroBrowseKey='operador'; syncAbilityToHero(); persistProgression(); }
 function getEffWeapon(key){
   const base=WEAPONS[key]; if(!base) return base;
-  const rar=(player&&player.weapon===key&&RARITIES[player.rarity])?RARITIES[player.rarity]:null;
-  const att=(player&&player.weapon===key)?(player.attachment||'none'):'none';
-  const rofMult=Math.pow(0.88,upgrades.rof||0)*(player&&player.adrenT>0?0.62:1)*(rar?rar.rof:1);
-  const magMult=(rar?rar.mag:1)*(1+0.30*(upgrades.mag||0))*(att==='extmag'?1.35:1);
-  const reloadMult=(rar?rar.reload:1)*Math.pow(0.84,upgrades.reload||0)*(att==='quick'?0.72:1);
-  return {name:base.name,dmg:Math.round(base.dmg*(rar?rar.dmg:1)*(1+0.15*(upgrades.dmg||0))),rof:Math.max(45,base.rof*rofMult),mag:Math.max(1,Math.round(base.mag*magMult)),spread:base.spread,auto:base.auto,pellets:base.pellets,reload:Math.round(base.reload*reloadMult),reserve:base.reserve,speed:base.speed,kick:base.kick,range:base.range,half:base.half,coneDesc:base.coneDesc,expl:base.expl||null,attachment:att};
+  const rar=(game.player&&game.player.weapon===key&&RARITIES[game.player.rarity])?RARITIES[game.player.rarity]:null;
+  const att=(game.player&&game.player.weapon===key)?(game.player.attachment||'none'):'none';
+  const rofMult=Math.pow(0.88,game.upgrades.rof||0)*(game.player&&game.player.adrenT>0?0.62:1)*(rar?rar.rof:1);
+  const magMult=(rar?rar.mag:1)*(1+0.30*(game.upgrades.mag||0))*(att==='extmag'?1.35:1);
+  const reloadMult=(rar?rar.reload:1)*Math.pow(0.84,game.upgrades.reload||0)*(att==='quick'?0.72:1);
+  return {name:base.name,dmg:Math.round(base.dmg*(rar?rar.dmg:1)*(1+0.15*(game.upgrades.dmg||0))),rof:Math.max(45,base.rof*rofMult),mag:Math.max(1,Math.round(base.mag*magMult)),spread:base.spread,auto:base.auto,pellets:base.pellets,reload:Math.round(base.reload*reloadMult),reserve:base.reserve,speed:base.speed,kick:base.kick,range:base.range,half:base.half,coneDesc:base.coneDesc,expl:base.expl||null,attachment:att};
 }
 const BOSSES=[
   {name:'BRUTO',title:'O Bruto da Escopeta',weapon:'shotgun',special:'Escopeta Devastadora',hp:520,speed:112,ability:'charge',abilityName:'Investida brutal',desc:'Avança em linha reta com velocidade enorme. Role para o lado quando ele rugir!',color:'#ff7a45'},
@@ -180,9 +181,9 @@ const BOSSES=[
   {name:'TITÃ',title:'O Titã Artillheiro',weapon:'rifle',special:'Fuzil Titã + Granadas',hp:760,speed:98,ability:'grenade',abilityName:'Chuva de granadas',desc:'Arremessa granadas explosivas em você. Nunca fique parado no mesmo lugar.',color:'#ffb020'},
 ];
 function bossForMission(n){ return BOSSES[(n-1)%BOSSES.length]; }
-globalThis.missionPhase='clear'; // clear -> boss -> extract
-globalThis.bossRef=null;
-globalThis.grenades=[];
+game.missionPhase='clear'; // clear -> boss -> extract
+game.bossRef=null;
+game.grenades=[];
 
 /* ============ MODOS E MISSÕES ============
    Campanha: as missões se alternam entre 4 objetivos (Eliminação é o
@@ -205,18 +206,18 @@ const MODIFIER_LIST=[
 ];
 function modifierForMission(n){ if(!n||n<2) return null; return MODIFIER_LIST[(n-2)%MODIFIER_LIST.length]; }
 function modifierForWave(w){ if(!w||w<2) return null; return MODIFIER_LIST[(w-2)%MODIFIER_LIST.length]; }
-globalThis.gameMode='campaign'; // 'campaign' | 'survival'
-globalThis.missionType='elim';
-globalThis.activeModifier=null;
-function hasModifier(id){ return !!activeModifier && activeModifier.id===id; }
-globalThis.hostage=null; // {x,y,r,rescued,stepPhase,angle}
-globalThis.defendPoint=null; // {x,y,r,hp,maxhp}
-globalThis.defendTimer=0; globalThis.defendReinforceT=0;
-globalThis.collectItems=[]; globalThis.collectTotal=0; globalThis.collectGot=0;
-globalThis.survivalWave=0; globalThis.survivalBetweenT=0; // >0 = contagem entre ondas
-globalThis.survivalRecord={wave:0,kills:0,score:0};
-try{ if(settings && settings.survivalRecord && typeof settings.survivalRecord==='object'){ survivalRecord={wave:Math.max(0,settings.survivalRecord.wave|0),kills:Math.max(0,settings.survivalRecord.kills|0),score:Math.max(0,settings.survivalRecord.score|0)}; } }catch(e){ dbgWarn('dados',e); }
-function persistSurvivalRecord(){ try{ settings.survivalRecord={wave:survivalRecord.wave,kills:survivalRecord.kills,score:survivalRecord.score}; persistSettings(); }catch(e){ dbgWarn('dados',e); } }
+game.gameMode='campaign'; // 'campaign' | 'survival'
+game.missionType='elim';
+game.activeModifier=null;
+function hasModifier(id){ return !!game.activeModifier && game.activeModifier.id===id; }
+game.hostage=null; // {x,y,r,rescued,stepPhase,angle}
+game.defendPoint=null; // {x,y,r,hp,maxhp}
+game.defendTimer=0; game.defendReinforceT=0;
+game.collectItems=[]; game.collectTotal=0; game.collectGot=0;
+game.survivalWave=0; game.survivalBetweenT=0; // >0 = contagem entre ondas
+game.survivalRecord={wave:0,kills:0,score:0};
+try{ if(game.settings && game.settings.survivalRecord && typeof game.settings.survivalRecord==='object'){ game.survivalRecord={wave:Math.max(0,game.settings.survivalRecord.wave|0),kills:Math.max(0,game.settings.survivalRecord.kills|0),score:Math.max(0,game.settings.survivalRecord.score|0)}; } }catch(e){ dbgWarn('dados',e); }
+function persistSurvivalRecord(){ try{ game.settings.survivalRecord={wave:game.survivalRecord.wave,kills:game.survivalRecord.kills,score:game.survivalRecord.score}; persistSettings(); }catch(e){ dbgWarn('dados',e); } }
 function modifierSpeedMult(){ return hasModifier('fast')?1.35:1; }
 
 /* ============ RECOMPENSAS: SKINS, ESTATÍSTICAS E CONQUISTAS ============
@@ -255,18 +256,18 @@ const ACHIEVEMENTS=[
   {id:'lendario',icon:'🌟',name:'Mão lendária',desc:'Pegue uma arma de raridade Lendária.'},
 ];
 const ACH_BY_ID={}; for(const a of ACHIEVEMENTS) ACH_BY_ID[a.id]=a;
-globalThis.selectedHeroSkin='padrao'; globalThis.selectedWeaponSkin='padrao'; globalThis.bestMission=0;
-globalThis.achievements={}; globalThis.lifetime={kills:0,bosses:0};
+game.selectedHeroSkin='padrao'; game.selectedWeaponSkin='padrao'; game.bestMission=0;
+game.achievements={}; game.lifetime={kills:0,bosses:0};
 try{
-  if(settings.heroSkin && HERO_SKINS.some(s=>s.id===settings.heroSkin)) selectedHeroSkin=settings.heroSkin;
-  if(settings.weaponSkin && WEAPON_SKINS.some(s=>s.id===settings.weaponSkin)) selectedWeaponSkin=settings.weaponSkin;
-  if(typeof settings.bestMission==='number') bestMission=Math.max(0,Math.round(settings.bestMission));
-  if(settings.achievements && typeof settings.achievements==='object') achievements=settings.achievements;
-  if(settings.lifetime && typeof settings.lifetime==='object') lifetime={kills:Math.max(0,settings.lifetime.kills|0),bosses:Math.max(0,settings.lifetime.bosses|0)};
+  if(game.settings.heroSkin && HERO_SKINS.some(s=>s.id===game.settings.heroSkin)) game.selectedHeroSkin=game.settings.heroSkin;
+  if(game.settings.weaponSkin && WEAPON_SKINS.some(s=>s.id===game.settings.weaponSkin)) game.selectedWeaponSkin=game.settings.weaponSkin;
+  if(typeof game.settings.bestMission==='number') game.bestMission=Math.max(0,Math.round(game.settings.bestMission));
+  if(game.settings.achievements && typeof game.settings.achievements==='object') game.achievements=game.settings.achievements;
+  if(game.settings.lifetime && typeof game.settings.lifetime==='object') game.lifetime={kills:Math.max(0,game.settings.lifetime.kills|0),bosses:Math.max(0,game.settings.lifetime.bosses|0)};
 }catch(e){ dbgWarn('dados',e); }
-function persistRewards(){ try{ settings.heroSkin=selectedHeroSkin; settings.weaponSkin=selectedWeaponSkin; settings.bestMission=bestMission; settings.achievements=achievements; settings.lifetime=lifetime; persistSettings(); }catch(e){ dbgWarn('dados',e); } }
-function heroSkinPalette(){ return HERO_SKINS.find(s=>s.id===selectedHeroSkin)||HERO_SKINS[0]; }
-function weaponSkinPalette(){ return WEAPON_SKINS.find(s=>s.id===selectedWeaponSkin)||WEAPON_SKINS[0]; }
+function persistRewards(){ try{ game.settings.heroSkin=game.selectedHeroSkin; game.settings.weaponSkin=game.selectedWeaponSkin; game.settings.bestMission=game.bestMission; game.settings.achievements=game.achievements; game.settings.lifetime=game.lifetime; persistSettings(); }catch(e){ dbgWarn('dados',e); } }
+function heroSkinPalette(){ return HERO_SKINS.find(s=>s.id===game.selectedHeroSkin)||HERO_SKINS[0]; }
+function weaponSkinPalette(){ return WEAPON_SKINS.find(s=>s.id===game.selectedWeaponSkin)||WEAPON_SKINS[0]; }
 /* Paleta EFETIVA do operador para um herói: é ESTA que a miniatura da
    seleção e o desenho dentro da missão usam — as duas precisam ser a
    mesma, senão trocar de herói muda a habilidade mas não a aparência.
@@ -277,19 +278,19 @@ function weaponSkinPalette(){ return WEAPON_SKINS.find(s=>s.id===selectedWeaponS
    trocar de herói continua visível em campo mesmo de skin. */
 function effectiveHeroPalette(heroKey){
   const base=HERO_COLORS[heroKey]||HERO_COLORS.operador;
-  if(selectedHeroSkin && selectedHeroSkin!=='padrao'){
+  if(game.selectedHeroSkin && game.selectedHeroSkin!=='padrao'){
     const s=heroSkinPalette();
     return {torso:s.torso,inner:s.inner,pack:s.pack,helm:base.helm,visor:base.visor,stripe:base.visor,r:base.r};
   }
   return {torso:base.torso,inner:base.inner,pack:base.pack,helm:base.helm,visor:base.visor,stripe:base.visor,r:base.r};
 }
-globalThis.missionStats=null; globalThis.recentUnlocks=[];
-function resetMissionStats(){ missionStats={shots:0,hits:0,dmgDealt:0,dmgTaken:0,kills:0,silentKills:0,time:0,bossSources:{}}; }
+game.missionStats=null; game.recentUnlocks=[];
+function resetMissionStats(){ game.missionStats={shots:0,hits:0,dmgDealt:0,dmgTaken:0,kills:0,silentKills:0,time:0,bossSources:{}}; }
 resetMissionStats();
 function fmtMissionTime(sec){ sec=Math.max(0,Math.round(sec)); return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'); }
 function unlockAchievement(id){
-  const a=ACH_BY_ID[id]; if(!a||achievements[id]) return;
-  achievements[id]=Date.now(); persistRewards(); recentUnlocks.push(a);
+  const a=ACH_BY_ID[id]; if(!a||game.achievements[id]) return;
+  game.achievements[id]=Date.now(); persistRewards(); game.recentUnlocks.push(a);
   feed('🏆 Conquista desbloqueada: '+a.name);
   showBanner('🏆 '+a.name, a.desc);
   beep(880,.09,.12,'sine'); setTimeout(()=>beep(1174,.13,.12,'sine'),90);
@@ -314,19 +315,25 @@ function dailyConfigFor(dateStr){
     theme:themes[Math.floor(h/13)%themes.length],
     modifier:(h%4===3)?null:MODIFIER_LIST[Math.floor(h/29)%MODIFIER_LIST.length] };
 }
-globalThis.isDailyRun=false; globalThis.dailyConfig=null;
-globalThis.dailyHistory={};
-try{ if(settings && settings.dailyHistory && typeof settings.dailyHistory==='object') dailyHistory=settings.dailyHistory; }catch(e){ dbgWarn('dados',e); }
-function dailyRecordFor(dateStr){ const d=dateStr||dailyDateStr(); return dailyHistory[d]||null; }
+game.isDailyRun=false; game.dailyConfig=null;
+game.dailyHistory={};
+try{ if(game.settings && game.settings.dailyHistory && typeof game.settings.dailyHistory==='object') game.dailyHistory=game.settings.dailyHistory; }catch(e){ dbgWarn('dados',e); }
+function dailyRecordFor(dateStr){ const d=dateStr||dailyDateStr(); return game.dailyHistory[d]||null; }
 function recordDailyResult(dateStr, timeSec, scoreVal, completed){
   const d=dateStr||dailyDateStr();
-  const prev=dailyHistory[d]||{attempts:0,completed:false,bestTime:0,bestScore:0};
+  const prev=game.dailyHistory[d]||{attempts:0,completed:false,bestTime:0,bestScore:0};
   const rec={attempts:(prev.attempts||0)+1, completed:!!(prev.completed||completed),
     bestTime: completed ? ((prev.bestTime>0)?Math.min(prev.bestTime,Math.round(timeSec)):Math.round(timeSec)) : (prev.bestTime||0),
     bestScore: Math.max(prev.bestScore||0, Math.round(scoreVal||0))};
-  dailyHistory[d]=rec;
-  try{ settings.dailyHistory=dailyHistory; persistSettings(); }catch(e){ dbgWarn('dados',e); }
+  game.dailyHistory[d]=rec;
+  try{ game.settings.dailyHistory=game.dailyHistory; persistSettings(); }catch(e){ dbgWarn('dados',e); }
   return rec;
 }
 
-Object.assign(globalThis,{cv,ctx,dark,dctx,TAU,clamp,dist,angDiff,rand,randi,resize,WEAPONS,RARITIES,rollRarity,ATTACHMENTS,rollAttachment,attachmentOf,hearingRadiusFor,coneFor,coneForBlend,aimCloseRate,targetInCone,DIFFS,ABILITIES,HEROES,HERO_ABILITY,HERO_COLORS,heroAbilityKey,syncAbilityToHero,xpForLevel,unlocksAtLevel,gainXp,onLevelUp,rollCdTotal,UPGRADE_DEFS,persistProgression,resetCampaignProgression,getEffWeapon,BOSSES,bossForMission,MISSION_TYPES,missionTypeFor,MODIFIER_LIST,modifierForMission,modifierForWave,hasModifier,persistSurvivalRecord,modifierSpeedMult,HERO_SKINS,WEAPON_SKINS,ACHIEVEMENTS,ACH_BY_ID,persistRewards,heroSkinPalette,weaponSkinPalette,effectiveHeroPalette,resetMissionStats,fmtMissionTime,unlockAchievement,MAX_LEVEL,dailyDateStr,hashSeedStr,dailyConfigFor,dailyRecordFor,recordDailyResult});
+Object.assign(globalThis,{TAU,clamp,dist,angDiff,rand,randi,resize,WEAPONS,RARITIES,rollRarity,ATTACHMENTS,rollAttachment,attachmentOf,hearingRadiusFor,coneFor,coneForBlend,aimCloseRate,targetInCone,DIFFS,ABILITIES,HEROES,HERO_ABILITY,HERO_COLORS,heroAbilityKey,syncAbilityToHero,xpForLevel,unlocksAtLevel,gainXp,onLevelUp,rollCdTotal,UPGRADE_DEFS,persistProgression,resetCampaignProgression,getEffWeapon,BOSSES,bossForMission,MISSION_TYPES,missionTypeFor,MODIFIER_LIST,modifierForMission,modifierForWave,hasModifier,persistSurvivalRecord,modifierSpeedMult,HERO_SKINS,WEAPON_SKINS,ACHIEVEMENTS,ACH_BY_ID,persistRewards,heroSkinPalette,weaponSkinPalette,effectiveHeroPalette,resetMissionStats,fmtMissionTime,unlockAchievement,MAX_LEVEL,dailyDateStr,hashSeedStr,dailyConfigFor,dailyRecordFor,recordDailyResult});
+/* Canvas do jogo no store: os outros módulos leem game.cv/game.ctx
+   (canvas #game) e game.dark/game.dctx (canvas de escuridão, usado
+   pelo renderer 2D). Aqui eles continuam consts locais — resize()
+   usa os locais. */
+game.cv=cv; game.ctx=ctx;
+game.dark=dark; game.dctx=dctx;

@@ -29,6 +29,8 @@
    controls.js ficam em #stage, então nada muda para o input; o fundo
    do menu continua #04060a, igual ao body). É a única forma de usar o
    canvas #game com WebGL sem tocar em dados.js. */
+import { game } from '../store.js';
+
 /* Pixi carregado por import dinâmico (render/pixi-loader.js) a
    partir do arquivo local em assets/vendor/ — o import estático
    antigo derrubava o grafo inteiro de módulos se a CDN falhasse;
@@ -65,8 +67,8 @@ function activateFallback(){
       else if(target && !target.parentNode) stage.appendChild(target);
     }
     if(target){
-      globalThis.cv=target;
-      try{ globalThis.ctx=target.getContext('2d'); }catch(e){}
+      game.cv=target;
+      try{ game.ctx=target.getContext('2d'); }catch(e){}
     }
     if(typeof resize==='function'){ try{ resize(); }catch(e){} }
     Object.assign(globalThis,Renderer2D);
@@ -88,11 +90,11 @@ let worldCache=null, worldCacheCtx=null, memoryCache=null, memoryCacheCtx=null;
 const MEMORY_SCALE=0.5;
 function buildWorldCache(){
   const th=mapTheme();
-  worldCache=document.createElement('canvas'); worldCache.width=WORLD.w; worldCache.height=WORLD.h;
+  worldCache=document.createElement('canvas'); worldCache.width=game.WORLD.w; worldCache.height=game.WORLD.h;
   const g=worldCacheCtx=worldCache.getContext('2d');
   // chão — por tema de mapa: cor base, placas e detalhes próprios
-  g.fillStyle=th.floor; g.fillRect(0,0,WORLD.w,WORLD.h);
-  for(let tx=0; tx<WORLD.w; tx+=80) for(let ty=0; ty<WORLD.h; ty+=80){
+  g.fillStyle=th.floor; g.fillRect(0,0,game.WORLD.w,game.WORLD.h);
+  for(let tx=0; tx<game.WORLD.w; tx+=80) for(let ty=0; ty<game.WORLD.h; ty+=80){
     if(((tx/80)+(ty/80))%2===0){ g.fillStyle=th.floorAlt; g.fillRect(tx,ty,80,80); }
   }
   // VARIAÇÃO DO CHÃO PRÉ-ASSADA: manchas, rachaduras e poeira
@@ -100,72 +102,72 @@ function buildWorldCache(){
   // então o custo por frame continua sendo um único drawImage do
   // cache. O mapa para de parecer liso sem tocar no loop quente.
   // Contagens escalam com a área do mundo (~55 manchas em 2600x1900).
-  const areaF=(WORLD.w*WORLD.h)/(2600*1900);
+  const areaF=(game.WORLD.w*game.WORLD.h)/(2600*1900);
   for(let i=0;i<Math.round(55*areaF);i++){
-    const sx=rand(30,WORLD.w-30), sy=rand(30,WORLD.h-30), sr=rand(18,70);
+    const sx=rand(30,game.WORLD.w-30), sy=rand(30,game.WORLD.h-30), sr=rand(18,70);
     g.fillStyle='rgba(0,0,0,'+rand(.03,.07).toFixed(3)+')';
     g.beginPath(); g.ellipse(sx,sy,sr,sr*rand(.4,.8),rand(0,TAU),0,TAU); g.fill();
   }
   for(let i=0;i<Math.round(22*areaF);i++){
-    const sx=rand(30,WORLD.w-30), sy=rand(30,WORLD.h-30), sr=rand(20,60);
+    const sx=rand(30,game.WORLD.w-30), sy=rand(30,game.WORLD.h-30), sr=rand(20,60);
     g.fillStyle='rgba(255,255,255,'+rand(.015,.035).toFixed(3)+')';
     g.beginPath(); g.ellipse(sx,sy,sr,sr*rand(.4,.7),rand(0,TAU),0,TAU); g.fill();
   }
   g.strokeStyle='rgba(0,0,0,.10)'; g.lineWidth=1.5; g.beginPath();
   for(let i=0;i<Math.round(26*areaF);i++){
-    let cx=rand(40,WORLD.w-40), cy=rand(40,WORLD.h-40), a=rand(0,TAU);
+    let cx=rand(40,game.WORLD.w-40), cy=rand(40,game.WORLD.h-40), a=rand(0,TAU);
     g.moveTo(cx,cy);
     for(let s=0;s<3;s++){ const len=rand(8,20); a+=rand(-.9,.9); cx+=Math.cos(a)*len; cy+=Math.sin(a)*len; g.lineTo(cx,cy); }
   }
   g.stroke();
   g.fillStyle='rgba(0,0,0,.05)';
-  for(let i=0;i<Math.round(120*areaF);i++){ g.fillRect(rand(20,WORLD.w-20),rand(20,WORLD.h-20),rand(1,2.4),rand(1,2.4)); }
-  if(currentMapId==='rua'){
+  for(let i=0;i<Math.round(120*areaF);i++){ g.fillRect(rand(20,game.WORLD.w-20),rand(20,game.WORLD.h-20),rand(1,2.4),rand(1,2.4)); }
+  if(game.currentMapId==='rua'){
     g.fillStyle='rgba(255,200,60,.16)';
-    for(let fx=400; fx<WORLD.w; fx+=800) for(let fy=30; fy<WORLD.h; fy+=90){ g.fillRect(fx-3,fy,6,44); }
+    for(let fx=400; fx<game.WORLD.w; fx+=800) for(let fy=30; fy<game.WORLD.h; fy+=90){ g.fillRect(fx-3,fy,6,44); }
     g.fillStyle='rgba(140,190,255,.02)';
-    for(let bx=0; bx<WORLD.w; bx+=260) for(let by=0; by<WORLD.h; by+=260){ g.beginPath(); g.ellipse(bx+90,by+60,86,22,0,0,TAU); g.fill(); }
-  } else if(currentMapId==='lab'){
-    g.fillStyle='rgba(46,224,111,.05)'; g.fillRect(0,WORLD.h/2-3,WORLD.w,6);
+    for(let bx=0; bx<game.WORLD.w; bx+=260) for(let by=0; by<game.WORLD.h; by+=260){ g.beginPath(); g.ellipse(bx+90,by+60,86,22,0,0,TAU); g.fill(); }
+  } else if(game.currentMapId==='lab'){
+    g.fillStyle='rgba(46,224,111,.05)'; g.fillRect(0,game.WORLD.h/2-3,game.WORLD.w,6);
   } else {
     g.fillStyle='rgba(255,176,32,.05)';
-    for(let gy=320; gy<WORLD.h; gy+=520){ g.fillRect(0,gy,WORLD.w,5); }
+    for(let gy=320; gy<game.WORLD.h; gy+=520){ g.fillRect(0,gy,game.WORLD.w,5); }
     g.strokeStyle='rgba(255,176,32,.07)'; g.lineWidth=3; g.setLineDash([26,18]);
-    g.beginPath(); g.moveTo(0,WORLD.h-180); g.lineTo(WORLD.w,WORLD.h-180); g.stroke(); g.setLineDash([]);
+    g.beginPath(); g.moveTo(0,game.WORLD.h-180); g.lineTo(game.WORLD.w,game.WORLD.h-180); g.stroke(); g.setLineDash([]);
   }
-  for(const d of decals){
+  for(const d of game.decals){
     g.fillStyle='rgba(0,0,0,'+(d.a*.35)+')';
     if(d.k===0){ g.beginPath(); g.arc(d.x,d.y,d.r,0,TAU); g.fill(); }
     else if(d.k===1){ g.fillRect(d.x-d.r,d.y-1,d.r*2,2); }
     else { g.beginPath(); g.arc(d.x,d.y,d.r,0,TAU); g.strokeStyle='rgba(255,255,255,.05)'; g.stroke(); }
   }
   g.strokeStyle=th.grid; g.lineWidth=1; g.beginPath();
-  for(let x=0;x<=WORLD.w;x+=80){ g.moveTo(x,0); g.lineTo(x,WORLD.h); }
-  for(let y=0;y<=WORLD.h;y+=80){ g.moveTo(0,y); g.lineTo(WORLD.w,y); }
+  for(let x=0;x<=game.WORLD.w;x+=80){ g.moveTo(x,0); g.lineTo(x,game.WORLD.h); }
+  for(let y=0;y<=game.WORLD.h;y+=80){ g.moveTo(0,y); g.lineTo(game.WORLD.w,y); }
   g.stroke();
   // paredes e caixas — sombra projetada, topo iluminado e relevo
-  for(const s of walls){ g.fillStyle='rgba(0,0,0,.4)'; g.fillRect(s.x+5,s.y+7,s.w,s.h); }
-  for(const c of crates){ g.fillStyle='rgba(0,0,0,.38)'; g.fillRect(c.x+4,c.y+6,c.w,c.h); }
-  for(const s of walls){
+  for(const s of game.walls){ g.fillStyle='rgba(0,0,0,.4)'; g.fillRect(s.x+5,s.y+7,s.w,s.h); }
+  for(const c of game.crates){ g.fillStyle='rgba(0,0,0,.38)'; g.fillRect(c.x+4,c.y+6,c.w,c.h); }
+  for(const s of game.walls){
     const horiz=s.w>=s.h;
     g.fillStyle=th.wall; g.fillRect(s.x,s.y,s.w,s.h);
     g.fillStyle=th.wallTop; if(horiz) g.fillRect(s.x,s.y,s.w,7); else g.fillRect(s.x,s.y,7,s.h);
     g.fillStyle=th.wallBot; if(horiz) g.fillRect(s.x,s.y+s.h-5,s.w,5); else g.fillRect(s.x+s.w-5,s.y,5,s.h);
-    if(currentMapId==='lab' && (s.w>120||s.h>120)){ g.fillStyle='rgba(140,240,210,.20)'; if(horiz) g.fillRect(s.x+8,s.y+s.h/2-2,s.w-16,4); else g.fillRect(s.x+s.w/2-2,s.y+8,4,s.h-16); }
-    if(currentMapId==='rua' && s.w>100 && s.h>60){ g.strokeStyle='rgba(180,210,255,.22)'; g.lineWidth=2; g.strokeRect(s.x+5,s.y+5,s.w-10,s.h-10); }
+    if(game.currentMapId==='lab' && (s.w>120||s.h>120)){ g.fillStyle='rgba(140,240,210,.20)'; if(horiz) g.fillRect(s.x+8,s.y+s.h/2-2,s.w-16,4); else g.fillRect(s.x+s.w/2-2,s.y+8,4,s.h-16); }
+    if(game.currentMapId==='rua' && s.w>100 && s.h>60){ g.strokeStyle='rgba(180,210,255,.22)'; g.lineWidth=2; g.strokeRect(s.x+5,s.y+5,s.w-10,s.h-10); }
     g.strokeStyle='rgba(120,160,210,.16)'; g.lineWidth=1; g.strokeRect(s.x+.5,s.y+.5,s.w-1,s.h-1);
     g.fillStyle='rgba(255,255,255,.13)';
     const n=Math.floor((horiz?s.w:s.h)/64);
     for(let i=1;i<=n;i++){ const px=horiz?s.x+i*64:s.x+s.w/2, py=horiz?s.y+s.h/2:s.y+i*64; g.beginPath(); g.arc(px,py,1.6,0,TAU); g.fill(); }
   }
-  for(const c of crates){
-    if(currentMapId==='rua'){
+  for(const c of game.crates){
+    if(game.currentMapId==='rua'){
       g.fillStyle=th.crate; g.fillRect(c.x,c.y,c.w,c.h); g.fillStyle='#222b1e'; g.fillRect(c.x,c.y,c.w,6);
       g.strokeStyle=th.crateLine; g.lineWidth=2; g.strokeRect(c.x+3,c.y+3,c.w-6,c.h-6);
       g.fillStyle='rgba(170,210,255,.35)'; const gw=Math.min(34,c.w*.28); g.fillRect(c.x+c.w*.22,c.y+5,gw,c.h-10); g.fillRect(c.x+c.w*.68,c.y+5,gw*.7,c.h-10);
       g.fillStyle='#151a12'; g.fillRect(c.x+4,c.y+3,12,6); g.fillRect(c.x+c.w-16,c.y+3,12,6); g.fillRect(c.x+4,c.y+c.h-9,12,6); g.fillRect(c.x+c.w-16,c.y+c.h-9,12,6);
       g.fillStyle='rgba(255,220,120,.5)'; g.fillRect(c.x+c.w-5,c.y+6,3,6); g.fillRect(c.x+c.w-5,c.y+c.h-12,3,6);
-    } else if(currentMapId==='lab'){
+    } else if(game.currentMapId==='lab'){
       g.fillStyle=th.crate; g.fillRect(c.x,c.y,c.w,c.h); g.fillStyle='#dcefe8'; g.fillRect(c.x+3,c.y+3,c.w-6,7);
       g.strokeStyle=th.crateLine; g.lineWidth=2; g.strokeRect(c.x+3,c.y+3,c.w-6,c.h-6);
       g.fillStyle='rgba(46,224,111,.55)'; g.beginPath(); g.arc(c.x+c.w*.3,c.y+c.h*.58,3.4,0,TAU); g.fill();
@@ -179,12 +181,12 @@ function buildWorldCache(){
     }
   }
   // memória de cenário: só os contornos (preenchimento fantasma + traço)
-  memoryCache=document.createElement('canvas'); memoryCache.width=Math.ceil(WORLD.w*MEMORY_SCALE); memoryCache.height=Math.ceil(WORLD.h*MEMORY_SCALE);
+  memoryCache=document.createElement('canvas'); memoryCache.width=Math.ceil(game.WORLD.w*MEMORY_SCALE); memoryCache.height=Math.ceil(game.WORLD.h*MEMORY_SCALE);
   const m=memoryCacheCtx=memoryCache.getContext('2d'); m.scale(MEMORY_SCALE,MEMORY_SCALE);
   m.fillStyle='rgba(120,165,215,.07)'; m.strokeStyle='rgba(165,200,235,.48)'; m.lineWidth=2;
-  m.beginPath(); for(const s of walls) m.rect(s.x,s.y,s.w,s.h); m.fill(); m.stroke();
+  m.beginPath(); for(const s of game.walls) m.rect(s.x,s.y,s.w,s.h); m.fill(); m.stroke();
   m.fillStyle='rgba(255,190,80,.06)'; m.strokeStyle='rgba(255,205,105,.55)';
-  m.beginPath(); for(const c of crates) m.rect(c.x,c.y,c.w,c.h); m.fill(); m.stroke();
+  m.beginPath(); for(const c of game.crates) m.rect(c.x,c.y,c.w,c.h); m.fill(); m.stroke();
   syncWorldTextures();
 }
 /* Texturas Pixi dos caches 2d: reconstruídas quando o cache é refeito
@@ -215,7 +217,7 @@ function blitWorldCache(cache,scale){
 
 /* Frustum culling simples: fora da viewport (+80px de margem) a entidade
    nem entra no canvas — evita chamadas de desenho fora da tela. */
-function inView(x,y,m){ const mm=(typeof m==='number')?m:80; return x>=cam.x-mm && x<=cam.x+W+mm && y>=cam.y-mm && y<=cam.y+H+mm; }
+function inView(x,y,m){ const mm=(typeof m==='number')?m:80; return x>=game.cam.x-mm && x<=game.cam.x+game.W+mm && y>=game.cam.y-mm && y<=game.cam.y+game.H+mm; }
 
 /* ============ SETUP PIXI ============
    Sem ticker do Pixi e sem canvas próprio: o Application usa o canvas
@@ -242,10 +244,10 @@ function ensurePixi(){
     if(oldCv && oldCv.parentNode) oldCv.parentNode.replaceChild(fresh,oldCv);
     else document.getElementById('stage').appendChild(fresh);
     gameCv=fresh;
-    globalThis.cv=fresh; // quem lê o global passa a ver o canvas WebGL
+    game.cv=fresh; // quem lê o global passa a ver o canvas WebGL
     fresh.addEventListener('contextmenu',e=>e.preventDefault());
     app=new PIXI.Application();
-    app.init({canvas:fresh, width:W, height:H, resolution:DPR, autoDensity:true,
+    app.init({canvas:fresh, width:game.W, height:game.H, resolution:game.DPR, autoDensity:true,
       backgroundAlpha:0, antialias:true, powerPreference:'high-performance', preference:'webgl'})
     .then(()=>{ try{ createScene(); appReady=true; if(worldTexDirty) syncWorldTextures(); }catch(err){ appInitFailed=true; console.error('[pixi] createScene falhou',err); } })
     .catch(err=>{ appInitFailed=true; console.error('[pixi] init falhou',err); });
@@ -259,15 +261,15 @@ function ensurePixi(){
 let lastW=0, lastH=0, lastDPR=0;
 function syncSize(){
   if(!appReady) return;
-  if(lastW!==W || lastH!==H || lastDPR!==DPR){
-    if(lastDPR!==DPR){ try{ app.renderer.resolution=DPR; }catch(e){} }
-    app.renderer.resize(W,H,DPR);
-    lastW=W; lastH=H; lastDPR=DPR;
+  if(lastW!==game.W || lastH!==game.H || lastDPR!==game.DPR){
+    if(lastDPR!==game.DPR){ try{ app.renderer.resolution=game.DPR; }catch(e){} }
+    app.renderer.resize(game.W,game.H,game.DPR);
+    lastW=game.W; lastH=game.H; lastDPR=game.DPR;
   }
-  if(!darkRT || darkRT.width!==W || darkRT.height!==H){
+  if(!darkRT || darkRT.width!==game.W || darkRT.height!==game.H){
     if(darkRT) darkRT.destroy(true);
-    darkRT=PIXI.RenderTexture.create({width:W,height:H,resolution:1});
-    darkSpr.texture=darkRT; darkSpr.width=W; darkSpr.height=H;
+    darkRT=PIXI.RenderTexture.create({width:game.W,height:game.H,resolution:1});
+    darkSpr.texture=darkRT; darkSpr.width=game.W; darkSpr.height=game.H;
   }
 }
 
@@ -296,7 +298,7 @@ function bakeCanvas(w,h,fn){
 /* Caminho arredondado num contexto 2d qualquer (o roundRect público
    continua desenhando no ctx global, como antes). */
 function rrPath(g,x,y,w,h,r){ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }
-function roundRect(x,y,w,h,r){ rrPath(ctx,x,y,w,h,r); }
+function roundRect(x,y,w,h,r){ rrPath(game.ctx,x,y,w,h,r); }
 function mkText(str,size,weight,fill,family){
   const t=new PIXI.Text({text:str||'', style:{fontFamily:family||'"Chakra Petch", Inter, sans-serif', fontSize:size, fontWeight:String(weight||'700'), fill:fill||'#ffffff', align:'center'}});
   t.anchor.set(.5); return t;
@@ -375,7 +377,7 @@ function paintBotBody(g,bkind,skin,vr,dead){
   g.fillStyle=dead?'#374151':skin[1];
   if(bkind==='sniper'){ g.beginPath(); g.ellipse(0,0,Math.max(3,vr*1.02),Math.max(3,vr*.6),0,0,TAU); g.fill(); }
   else { g.beginPath(); g.arc(-1,0,Math.max(3,vr-4.5),0,TAU); g.fill(); }
-  if(!dead){ g.strokeStyle=settings.colorblind?KIND_OUTLINE_CB[bkind]:KIND_OUTLINE[bkind]; g.lineWidth=3; g.beginPath(); g.arc(0,0,vr,0,TAU); g.stroke(); }
+  if(!dead){ g.strokeStyle=game.settings.colorblind?KIND_OUTLINE_CB[bkind]:KIND_OUTLINE[bkind]; g.lineWidth=3; g.beginPath(); g.arc(0,0,vr,0,TAU); g.stroke(); }
   g.strokeStyle='rgba(255,255,255,.14)'; g.lineWidth=1.2; g.beginPath(); g.arc(-1,0,Math.max(2,vr-8),0,TAU); g.stroke();
   if(!dead && bkind==='rush'){ g.strokeStyle='rgba(255,220,120,1)'; g.lineWidth=2.8; g.beginPath(); g.moveTo(-vr*.5,-vr*.45); g.lineTo(vr*.35,vr*.45); g.moveTo(-vr*.15,-vr*.6); g.lineTo(vr*.7,vr*.3); g.stroke(); }
   if(!dead && bkind==='tank'){ g.strokeStyle='rgba(255,255,255,.65)'; g.lineWidth=2.2; g.strokeRect(-vr*.45,-vr*.8,vr*.9,vr*1.6); }
@@ -388,7 +390,7 @@ function paintBotHead(g,skin,dead){
 }
 const botBodyTexCache={}, botHeadTexCache={};
 function botBodyTexture(bkind,variant,vr,dead){
-  const key=bkind+'|'+variant+'|'+Math.round(vr)+'|'+(dead?'d':'a')+'|'+(settings.colorblind?'cb':'n');
+  const key=bkind+'|'+variant+'|'+Math.round(vr)+'|'+(dead?'d':'a')+'|'+(game.settings.colorblind?'cb':'n');
   let tex=botBodyTexCache[key];
   if(tex) return tex;
   const skin=BOT_SKINS[variant%BOT_SKINS.length];
@@ -478,8 +480,8 @@ function createScene(){
   steamLayer=new PIXI.Container(); worldLayer.addChild(steamLayer);
   reticleG=new PIXI.Graphics(); worldLayer.addChild(reticleG);
 
-  darkRT=PIXI.RenderTexture.create({width:W,height:H,resolution:1});
-  darkSpr=new PIXI.Sprite(darkRT); darkSpr.width=W; darkSpr.height=H; stage.addChild(darkSpr);
+  darkRT=PIXI.RenderTexture.create({width:game.W,height:game.H,resolution:1});
+  darkSpr=new PIXI.Sprite(darkRT); darkSpr.width=game.W; darkSpr.height=game.H; stage.addChild(darkSpr);
   darkScene=new PIXI.Container();
   darkBgG=new PIXI.Graphics(); darkScene.addChild(darkBgG);
   const soft=getSoftTex();
@@ -621,7 +623,7 @@ function draw(){
   if(fallbackActive){
     // canvas 2d: re-sincroniza o tamanho se a viewport mudou (resize()
     // de dados.js escreve no canvas original restaurado)
-    try{ if(origCv && (origCv.width!==Math.round(W*DPR) || origCv.height!==Math.round(H*DPR))) resize(); }catch(e){}
+    try{ if(origCv && (origCv.width!==Math.round(game.W*game.DPR) || origCv.height!==Math.round(game.H*game.DPR))) resize(); }catch(e){}
     Renderer2D.draw();
     return;
   }
@@ -637,15 +639,15 @@ function draw(){
   ensurePixi();
   syncSize();
   if(worldTexDirty) syncWorldTextures();
-  const shx=rand(-cam.shake,cam.shake), shy=rand(-cam.shake,cam.shake);
-  const ox=-cam.x+shx, oy=-cam.y+shy;
+  const shx=rand(-game.cam.shake,game.cam.shake), shy=rand(-game.cam.shake,game.cam.shake);
+  const ox=-game.cam.x+shx, oy=-game.cam.y+shy;
   worldLayer.position.set(ox,oy);
   memLayer.position.set(ox,oy);
   // cenário estático (chão, detalhes, grade, paredes e coberturas):
   // Sprite da textura rasterizada 1x por missão — nada de redesenhar
   // o piso e as paredes primitiva por primitiva por frame.
   if(worldTex){ worldSpr.visible=true; worldBgG.clear(); }
-  else { worldSpr.visible=false; worldBgG.clear(); worldBgG.fill({color:hexToNum(mapTheme().floor),alpha:colorAlpha(mapTheme().floor)}); worldBgG.rect(cam.x-40,cam.y-40,W+80,H+80); }
+  else { worldSpr.visible=false; worldBgG.clear(); worldBgG.fill({color:hexToNum(mapTheme().floor),alpha:colorAlpha(mapTheme().floor)}); worldBgG.rect(game.cam.x-40,game.cam.y-40,game.W+80,game.H+80); }
   updateRipples();
   updateLoot();
   updateProps();
@@ -656,13 +658,13 @@ function draw(){
   updateHostage();
   updateLockedDoor();
   for(const bc of botPoolList) bc.used=false;
-  for(const b of bots){ if(!inView(b.x,b.y)) continue; drawAgent(b,b.dead); }
+  for(const b of game.bots){ if(!inView(b.x,b.y)) continue; drawAgent(b,b.dead); }
   for(let i=botPoolList.length-1;i>=0;i--){ const bc=botPoolList[i]; if(!bc.used) bc.c.visible=false; }
   if(botPool.size>64){ // limpeza: containers órfãos de missões antigas
     for(let i=botPoolList.length-1;i>=0;i--){ const bc=botPoolList[i]; if(!bc.used){ botsLayer.removeChild(bc.c); bc.c.destroy({children:true}); botPoolList.splice(i,1); } }
     for(const [b,bc] of botPool){ if(!botPoolList.includes(bc)) botPool.delete(b); }
   }
-  if(player) drawPlayer(); else { playerC.c.visible=false; reticleG.clear(); }
+  if(game.player) drawPlayer(); else { playerC.c.visible=false; reticleG.clear(); }
   updateTarget();
   updateGrenades();
   updateBullets();
@@ -679,14 +681,14 @@ function draw(){
 }
 function updateRipples(){
   const g=ripplesG; g.clear();
-  for(const r of footstepRipples){
+  for(const r of game.footstepRipples){
     const a=clamp(r.ttl/r.max,0,1)*.4;
     g.stroke({width:2,color:0x7dd7f5,alpha:a}); g.circle(r.x,r.y,r.r); g.stroke();
   }
 }
 function updateLoot(){
   let i=0;
-  for(const c of lootCrates){
+  for(const c of game.lootCrates){
     if(!inView(c.x,c.y)) continue;
     const it=poolGet(lootPool,i++,makeLootItem);
     const bobY=c.opened?0:Math.sin(c.bob)*2.5;
@@ -711,9 +713,9 @@ function updateLoot(){
   poolHideFrom(lootPool,i,'c');
 }
 function updateProps(){
-  if(typeof mapProps==='undefined'){ poolHideFrom(propsPool,0,'c'); return; }
+  if(typeof game.mapProps==='undefined'){ poolHideFrom(propsPool,0,'c'); return; }
   let i=0;
-  for(const p of mapProps){
+  for(const p of game.mapProps){
     if(!inView(p.x,p.y)) continue;
     const it=poolGet(propsPool,i++,makePropItem);
     it.c.visible=true; it.c.position.set(p.x,p.y);
@@ -738,18 +740,18 @@ function updateProps(){
 }
 function updateExtract(){
   const ex=extractC;
-  if(!extract){ ex.c.visible=false; return; }
+  if(!game.extract){ ex.c.visible=false; return; }
   const pulse=1+Math.sin(performance.now()/300)*.06;
-  ex.c.visible=true; ex.c.position.set(extract.x,extract.y);
+  ex.c.visible=true; ex.c.position.set(game.extract.x,game.extract.y);
   const g=ex.g; g.clear();
-  g.stroke({width:3,color:0x2ee06f}); g.circle(0,0,extract.r*pulse); g.stroke();
-  g.fill({color:0x2ee06f,alpha:.12}); g.circle(0,0,extract.r*pulse); g.fill();
+  g.stroke({width:3,color:0x2ee06f}); g.circle(0,0,game.extract.r*pulse); g.stroke();
+  g.fill({color:0x2ee06f,alpha:.12}); g.circle(0,0,game.extract.r*pulse); g.fill();
   ex.t1.visible=true;
-  ex.t2.visible=true; ex.t2.position.set(0,extract.r+18);
+  ex.t2.visible=true; ex.t2.position.set(0,game.extract.r+18);
 }
 function updatePickups(){
   let i=0;
-  for(const p of pickups){
+  for(const p of game.pickups){
     if(!inView(p.x,p.y)) continue;
     const it=poolGet(pickupsPool,i++,makePickupItem);
     const bobY=Math.sin(p.bob)*3;
@@ -780,26 +782,26 @@ function updatePickups(){
 }
 function updateDefend(){
   const dc=defendC;
-  if(!(defendPoint && gameMode==='campaign')){ dc.c.visible=false; return; }
-  const dp=defendPoint, pulse=1+Math.sin(performance.now()/280)*.05;
+  if(!(game.defendPoint && game.gameMode==='campaign')){ dc.c.visible=false; return; }
+  const dp=game.defendPoint, pulse=1+Math.sin(performance.now()/280)*.05;
   dc.c.visible=true; dc.c.position.set(dp.x,dp.y);
-  const col=missionPhase==='extract'?'#2ee06f':'#ffb020';
+  const col=game.missionPhase==='extract'?'#2ee06f':'#ffb020';
   const g=dc.g; g.clear();
   g.stroke({width:2.5,color:hexToNum(col)}); g.circle(0,0,dp.r*pulse); g.stroke();
   g.fill({color:0xffb020,alpha:.10}); g.circle(0,0,dp.r*pulse); g.fill();
   g.fill({color:0x1c2a3f}); g.roundRect(-17,-17,34,34,7); g.fill();
   g.stroke({width:1.6,color:0x3d5a80}); g.roundRect(-17,-17,34,34,7); g.stroke();
-  setText(dc.t1,'⌖',true); dc.t1.style.fill=missionPhase==='extract'?'#2ee06f':'#22d3ee';
-  setText(dc.t2,missionPhase==='extract'?'SALVO':'TERMINAL',true); dc.t2.position.set(0,dp.r+15);
+  setText(dc.t1,'⌖',true); dc.t1.style.fill=game.missionPhase==='extract'?'#2ee06f':'#22d3ee';
+  setText(dc.t2,game.missionPhase==='extract'?'SALVO':'TERMINAL',true); dc.t2.position.set(0,dp.r+15);
   const hpG=dc.hpG; hpG.clear();
   hpG.fill({color:0x000000,alpha:.65}); hpG.rect(-30,-dp.r-14,60,6); hpG.fill();
   hpG.fill({color:hexToNum(dp.hp/dp.maxhp>.35?'#ffb020':'#ff3b4e')}); hpG.rect(-30,-dp.r-14,60*clamp(dp.hp/dp.maxhp,0,1),6); hpG.fill();
-  if(missionPhase==='clear'){ setText(dc.timer,Math.max(0,Math.ceil(defendTimer))+'s',true); dc.timer.position.set(0,-dp.r-20); }
+  if(game.missionPhase==='clear'){ setText(dc.timer,Math.max(0,Math.ceil(game.defendTimer))+'s',true); dc.timer.position.set(0,-dp.r-20); }
   else dc.timer.visible=false;
 }
 function updateCollect(){
   let i=0;
-  for(const ci of collectItems){
+  for(const ci of game.collectItems){
     if(ci.taken) continue; if(!inView(ci.x,ci.y)) continue;
     const it=poolGet(collectPool,i++,makeCollectItem);
     const bobY=Math.sin(ci.bob)*3;
@@ -814,8 +816,8 @@ function updateCollect(){
 }
 function updateHostage(){
   const hc=hostageC;
-  if(!hostage){ hc.c.visible=false; return; }
-  const hg=hostage;
+  if(!game.hostage){ hc.c.visible=false; return; }
+  const hg=game.hostage;
   hc.c.visible=true; hc.c.position.set(hg.x,hg.y);
   hc.rotC.rotation=hg.rescued?hg.angle:0;
   const g=hc.g; g.clear();
@@ -836,8 +838,8 @@ function updateHostage(){
 }
 function updateLockedDoor(){
   const lc=lockedC;
-  if(!(typeof lockedRoom!=='undefined' && lockedRoom && !lockedRoom.opened)){ lc.c.visible=false; return; }
-  const d=lockedRoom.door;
+  if(!(typeof game.lockedRoom!=='undefined' && game.lockedRoom && !game.lockedRoom.opened)){ lc.c.visible=false; return; }
+  const d=game.lockedRoom.door;
   lc.c.visible=true; lc.c.position.set(d.x+d.w/2,d.y+d.h/2);
   const g=lc.g; g.clear();
   g.fill({color:0x2a1f08}); g.rect(-d.w/2,-d.h/2,d.w,d.h); g.fill();
@@ -846,9 +848,9 @@ function updateLockedDoor(){
 }
 function updateTarget(){
   const g=targetG; g.clear();
-  if(!(player && player.autoTarget && !player.autoTarget.dead)) return;
-  const t=player.autoTarget, rr=t.r+9, c=8, pulse=Math.sin(performance.now()/90)*1.5;
-  g.stroke({width:2.4,color:hexToNum(settings.colorblind?'#ffb020':'#ff3b4e'),alpha:.95});
+  if(!(game.player && game.player.autoTarget && !game.player.autoTarget.dead)) return;
+  const t=game.player.autoTarget, rr=t.r+9, c=8, pulse=Math.sin(performance.now()/90)*1.5;
+  g.stroke({width:2.4,color:hexToNum(game.settings.colorblind?'#ffb020':'#ff3b4e'),alpha:.95});
   for(const [sx,sy] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
     g.moveTo(t.x+sx*(rr+pulse), t.y+sy*(rr+pulse)-sy*c);
     g.lineTo(t.x+sx*(rr+pulse), t.y+sy*(rr+pulse));
@@ -858,7 +860,7 @@ function updateTarget(){
 }
 function updateGrenades(){
   const g=grenadeG; g.clear();
-  for(const gr of grenades){
+  for(const gr of game.grenades){
     if(!inView(gr.x,gr.y)) continue;
     const blink=gr.fuse<260?(Math.sin(performance.now()/40)>0?'#ff3b4e':'#ffb020'):'#ffb020';
     g.fill({color:0x1f2937}); g.circle(gr.x,gr.y,7); g.fill();
@@ -868,14 +870,14 @@ function updateGrenades(){
 }
 function updateBullets(){
   const g=bulletG; g.clear();
-  for(const bl of bullets){
+  for(const bl of game.bullets){
     g.fill({color:0xffe9a8}); g.circle(bl.x,bl.y,1.7); g.fill();
     g.stroke({width:1,color:0xffc83c,alpha:.35}); g.moveTo(bl.x,bl.y); g.lineTo(bl.x-bl.vx*.016,bl.y-bl.vy*.016); g.stroke();
   }
 }
 function updateTracers(){
   const g=tracerG; g.clear();
-  for(const t of tracers){
+  for(const t of game.tracers){
     const a=clamp(t.ttl/t.max,0,1);
     g.stroke({width:2,color:t.from==='p'?0xffe9a8:0xff8a96,alpha:a*.9});
     g.moveTo(t.x-t.vx*.05, t.y-t.vy*.05); g.lineTo(t.x,t.y); g.stroke();
@@ -883,14 +885,14 @@ function updateTracers(){
 }
 function updateRadiusFx(){
   const g=radiusG; g.clear();
-  for(const rf of radiusFx){
+  for(const rf of game.radiusFx){
     if(rf.type==='emp'){
       const pr=1-clamp(rf.ttl/rf.max,0,1), fa=(1-pr)*.9;
       g.stroke({width:2.5,color:0x22d3ee,alpha:fa}); g.circle(rf.x,rf.y,rf.r*(.3+.7*pr)); g.stroke();
       g.stroke({width:2.5,color:0xc084fc,alpha:fa*.8}); g.circle(rf.x,rf.y,rf.r*(.15+.7*pr)); g.stroke();
       g.fill({color:0x22d3ee,alpha:fa*.06}); g.circle(rf.x,rf.y,rf.r*(.3+.7*pr)); g.fill();
       let arcs=0;
-      for(const b of bots){
+      for(const b of game.bots){
         if(arcs>=6) break;
         if(b.dead || !(b.stunT>0)) continue;
         if(Math.hypot(b.x-rf.x,b.y-rf.y)>rf.r+40) continue;
@@ -920,14 +922,14 @@ function updateRadiusFx(){
 }
 function updateParts(){
   const g=partG; g.clear();
-  for(const p of parts){
+  for(const p of game.parts){
     g.fill({color:hexToNum(p.color),alpha:clamp(p.ttl/p.max,0,1)});
     g.rect(p.x-p.size/2,p.y-p.size/2,p.size,p.size); g.fill();
   }
 }
 function updateFloaters(){
   let i=0;
-  for(const f of floaters){
+  for(const f of game.floaters){
     const t=poolGet(floaterPool,i++,makeFloater);
     t.visible=true; t.position.set(f.x,f.y); t.alpha=clamp(f.ttl/900,0,1);
     if(t.text!==f.txt) t.text=f.txt;
@@ -936,9 +938,9 @@ function updateFloaters(){
   poolHideFrom(floaterPool,i);
 }
 function updateSteam(){
-  if(typeof steamClouds==='undefined'){ poolHideFrom(steamPool,0,'c'); return; }
+  if(typeof game.steamClouds==='undefined'){ poolHideFrom(steamPool,0,'c'); return; }
   let i=0;
-  for(const c of steamClouds){
+  for(const c of game.steamClouds){
     const it=poolGet(steamPool,i++,makeSteamItem);
     const fade=clamp(c.ttl/1400,0,1), a=.88*Math.min(1,fade+0.25);
     it.c.visible=true; it.c.position.set(c.x,c.y);
@@ -972,7 +974,7 @@ function drawAgent(b,dead){
   const skin=BOT_SKINS[b.variant%BOT_SKINS.length];
   const bkind=botKindOf(b);
   const vr=botVrOf(b,bkind);
-  const bodyKey=bkind+'|'+b.variant+'|'+Math.round(vr)+'|'+(dead?'d':'a')+'|'+(settings.colorblind?'cb':'n');
+  const bodyKey=bkind+'|'+b.variant+'|'+Math.round(vr)+'|'+(dead?'d':'a')+'|'+(game.settings.colorblind?'cb':'n');
   if(bc.bodyKey!==bodyKey){
     bc.bodySpr.texture=botBodyTexture(bkind,b.variant,vr,dead);
     bc.headSpr.texture=botHeadTexture(b.variant,dead);
@@ -1004,17 +1006,17 @@ function drawAgent(b,dead){
   const hp=bc.hpG; hp.clear();
   if(!dead && b.hp<b.maxhp){
     hp.fill({color:0x000000,alpha:.6}); hp.rect(-16,-26,32,4); hp.fill();
-    hp.fill({color:hexToNum(settings.colorblind?'#fbbf24':'#ff3b4e')}); hp.rect(-16,-26,32*clamp(b.hp/b.maxhp,0,1),4); hp.fill();
+    hp.fill({color:hexToNum(game.settings.colorblind?'#fbbf24':'#ff3b4e')}); hp.rect(-16,-26,32*clamp(b.hp/b.maxhp,0,1),4); hp.fill();
   }
   const mk=bc.markerG; mk.clear();
   if(!dead){
-    mk.stroke({width:2.6,color:hexToNum(settings.colorblind?KIND_OUTLINE_CB[bkind]:KIND_OUTLINE[bkind])});
+    mk.stroke({width:2.6,color:hexToNum(game.settings.colorblind?KIND_OUTLINE_CB[bkind]:KIND_OUTLINE[bkind])});
     if(bkind==='tank'){ mk.rect(-7,-47,14,14); }
     else if(bkind==='sniper'){ mk.poly([0,-48, 8,-33, -8,-33],true); }
     else if(bkind==='rush'){ mk.moveTo(-8,-45); mk.lineTo(0,-39); mk.lineTo(8,-45); mk.moveTo(-8,-38); mk.lineTo(0,-32); mk.lineTo(8,-38); }
     else { mk.poly([0,-48, 7,-40, 0,-32, -7,-40],true); }
     mk.stroke();
-    if(b.state==='engage'){ setText(bc.stateTxt,'!',true); bc.stateTxt.style.fill=settings.colorblind?'#fbbf24':'#ff3b4e'; }
+    if(b.state==='engage'){ setText(bc.stateTxt,'!',true); bc.stateTxt.style.fill=game.settings.colorblind?'#fbbf24':'#ff3b4e'; }
     else if(b.state==='alert'){ setText(bc.stateTxt,'?',true); bc.stateTxt.style.fill='#ffb020'; }
     else bc.stateTxt.visible=false;
     if(b.keycard){
@@ -1063,11 +1065,11 @@ function updateBoss(bc,b){
   else bc.stunTxt.visible=false;
   const hp=bc.bossHpG; hp.clear();
   hp.fill({color:0x000000,alpha:.65}); hp.rect(-30,-36,60,6); hp.fill();
-  hp.fill({color:hexToNum(settings.colorblind?'#fbbf24':'#ff3b4e')}); hp.rect(-30,-36,60*clamp(b.hp/b.maxhp,0,1),6); hp.fill(); // barra de HP do boss em campo: âmbar no modo daltônico (a de bot comum já tinha)
+  hp.fill({color:hexToNum(game.settings.colorblind?'#fbbf24':'#ff3b4e')}); hp.rect(-30,-36,60*clamp(b.hp/b.maxhp,0,1),6); hp.fill(); // barra de HP do boss em campo: âmbar no modo daltônico (a de bot comum já tinha)
 }
 function drawPlayer(){
-  if(!appReady || !player) return;
-  const p=player, hpal=effectiveHeroPalette(p.hero||selectedHero);
+  if(!appReady || !game.player) return;
+  const p=game.player, hpal=effectiveHeroPalette(p.hero||game.selectedHero);
   /* Rastro cinético da Flecha: as imagens-fantasma ficam ATRÁS do corpo,
      desenhadas antes de qualquer coisa do jogador. */
   drawAfterimages();
@@ -1078,7 +1080,7 @@ function drawPlayer(){
   const ad=pc.adrenG; ad.clear();
   if(p.adrenT>0){ ad.stroke({width:2,color:0x2ee06f,alpha:.7}); ad.circle(0,0,p.r+6+Math.sin(performance.now()/90)*2); ad.stroke(); }
   const pr=pc.protG; pr.clear();
-  if(spawnProt>0){ pr.stroke({width:2,color:0x22d3ee,alpha:.7}); pr.circle(0,0,p.r+7+Math.sin(performance.now()/120)*2); pr.stroke(); }
+  if(game.spawnProt>0){ pr.stroke({width:2,color:0x22d3ee,alpha:.7}); pr.circle(0,0,p.r+7+Math.sin(performance.now()/120)*2); pr.stroke(); }
   pc.rotC.rotation=p.angle+(p.rollT>0?p.rollT*18:0);
   pc.rotC.alpha=p.rollT>0?.92:1;
   const step=Math.sin(p.stepPhase||0)*3.2;
@@ -1088,7 +1090,7 @@ function drawPlayer(){
   // assado (96x96, raio pal.r) é escalado para o raio em campo (vr)
   const vr=p.r*((hpal.r||34)/34);
   const sc=vr/(hpal.r||34);
-  const _ht=heroTexture(p.hero||selectedHero); if(_ht) pc.bodySpr.texture=_ht;
+  const _ht=heroTexture(p.hero||game.selectedHero); if(_ht) pc.bodySpr.texture=_ht;
   pc.bodySpr.scale.set(sc);
   const am=pc.armorG; am.clear();
   if(p.armor>0){ am.stroke({width:2,color:0x22d3ee,alpha:.75}); am.arc(0,0,vr-1.5,-.7,.7); am.stroke(); }
@@ -1125,10 +1127,10 @@ function drawPlayer(){
   // retícula (mesma posição do original: coordenadas de tela tratadas
   // como mundo — o comportamento é idêntico ao Canvas 2D)
   const rt=reticleG; rt.clear();
-  if(!isTouch){
-    const mx=mouse.x,my=mouse.y;
+  if(!game.isTouch){
+    const mx=game.mouse.x,my=game.mouse.y;
     rt.stroke({width:1.6,color:hexToNum(p.autoTarget?'#ff3b4e':'#ffffff'),alpha:p.autoTarget?.95:.85});
-    rt.circle(mx,my,player.aiming?7:11); rt.stroke();
+    rt.circle(mx,my,game.player.aiming?7:11); rt.stroke();
     rt.moveTo(mx,my-16); rt.lineTo(mx,my-6); rt.moveTo(mx,my+6); rt.lineTo(mx,my+16);
     rt.moveTo(mx-16,my); rt.lineTo(mx-6,my); rt.moveTo(mx+6,my); rt.lineTo(mx+16,my); rt.stroke();
   }
@@ -1139,17 +1141,17 @@ function drawPlayer(){
    por frame). O brilho ciano por baixo do fantasma é o que tinge a
    silhueta de azul-ciano sem precisar retintar o sprite. */
 function drawAfterimages(){
-  if(!player || player.hero!=='flecha' || typeof afterimages==='undefined') return;
+  if(!game.player || game.player.hero!=='flecha' || typeof game.afterimages==='undefined') return;
   const pal=effectiveHeroPalette('flecha');
-  const vr=player.r*((pal.r||34)/34), sc=vr/(pal.r||34);
+  const vr=game.player.r*((pal.r||34)/34), sc=vr/(pal.r||34);
   const tex=heroTexture('flecha'); if(!tex) return; // Pixi ainda não carregou: sem fantasmas neste frame
   for(let i=0;i<afterPool.length;i++){
-    const slot=afterPool[i], s=afterimages[i];
+    const slot=afterPool[i], s=game.afterimages[i];
     if(!s || s.ttl<=0){ slot.c.visible=false; continue; }
     const a=clamp(s.ttl/s.max,0,1)*.25;
     slot.c.visible=true; slot.c.position.set(s.x,s.y); slot.c.rotation=s.angle;
     const g=slot.glow; g.clear();
-    g.fill({color:0x22d3ee,alpha:a}); g.ellipse(0,0,player.r*1.15,player.r*.85); g.fill();
+    g.fill({color:0x22d3ee,alpha:a}); g.ellipse(0,0,game.player.r*1.15,game.player.r*.85); g.fill();
     slot.spr.texture=tex; slot.spr.scale.set(sc); slot.spr.alpha=a;
   }
 }
@@ -1209,10 +1211,10 @@ function drawConeSprite(g2,spr,sx,sy,range,angle){
    gradiente radial de antes — só que na GPU, sem gradiente por frame. */
 function drawDarkness(shx,shy){
   if(!appReady) return;
-  const ox=-cam.x+shx, oy=-cam.y+shy;
+  const ox=-game.cam.x+shx, oy=-game.cam.y+shy;
   const bg=darkBgG; bg.clear();
   bg.fill({color:0x020307, alpha: hasModifier('dark') ? 0.988 : 0.965});
-  bg.rect(0,0,W,H); bg.fill();
+  bg.rect(0,0,game.W,game.H); bg.fill();
   let ei=0;
   const erase=(x,y,r,a)=>{
     const s=darkErasePool[ei++]; if(!s) return;
@@ -1225,37 +1227,37 @@ function drawDarkness(shx,shy){
     s.visible=true; s.position.set(x,y); s.rotation=angle; s.scale.set(2);
   };
   // visão ao redor do jogador (curta, em todas as direções)
-  if(player){
-    erase(player.x+ox,player.y+oy,hasModifier('dark')?62:86,.96);
+  if(game.player){
+    erase(game.player.x+ox,game.player.y+oy,hasModifier('dark')?62:86,.96);
     // cone de tiro do jogador — forma e alcance da arma equipada
     const pc=playerCone();
-    eraseCone(player.x+ox,player.y+oy,pc.range,pc.half,player.angle,1);
+    eraseCone(game.player.x+ox,game.player.y+oy,pc.range,pc.half,game.player.angle,1);
   }
   // cones de tiro dos bots — cada um com a forma da arma dele
-  for(const b of bots){ if(b.dead)continue;
+  for(const b of game.bots){ if(b.dead)continue;
     if(b.isBoss && b.cloakT>0){ erase(b.x+ox,b.y+oy,34,.35); continue; } // Fantasma camuflada quase some no escuro
     erase(b.x+ox,b.y+oy,b.isBoss?74:58,.85);
     const bc=(typeof botCone==='function')?botCone(b):coneFor(b.weapon,false); // disjuntor desligado encolhe o cone visível do bot
     eraseCone(b.x+ox,b.y+oy,bc.range,bc.half,b.angle,.92);
   }
   // clarões e brilhos
-  for(const f of flashes){ const s=f.r*(f.ttl/f.max); erase(f.x+ox,f.y+oy,s,.95); }
-  for(const p of pickups) erase(p.x+ox,p.y+oy,40,.55);
-  if(extract) erase(extract.x+ox,extract.y+oy,120,.8);
-  if(hostage) erase(hostage.x+ox,hostage.y+oy,52,.6);
-  if(defendPoint) erase(defendPoint.x+ox,defendPoint.y+oy,95,.75);
-  for(const ci2 of collectItems){ if(!ci2.taken) erase(ci2.x+ox,ci2.y+oy,46,.6); }
-  for(const c of (typeof lootCrates!=='undefined'?lootCrates:[])){ if(!c.opened) erase(c.x+ox,c.y+oy,52,.62); }
+  for(const f of game.flashes){ const s=f.r*(f.ttl/f.max); erase(f.x+ox,f.y+oy,s,.95); }
+  for(const p of game.pickups) erase(p.x+ox,p.y+oy,40,.55);
+  if(game.extract) erase(game.extract.x+ox,game.extract.y+oy,120,.8);
+  if(game.hostage) erase(game.hostage.x+ox,game.hostage.y+oy,52,.6);
+  if(game.defendPoint) erase(game.defendPoint.x+ox,game.defendPoint.y+oy,95,.75);
+  for(const ci2 of game.collectItems){ if(!ci2.taken) erase(ci2.x+ox,ci2.y+oy,46,.6); }
+  for(const c of (typeof game.lootCrates!=='undefined'?game.lootCrates:[])){ if(!c.opened) erase(c.x+ox,c.y+oy,52,.62); }
   // painéis táticos têm uma luzinha própria: dá para achar o disjuntor e
   // a tubulação no escuro sem revelar mais nada ao redor
-  for(const p of (typeof mapProps!=='undefined'?mapProps:[])){ erase(p.x+ox,p.y+oy,p.type==='breaker'?44:36,.6); }
+  for(const p of (typeof game.mapProps!=='undefined'?game.mapProps:[])){ erase(p.x+ox,p.y+oy,p.type==='breaker'?44:36,.6); }
   // A porta trancada também tem uma luzinha própria: dá para achar a
   // sala no escuro sem revelar o que tem dentro.
-  if(typeof lockedRoom!=='undefined' && lockedRoom && !lockedRoom.opened){ const d=lockedRoom.door; erase(d.x+d.w/2+ox,d.y+d.h/2+oy,64,.6); }
+  if(typeof game.lockedRoom!=='undefined' && game.lockedRoom && !game.lockedRoom.opened){ const d=game.lockedRoom.door; erase(d.x+d.w/2+ox,d.y+d.h/2+oy,64,.6); }
   // Rua à Noite: postes acesos criam bolsões de luz fixos no mapa
-  if(currentMapId==='rua'){ for(let lx=420; lx<WORLD.w; lx+=760) for(let ly=300; ly<WORLD.h; ly+=620){ erase(lx+ox,ly+oy,120,.5); } }
+  if(game.currentMapId==='rua'){ for(let lx=420; lx<game.WORLD.w; lx+=760) for(let ly=300; ly<game.WORLD.h; ly+=620){ erase(lx+ox,ly+oy,120,.5); } }
   // Laboratório: luz fria fraca no corredor central
-  if(currentMapId==='lab'){ erase(WORLD.w/2+ox,WORLD.h/2+oy,170,.28); }
+  if(game.currentMapId==='lab'){ erase(game.WORLD.w/2+ox,game.WORLD.h/2+oy,170,.28); }
   for(let i=ei;i<darkErasePool.length;i++) darkErasePool[i].visible=false;
   for(let i=ci;i<darkConePool.length;i++) darkConePool[i].visible=false;
   app.renderer.render(darkScene,{renderTexture:darkRT, clear:true});
@@ -1274,20 +1276,20 @@ function drawMemoryOutlines(shx,shy){
 /* Efeitos de tela (DEPOIS da escuridão, como no original): luz do visor
    no escuro, tingimento quente do cone (blend OVERLAY) e laser do boss. */
 function updateScreenFx(ox,oy){
-  if(player && !player.dead && typeof heroVisorColor==='function'){
-    const vc=heroVisorColor(player.hero||selectedHero);
-    const vx=player.x+ox+Math.cos(player.angle)*7, vy=player.y+oy+Math.sin(player.angle)*7;
+  if(game.player && !game.player.dead && typeof heroVisorColor==='function'){
+    const vc=heroVisorColor(game.player.hero||game.selectedHero);
+    const vx=game.player.x+ox+Math.cos(game.player.angle)*7, vy=game.player.y+oy+Math.sin(game.player.angle)*7;
     visorGlowSpr.visible=true; visorGlowSpr.position.set(vx,vy); visorGlowSpr.tint=hexToNum(vc); visorGlowSpr.alpha=.5; visorGlowSpr.scale.set(36/SOFT_SIZE);
     visorDotSpr.visible=true; visorDotSpr.position.set(vx,vy); visorDotSpr.tint=hexToNum(vc); visorDotSpr.alpha=.9; visorDotSpr.scale.set(5.2/SOFT_SIZE);
   } else { visorGlowSpr.visible=false; visorDotSpr.visible=false; }
-  if(player){
+  if(game.player){
     const pc=playerCone();
-    const coneOp=(typeof settings!=='undefined' && typeof settings.coneOpacity==='number')?settings.coneOpacity:.55;
-    const pulse=conePulseT>0?clamp(conePulseT/300,0,1):0; // pulso curto quando um inimigo ENTRA no cone
-    const locked=!!(player.autoTarget && !player.autoTarget.dead);
+    const coneOp=(typeof game.settings!=='undefined' && typeof game.settings.coneOpacity==='number')?game.settings.coneOpacity:.55;
+    const pulse=game.conePulseT>0?clamp(game.conePulseT/300,0,1):0; // pulso curto quando um inimigo ENTRA no cone
+    const locked=!!(game.player.autoTarget && !game.player.autoTarget.dead);
     const baseA=0.02+coneOp*0.07+pulse*0.05+(locked?0.02:0);
     tintSpr.texture=coneTexture(coneSprite(pc.range,pc.half, locked?'255,170,150':'255,205,130', .55));
-    tintSpr.visible=true; tintSpr.position.set(player.x+ox,player.y+oy); tintSpr.rotation=player.angle; tintSpr.scale.set(2);
+    tintSpr.visible=true; tintSpr.position.set(game.player.x+ox,game.player.y+oy); tintSpr.rotation=game.player.angle; tintSpr.scale.set(2);
     tintSpr.alpha=clamp(baseA*1.35,0,.22);
   } else tintSpr.visible=false;
   // LASER DO BOSS SNIPER (Fantasma): desenhado DEPOIS da escuridão
@@ -1295,7 +1297,7 @@ function updateScreenFx(ox,oy){
   // jogador precisa VÊ-LO para rolar no timing certo. Linha fina
   // vermelha pulsante na direção travada, com brilho e ponto na boca.
   const lg=laserG; lg.clear();
-  for(const b of bots){
+  for(const b of game.bots){
     if(b.isBoss && !b.dead && b.laserT>0){
       const a=b.laserAng||b.angle, len=720;
       const lp=.45+Math.sin(performance.now()/60)*.3;
@@ -1328,7 +1330,7 @@ function updateScreenFx(ox,oy){
 let _mmCtx=null;
 function drawMinimap(){
   const cv=document.getElementById('minimap'); if(!cv) return;
-  const show = settings.minimap!==false && state==='play' && player && !player.dead && WORLD && WORLD.w>0 && WORLD.h>0;
+  const show = game.settings.minimap!==false && game.state==='play' && game.player && !game.player.dead && game.WORLD && game.WORLD.w>0 && game.WORLD.h>0;
   if(!show){
     if(cv.style.display!=='none'){ cv.style.display='none'; if(_mmCtx) _mmCtx.clearRect(0,0,cv.width,cv.height); }
     return;
@@ -1336,30 +1338,30 @@ function drawMinimap(){
   if(cv.style.display!=='block') cv.style.display='block';
   if(!_mmCtx) _mmCtx=cv.getContext('2d');
   const g=_mmCtx, S=cv.width, pad=5, now=performance.now();
-  const sc=Math.min((S-pad*2)/WORLD.w,(S-pad*2)/WORLD.h);
-  const ox=(S-WORLD.w*sc)/2, oy=(S-WORLD.h*sc)/2;
+  const sc=Math.min((S-pad*2)/game.WORLD.w,(S-pad*2)/game.WORLD.h);
+  const ox=(S-game.WORLD.w*sc)/2, oy=(S-game.WORLD.h*sc)/2;
   const X=x=>ox+x*sc, Y=y=>oy+y*sc;
   g.clearRect(0,0,S,S);
   g.fillStyle='rgba(5,8,13,.55)'; g.fillRect(0,0,S,S);
   // paredes simplificadas + caixas (só geometria estática, translúcida)
   g.fillStyle='rgba(165,200,235,.5)';
-  for(const w of walls) g.fillRect(X(w.x),Y(w.y),Math.max(1,w.w*sc),Math.max(1,w.h*sc));
+  for(const w of game.walls) g.fillRect(X(w.x),Y(w.y),Math.max(1,w.w*sc),Math.max(1,w.h*sc));
   g.fillStyle='rgba(255,205,105,.28)';
-  for(const c of crates) g.fillRect(X(c.x),Y(c.y),Math.max(1,c.w*sc),Math.max(1,c.h*sc));
+  for(const c of game.crates) g.fillRect(X(c.x),Y(c.y),Math.max(1,c.w*sc),Math.max(1,c.h*sc));
   // objetivo da missão (só o que existe na missão atual)
-  if(hostage && !hostage.rescued){ g.fillStyle='#e07b39'; g.beginPath(); g.arc(X(hostage.x),Y(hostage.y),3.4,0,TAU); g.fill(); }
-  if(defendPoint && missionPhase!=='extract'){ g.strokeStyle='#ffb020'; g.lineWidth=1.6; g.beginPath(); g.arc(X(defendPoint.x),Y(defendPoint.y),4,0,TAU); g.stroke(); }
-  for(const ci of collectItems){ if(ci.taken) continue; g.fillStyle='#ffb020'; g.fillRect(X(ci.x)-2,Y(ci.y)-2,4,4); }
+  if(game.hostage && !game.hostage.rescued){ g.fillStyle='#e07b39'; g.beginPath(); g.arc(X(game.hostage.x),Y(game.hostage.y),3.4,0,TAU); g.fill(); }
+  if(game.defendPoint && game.missionPhase!=='extract'){ g.strokeStyle='#ffb020'; g.lineWidth=1.6; g.beginPath(); g.arc(X(game.defendPoint.x),Y(game.defendPoint.y),4,0,TAU); g.stroke(); }
+  for(const ci of game.collectItems){ if(ci.taken) continue; g.fillStyle='#ffb020'; g.fillRect(X(ci.x)-2,Y(ci.y)-2,4,4); }
   // extração — SÓ quando já existe (objetivo/boss cumprido)
-  if(extract){
+  if(game.extract){
     const pulse=1+Math.sin(now/280)*.12;
     g.strokeStyle='rgba(46,224,111,.95)'; g.lineWidth=2;
-    g.beginPath(); g.arc(X(extract.x),Y(extract.y),5*pulse,0,TAU); g.stroke();
-    g.fillStyle='#2ee06f'; g.beginPath(); g.arc(X(extract.x),Y(extract.y),2.2,0,TAU); g.fill();
+    g.beginPath(); g.arc(X(game.extract.x),Y(game.extract.y),5*pulse,0,TAU); g.stroke();
+    g.fillStyle='#2ee06f'; g.beginPath(); g.arc(X(game.extract.x),Y(game.extract.y),2.2,0,TAU); g.fill();
   }
   // inimigos: só os JÁ VISTOS — marcador com memória curta (~6s)
-  const enemyCol = settings.colorblind ? '#fbbf24' : '#ff3b4e';
-  for(const b of bots){
+  const enemyCol = game.settings.colorblind ? '#fbbf24' : '#ff3b4e';
+  for(const b of game.bots){
     if(b.dead) continue;
     if(typeof enemyInView==='function' && enemyInView(b)) b._mmSeen=now;
     const age=now-(b._mmSeen||0);
@@ -1374,9 +1376,9 @@ function drawMinimap(){
     g.globalAlpha=1;
   }
   // jogador: ponto verde + risca curta na direção da mira
-  const px=X(player.x), py=Y(player.y), pcol= settings.colorblind ? '#38bdf8' : '#2ee06f';
+  const px=X(game.player.x), py=Y(game.player.y), pcol= game.settings.colorblind ? '#38bdf8' : '#2ee06f';
   g.strokeStyle=pcol; g.lineWidth=1.8;
-  g.beginPath(); g.moveTo(px,py); g.lineTo(px+Math.cos(player.angle)*9, py+Math.sin(player.angle)*9); g.stroke();
+  g.beginPath(); g.moveTo(px,py); g.lineTo(px+Math.cos(game.player.angle)*9, py+Math.sin(game.player.angle)*9); g.stroke();
   g.fillStyle=pcol; g.beginPath(); g.arc(px,py,3.4,0,TAU); g.fill();
   g.strokeStyle='rgba(255,255,255,.85)'; g.lineWidth=1; g.beginPath(); g.arc(px,py,3.4,0,TAU); g.stroke();
 }
