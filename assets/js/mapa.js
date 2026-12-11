@@ -189,17 +189,9 @@ function drawWeaponThumb(canvas,key,pal){
 }
 
 /* ============ SALA TRANCADA + KEYCARD ============
-   Uma sala fechada (320x240) nasce num canto livre do mapa
-   procedural, com uma única porta bloqueada. As paredes da sala
-   carregam `locked:true`: o BFS de conectividade nunca as remove
-   (a sala é propositalmente inalcançável por dentro) e o freeSpot
-   nunca gera nada dentro dela (ver jogo.js). A porta é uma parede
-   comum em `walls`, desenhada dourada com 🔒 pelo renderer; ao
-   abater o portador do Keycard, unlockKeycardDoor() remove a porta
-   das paredes, reconstrói o grid espacial e o cache do cenário, e
-   faz aparecer o loot garantido dentro da sala. Se nenhum canto
-   livre existir (mapa muito denso), a sala simplesmente não nasce
-   e o mecanismo fica inativo naquela missão. */
+   Sala fechada num canto livre; paredes locked:true (BFS e
+   freeSpot respeitam); Keycard abre a porta e o loot garantido.
+   Detalhes: docs/decisoes.md. */
 game.lockedRoom=null; // {room:{x,y,w,h}, door:{x,y,w,h}, opened:false}
 function spawnLockedRoom(){
   game.lockedRoom=null;

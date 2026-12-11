@@ -1,34 +1,7 @@
-/* Last Echo — RENDER (render/renderer.js): pipeline de renderização em
-   PixiJS v8 (WebGL). Renderização por GPU; o Canvas 2D original vive
-   em render/renderer2d.js como fallback automático (sem WebGL).
-   Mesma API pública do renderer Canvas 2D (buildWorldCache,
-   blitWorldCache, draw, drawDarkness, drawMemoryOutlines, roundRect,
-   drawAgent, drawPlayer, coneSprite, drawConeSprite, drawMinimap) e
-   mesmas assinaturas — jogo.js / loop.js / telas.js não mudam.
-   O que mudou por dentro:
-   - O chão/paredes continuam rasterizados UMA VEZ por missão no canvas
-     2d (buildWorldCache, código original intacto) e viram Sprite Pixi
-     via PIXI.Texture.from(canvas) — idem para o memoryCache.
-   - Corpos de herói/bot/arma continuam assados em canvas 2d (heroes.js,
-     paintWeapon) e viram texturas de Sprite; só as partes animadas
-     (botas, braços, anéis, textos) são redesenhadas por frame, num
-     Graphics por categoria ou num pool de objetos reutilizados — nada
-     de Sprite/Text/Graphics novo no hot path.
-   - A escuridão + cones deixam de ser o canvas `dark` com
-     destination-out: agora são uma RenderTexture atualizada por frame
-     (retângulo escuro + sprites de cone/blob com blend ERASE) exibida
-     como Sprite sobre o mundo, MAIS luzes com blend ADD/OVERLAY
-     (cone quente, clarão do visor, laser do boss).
-   - drawMinimap() continua idêntica (Canvas 2d no #minimap, HUD).
-   - Sem ticker do Pixi: loop.js continua dono do frame; draw() termina
-     com app.renderer.render(app.stage).
-   DETALHE DO CANVAS: dados.js já chama cv.getContext('2d') no #game na
-   carga — um canvas não pode ter contexto 2d E WebGL ao mesmo tempo.
-   Por isso ensurePixi() TROCA o elemento #game por um canvas novo com
-   o mesmo id, no mesmo lugar dentro de #stage (os listeners de
-   controls.js ficam em #stage, então nada muda para o input; o fundo
-   do menu continua #04060a, igual ao body). É a única forma de usar o
-   canvas #game com WebGL sem tocar em dados.js. */
+/* Last Echo — RENDER (render/renderer.js): pipeline PixiJS v8
+   (WebGL), mesma API pública do renderer Canvas 2D. Porquê e
+   detalhes (troca do canvas #game, RenderTexture da escuridão):
+   docs/decisoes.md. */
 import { game } from '../store.js';
 
 /* Pixi carregado por import dinâmico (render/pixi-loader.js) a
@@ -40,17 +13,9 @@ import * as Renderer2D from './renderer2d.js';
 let PIXI=null; // namespace do Pixi, preenchido em ensurePixi()
 
 /* ============ FALLBACK CANVAS 2D ============
-   O Pixi depende de WebGL. No visualizador de arquivos do celular (e
-   em qualquer WebView sem WebGL) o app.init() rejeita — e, sem fallback,
-   draw() retornava para sempre com a tela preta e só o HUD em DOM por
-   cima (o jogo em si continuava rodando). Por isso o renderer 2D
-   original vive em renderer2d.js e assume automaticamente quando:
-   (a) o init do Pixi falha; (b) o init não completa em ~2,5s de jogo;
-   (c) o render lança exceção; (d) a URL tem ?render=2d (força o 2D).
-   A volta é restaurar o canvas #game ORIGINAL (o ctx 2d de dados.js
-   continua amarrado a ele — resize() e drawMenuBg voltam a funcionar
-   sem tocar em nenhum outro arquivo) e entregar a API pública
-   (draw/buildWorldCache/...) ao renderer 2d via globalThis. */
+   Sem WebGL (ou ?render=2d, ou init lento/exceção), o renderer 2D
+   original assume restaurando o canvas #game original.
+   Detalhes: docs/decisoes.md. */
 let fallbackActive=false, fallbackWaitStart=0;
 let fallbackForced=false;
 try{ fallbackForced=(typeof location!=='undefined' && location.search && location.search.indexOf('render=2d')!==-1); }catch(e){}
@@ -1312,21 +1277,9 @@ function updateScreenFx(ox,oy){
 
 
 /* ============ MINI-MAPA AO VIVO (HUD) ============
-   Canvas pequeno (#minimap) no canto superior esquerdo do HUD,
-   redesenhado no intervalo do HUD (200ms, em updateHUD) — não por
-   frame, para não custar performance. Translúcido (fundo .55 + paredes
-   e marcadores com alpha reduzido) e pointer-events:none (CSS): não
-   atrapalha o jogo nem os controles de toque.
-   Regra de visão — NADA de revelar patrulha: um inimigo só ganha
-   marcador depois que o jogador já o enxergou (enemyInView: dentro do
-   cone, sem parede/vapor no meio). O marcador tem memória curta (~6s
-   após a última vez visto, apagando aos poucos) e some sozinho. A
-   extração só aparece quando já existe (openExtraction, depois do
-   objetivo/boss). Mostra também o jogador (ponto verde + risca da
-   direção da mira), paredes/caixas simplificadas e o objetivo da
-   missão (refém, terminal, itens de coleta). Funciona em campanha,
-   Contrato Diário e Sobrevivência — em sobrevivência não há extração
-   nem objetivo, então só aparecem jogador, paredes e inimigos vistos. */
+   Redesenhado no intervalo do HUD (200ms), translúcido, sem
+   revelar patrulha: inimigo só ganha marcador depois de visto
+   no cone (memória ~6s). Detalhes: docs/decisoes.md. */
 let _mmCtx=null;
 function drawMinimap(){
   const cv=document.getElementById('minimap'); if(!cv) return;

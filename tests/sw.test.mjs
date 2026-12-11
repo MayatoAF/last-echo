@@ -1,20 +1,11 @@
-/* Testes do service worker (Node, sem framework): garantem que a
-   lista de precache do sw.js cobre todos os arquivos do jogo, que o
-   registro existe no index.html e — a TRAVA DO BUMP — que o
-   conteúdo dos arquivos do precache bate com o fingerprint
-   registrado para o CACHE_VERSION atual. Rodar com:
-   node --test tests/*.test.mjs
-   (não testa o comportamento do SW no navegador — isso é papel do
-   probe em ~/workspace/pwtest/).
-
-   TRAVA DO BUMP: mudou qualquer arquivo do jogo?
-     1. suba CACHE_VERSION no sw.js (v4 -> v5 -> ...);
-     2. registre o fingerprint da nova versão no mapa FINGERPRINTS
-        abaixo (a mensagem de falha mostra o valor calculado);
-     3. rode os testes e só faça push com tudo verde.
-   Sem bump, o fingerprint calculado não bate com o registrado e
-   este teste falha — é a trava contra o clássico "não mudou nada"
-   do SW servindo cache velho. */
+/* Testes do service worker (Node, sem framework): a lista de
+   precache cobre todos os arquivos do jogo, o registro existe no
+   index.html e — a TRAVA DO BUMP — o conteúdo do precache bate
+   com o fingerprint registrado para o CACHE_VERSION atual.
+   Mudou arquivo do jogo? `npm run bump` (sobe a versão e atualiza
+   o fingerprint) e `npm test` antes do push. Sem bump, este
+   teste falha — é a trava contra o SW servir cache velho.
+   (Comportamento do SW no navegador é papel do probe.) */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -47,13 +38,12 @@ function listGameFiles() {
 }
 
 /* Fingerprint (sha256) do conteúdo de todos os arquivos do
-   precache, por versão do cache. Ao subir o CACHE_VERSION,
-   adicione a nova entrada aqui (mantenha as antigas como
-   histórico). O cálculo: para cada arquivo da lista ASSETS
-   (exceto './', que é o próprio index.html), em ordem alfabética,
-   entra no hash o caminho + '\0' + os bytes do arquivo + '\0'. */
+   precache — SÓ a versão atual (histórico não serve para nada).
+   Quem atualiza é `npm run bump` (scripts/bump.mjs), com o mesmo
+   cálculo daqui: arquivos da lista ASSETS (exceto './'), ordem
+   alfabética, caminho + '\0' + bytes + '\0' no hash. */
 const FINGERPRINTS = {
-  v4: '7ad1514039d3d0dd092c7307f57ce9a4fb67607758f8df137a80fa557a585254',
+  v5: '8ac264f7fb0e8565f785e97c2837812a1732df5e5330615bb3d35d0a9931961f',
 };
 function precacheFingerprint() {
   const h = createHash('sha256');
@@ -101,9 +91,8 @@ describe('service worker: precache', () => {
       calculated, FINGERPRINTS[version],
       `Arquivos do jogo mudaram sem bump do CACHE_VERSION (atual: ${version}) — ` +
       `o SW serviria cache velho ("não mudou nada"). Procedimento: ` +
-      `1) suba CACHE_VERSION no sw.js; ` +
-      `2) registre o novo fingerprint em tests/sw.test.mjs: '${calculated}'; ` +
-      `3) rode node --test tests/*.test.mjs antes do push.`
+      `rode npm run bump (sobe CACHE_VERSION e registra o fingerprint '${calculated}') ` +
+      `e npm test antes do push.`
     );
   });
 });

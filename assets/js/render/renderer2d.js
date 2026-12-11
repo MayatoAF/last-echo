@@ -676,21 +676,9 @@ function drawDarkness(shx,shy){
 
 
 /* ============ MINI-MAPA AO VIVO (HUD) ============
-   Canvas pequeno (#minimap) no canto superior esquerdo do HUD,
-   redesenhado no intervalo do HUD (200ms, em updateHUD) — não por
-   frame, para não custar performance. Translúcido (fundo .55 + paredes
-   e marcadores com alpha reduzido) e pointer-events:none (CSS): não
-   atrapalha o jogo nem os controles de toque.
-   Regra de visão — NADA de revelar patrulha: um inimigo só ganha
-   marcador depois que o jogador já o enxergou (enemyInView: dentro do
-   cone, sem parede/vapor no meio). O marcador tem memória curta (~6s
-   após a última vez visto, apagando aos poucos) e some sozinho. A
-   extração só aparece quando já existe (openExtraction, depois do
-   objetivo/boss). Mostra também o jogador (ponto verde + risca da
-   direção da mira), paredes/caixas simplificadas e o objetivo da
-   missão (refém, terminal, itens de coleta). Funciona em campanha,
-   Contrato Diário e Sobrevivência — em sobrevivência não há extração
-   nem objetivo, então só aparecem jogador, paredes e inimigos vistos. */
+   Redesenhado no intervalo do HUD (200ms), translúcido, sem
+   revelar patrulha: inimigo só ganha marcador depois de visto
+   no cone (memória ~6s). Detalhes: docs/decisoes.md. */
 let _mmCtx=null;
 function drawMinimap(){
   const cv=document.getElementById('minimap'); if(!cv) return;

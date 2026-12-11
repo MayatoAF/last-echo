@@ -1,0 +1,1 @@
+{"description":"Last Echo — shooter tático top-down solo contra bots, no escuro. ES Modules nativos, sem bundler.","name":"last-echo","private":true,"scripts":{"bump":"node scripts/bump.mjs","test":"node --test tests/*.test.mjs"},"type":"module","version":"1.0.0"}

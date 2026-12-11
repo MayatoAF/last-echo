@@ -41,8 +41,8 @@ describe('paridade de API entre renderer.js (Pixi) e renderer2d.js (Canvas 2D)',
       assert.ok(new RegExp(`function ${name}\\b`).test(d2Src), `renderer2d.js sem function ${name}`);
     }
   });
-  it('os dois leem settings.colorblind (modo daltônico nos dois)', () => {
-    assert.ok(pixiSrc.includes('settings.colorblind'), 'renderer.js sem leitura de colorblind');
-    assert.ok(d2Src.includes('settings.colorblind'), 'renderer2d.js sem leitura de colorblind');
+  it('os dois leem game.settings.colorblind (modo daltônico nos dois)', () => {
+    assert.ok(pixiSrc.includes('game.settings.colorblind'), 'renderer.js sem leitura de colorblind');
+    assert.ok(d2Src.includes('game.settings.colorblind'), 'renderer2d.js sem leitura de colorblind');
   });
 });

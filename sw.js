@@ -1,45 +1,17 @@
-/* Last Echo — SERVICE WORKER (sw.js, na RAIZ do repo: um SW em
-   assets/ não controlaria o escopo do app no GitHub Pages, que não
-   envia o header Service-Worker-Allowed).
-   O que faz: cache dos arquivos locais do jogo para jogar offline e
-   carregar rápido na volta. Sem SW o jogo funciona igual (só sem
-   offline) — o registro é opcional e falha silenciosamente.
-   Estratégia:
-   - index.html / navegação: NETWORK-FIRST (o HTML é o que aponta
-     para os arquivos atuais; online, sempre vem fresco; offline,
-     cai no cache).
-   - assets do jogo (CSS c/ fontes embutidas, JS, vendor, manifest, ícone): CACHE-FIRST
-     com fallback para rede; o que vier da rede entra no cache.
-   - resto (cross-origin etc.): não intercepta.
-   Como nunca servir cache velho após um deploy:
-   - o nome do cache leva a VERSÃO abaixo; na ativação, caches com
-     outro nome são apagados;
-   - <<< BUMP OBRIGATÓRIO + TRAVA: toda vez que um push mudar
-     QUALQUER arquivo do jogo, suba CACHE_VERSION aqui (v1 -> v2
-     -> ...) E registre o novo fingerprint em tests/sw.test.mjs
-     (mapa FINGERPRINTS). O sw.js mudando faz o navegador instalar
-     o SW novo, que apaga o cache velho. Esquecer o bump não passa
-     mais despercebido: o teste de fingerprint calcula o sha256 de
-     todos os arquivos do precache e FALHA se o conteúdo mudou sem
-     bump + novo fingerprint registrado. Procedimento a cada push
-     que mudar arquivos do jogo:
-       1. suba CACHE_VERSION aqui;
-       2. atualize o fingerprint da nova versão em
-          tests/sw.test.mjs (a mensagem de falha do teste mostra o
-          fingerprint calculado, é só colar);
-       3. rode `node --test tests/*.test.mjs` e só faça push com
-          tudo verde. >>>
-   - o registro em index.html chama registration.update() a cada
-     carga, então o navegador checa o sw.js novo já na próxima
-     visita (sem isso, ele só checaria 1x a cada 24h);
-   - skipWaiting + clients.claim: o SW novo assume rápido; a página
-     já aberta continua rodando o JS que já carregou (sem recarregar
-     no meio do jogo) e a próxima carga pega os arquivos novos. */
-const CACHE_VERSION = 'v4'; // <<< BUMP A CADA PUSH QUE MUDAR ARQUIVOS DO JOGO (+ fingerprint em tests/sw.test.mjs)
+/* Last Echo — SERVICE WORKER (na RAIZ do repo: em assets/ não
+   controlaria o escopo no GitHub Pages). Cache offline dos
+   arquivos do jogo; sem SW o jogo funciona igual. Estratégia e
+   o porquê: docs/decisoes.md.
+   <<< BUMP OBRIGATÓRIO: mudou qualquer arquivo do jogo? Rode
+   `npm run bump` (sobe CACHE_VERSION + fingerprint) e `npm test`
+   antes do push — a trava em tests/sw.test.mjs falha se esquecer,
+   senão o SW serve cache velho ("não mudou nada"). >>> */
+const CACHE_VERSION = 'v5'; // <<< mudou arquivo do jogo? npm run bump (ver cabeçalho)
 const CACHE_NAME = 'last-echo-' + CACHE_VERSION;
 const ASSETS = [
   './',
   './index.html',
+  './assets/css/fonts.css',
   './assets/css/style.css',
   './assets/manifest.json',
   './assets/icon.svg',
@@ -54,6 +26,7 @@ const ASSETS = [
   './assets/js/engine/loop.js',
   './assets/js/engine/physics.js',
   './assets/js/engine/rng.js',
+  './assets/js/engine/ui-timers.js',
   './assets/js/entities/bot-ai.js',
   './assets/js/input/controls.js',
   './assets/js/render/heroes.js',
@@ -78,7 +51,8 @@ self.addEventListener('activate', (event) => {
 });
 
 function isGameAsset(pathname) {
-  return pathname.endsWith('/assets/css/style.css')
+  return pathname.endsWith('/assets/css/fonts.css')
+    || pathname.endsWith('/assets/css/style.css')
     || pathname.endsWith('/assets/manifest.json')
     || pathname.endsWith('/assets/icon.svg')
     || pathname.endsWith('/assets/vendor/pixi.min.mjs')

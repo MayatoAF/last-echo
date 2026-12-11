@@ -1,23 +1,7 @@
-/* Last Echo — HERÓIS (render/heroes.js): renderizador vetorial unificado
-   dos 4 operadores + sprite baking.
-   O jogo desenhava o jogador primitiva por primitiva a cada frame
-   (drawPlayer) e de novo, diferente, na miniatura do carrossel
-   (drawHeroThumb) — duas versões do mesmo corpo para manter. Agora há
-   UMA função, paintOperatorBody(g, heroKey, pal), que desenha tronco,
-   ombreiras, mochila/propulsores, capacete e visor de cada herói num
-   mini-canvas offscreen de 96x96, UMA VEZ por herói/paleta (heroSprite).
-   No loop, drawPlayer() só dá drawImage do sprite pronto; o carrossel
-   usa o mesmo sprite. Nada de gradiente/shadowBlur por frame no loop —
-   a mesma filosofia do coneSpriteCache: o custo pesado acontece no
-   bake, e o frame quente fica só com drawImage + as partes animadas
-   (botas, braços/arma, efeitos) desenhadas por cima.
-   Os sprites de imagem (.webp) NÃO voltam: tudo aqui é vetor em canvas,
-   como o resto do jogo. O corpo NÃO gira como imagem estática — ele é
-   um sprite vetorial do tronco/capacete, e as pernas (botas) e a arma
-   continuam vivas por cima, em camadas separadas.
-   heroSprite() continua retornando {img} canvas (o carrossel em
-   telas.js depende disso) e heroTexture() expõe o mesmo bake como
-   PIXI.Texture para o renderer usar como Sprite. */
+/* Last Echo — HERÓIS (render/heroes.js): os 4 operadores em
+   vetor com sprite baking (paintOperatorBody assa cada herói uma
+   vez por paleta; loop e carrossel usam o mesmo sprite).
+   Detalhes: docs/decisoes.md. */
 /* Pixi via loader dinâmico (o namespace só existe depois que o
    renderer carrega o arquivo local); sem ele, heroTexture devolve
    null e o renderer mantém o sprite anterior — nunca quebra. */
