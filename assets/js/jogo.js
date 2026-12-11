@@ -126,7 +126,7 @@ function spawnMission(n){
   else { game.missionType=missionTypeFor(n); game.activeModifier=modifierForMission(n); }
   game.player=null; game.player=makePlayer(); // null antes: getEffWeapon não pode ler a raridade da missão anterior
   if(hasModifier('novest')) game.player.armor=0;
-  game.bots=[]; for(const ob of game.bullets) releaseBullet(ob); game.bullets=[]; for(const op of game.parts) releasePart(op); game.parts=[]; game.tracers=[]; game.pickups=[]; game.flashes=[]; game.floaters=[]; game.grenades=[]; game.bossRef=null; game.missionPhase='clear'; game.footstepRipples=[]; for(const s of game.afterimages) s.ttl=0;
+  game.bots=[]; if(typeof resetSquadAI==='function') resetSquadAI(); for(const ob of game.bullets) releaseBullet(ob); game.bullets=[]; for(const op of game.parts) releasePart(op); game.parts=[]; game.tracers=[]; game.pickups=[]; game.flashes=[]; game.floaters=[]; game.grenades=[]; game.bossRef=null; game.missionPhase='clear'; game.footstepRipples=[]; for(const s of game.afterimages) s.ttl=0;
   game.hostage=null; game.defendPoint=null; game.defendTimer=0; game.defendReinforceT=0; game.collectItems=[]; game.collectTotal=0; game.collectGot=0; game.survivalBetweenT=0;
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.remove('on');
   resetMissionStats(); game.recentUnlocks=[]; // estatísticas e conquistas DESTA missão/onda começam do zero
@@ -399,6 +399,9 @@ function shoot(e,isPlayer){
 }
 function playerMoving(){ return Math.hypot(inputVec().x,inputVec().y)>0.1; }
 function alertBots(x,y,r){
+  // Quem ouve o tiro investiga a posição aproximada e relata por
+  // rádio (entities/bot-ai.js + squad-ai.js); silenciador já reduziu r.
+  if(typeof aiHearShot==='function'){ aiHearShot(x,y,r); return; }
   for(const b of game.bots){ if(!b.dead && Math.hypot(b.x-x,b.y-y)<r && b.state!=='engage'){ b.state='alert'; b.lastSeen={x,y}; b.alertT=4000; } }
 }
 function damage(target,dmg,fromPlayer,source){
@@ -503,6 +506,9 @@ function kill(t,fromPlayer){
   } else {
     game.totalKills++; game.score+=100; sfx.kill(); feed('☠ Bot eliminado  +100'); gainXp(25); game.floaters.push({x:t.x,y:t.y-26,txt:'+25 XP',ttl:900,color:'#7dd7f5'});
   }
+  // Esquadrão: vizinhos próximos são alertados da morte (abate
+  // silencioso denuncia bem menos — ver aiOnBotKilled).
+  if(typeof aiOnBotKilled==='function') aiOnBotKilled(t,fromPlayer,silent);
   // drops
   const roll=Math.random();
   if(roll<.30) game.pickups.push(makePickup('ammo',t.x+rand(-14,14),t.y+rand(-14,14)));
@@ -915,6 +921,7 @@ function update(dt){
   updateTimers(dt);
   tutorialUpdate(dt);
   playerUpdate(dt);
+  if(typeof aiTick==='function') aiTick(dt); // decisão de esquadrão (150ms)
   for(const b of game.bots) botUpdate(b,dt);
   updateAudioCues(dt);
   updateMissionTimers(dt);

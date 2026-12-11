@@ -230,3 +230,42 @@ No fallback 2D é `clip()` no canvas da escuridão. O tingimento
 quente do cone usa o mesmo polígono.
 Bots fora da tela são pulados (visual idêntico). Custo medido:
 ~36µs por cone em mapa denso (Node), buffers reutilizados.
+
+## IA de esquadrão (squad-ai.js + bot-ai.js)
+
+Três camadas, só para bots comuns (bosses mantêm comportamento
+próprio). A lógica pura vive em `entities/squad-ai.js` (testável em
+Node, sem DOM/store); a ligação — tick de decisão a cada 150ms,
+observação do jogador, eventos — vive em `bot-ai.js`, e o estado
+da missão em `game.ai`, zerado a cada `spawnMission`.
+
+1. **Comunicação sem telepatia.** Quem vê o jogador relata por
+   rádio: a entrega tem atraso (300–900ms conforme a dificuldade),
+   alcance limitado (430–710px a partir de quem relatou) e a
+   informação expira (6–9s). Tiro ouvido gera investigação na
+   posição aproximada (erro conforme a dificuldade; silenciador
+   continua reduzindo o raio de audição). Morte alerta vizinhos —
+   abate silencioso só denuncia o corpo para quem está bem perto.
+   Sem visão, o bot persegue a última posição conhecida, não o
+   jogador real: dá para despistar.
+2. **Grupos e formações.** Bots alertas próximos formam esquadrão
+   com papéis pelo tipo de arma (mesmo critério visual do
+   renderer): tanque na frente, rush flanqueando em lados opostos
+   (pinça), atirador atrás segurando posição, padrão nos flancos.
+   Avanço por cobertura alterna quem pressiona e quem segura
+   atirando; grupo perdendo (vida média baixa ou mortes recentes)
+   recua junto para reagrupar, com cooldown. Separação suave
+   evita empilhamento; `steerAround`/colisão continuam valendo.
+3. **Aprendizado na missão, com teto.** Só observa hábitos quando
+   os bots têm conhecimento do jogador (viram/ouviram): camping
+   (tempo na mesma área) abre a pinça e pressiona o ponto;
+   rolamento frequente vira mira antecipada na direção do
+   rolamento; arma curta conhecida afasta quem não é tanque; fuga
+   repetida pela mesma direção gera um interceptador cortando o
+   caminho. Contadores decaem com o tempo e zeram na missão
+   seguinte (na Sobrevivência persistem entre ondas da mesma
+   partida). Avisos no feed quando uma adaptação liga.
+
+A dificuldade escala inteligência (rádio, coordenação, velocidade
+de aprendizado) — nunca dano/vida base. Decisões rodam no tick
+espaçado; movimento e tiro continuam por frame lendo `b.ai`.

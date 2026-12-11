@@ -3,6 +3,128 @@
    startReload, e o comportamento próprio do Boss) + steering com sensores
    de quina (whiskers) e detector de travamento com unstuck. */
 import { game } from '../store.js';
+import { createBrain, tuningFor, queueReport, deliverReports, ageBrain,
+  clusterSquads, assignSquad, observePlayer, adaptations } from './squad-ai.js';
+
+/* ============ IA DE ESQUADRÃO: ligação com o jogo ============
+   A lógica pura (rádio, formação, aprendizado) vive em squad-ai.js;
+   aqui fica o tick espaçado (decisão a cada 150ms, não todo frame),
+   a observação do jogador e os eventos (tiro ouvido, morte). O
+   estado da missão vive em game.ai e zera a cada spawnMission. */
+let _aiNextId=1;
+game.ai=createBrain(game.diffIdx||1);
+function resetSquadAI(){ game.ai=createBrain(game.diffIdx||1); }
+function aiBrain(){ if(!game.ai) resetSquadAI(); return game.ai; }
+
+/* Tiro do jogador ouvido (alertBots em jogo.js delega para cá): quem
+   está dentro do raio de audição (silenciador já reduz) investiga a
+   posição APROXIMADA do tiro e relata por rádio com atraso — a
+   informação se espalha por proximidade, não pelo mapa todo. */
+function aiHearShot(x,y,r){
+  const brain=aiBrain(), tun=tuningFor(brain.diffIdx);
+  for(const b of game.bots){
+    if(b.dead||b.isBoss) continue;
+    const d=Math.hypot(b.x-x,b.y-y);
+    if(d>=r) continue;
+    if(b.state==='engage'){ b.alertT=Math.max(b.alertT,3000); continue; }
+    if(b.intel && b.intel.kind==='heard' && brain.t-b.intel.t<800){ b.alertT=Math.max(b.alertT,4000); continue; }
+    const ja=rand(0,TAU), jd=rand(0,tun.jitter)*(0.4+0.6*(d/r));
+    const ix=x+Math.cos(ja)*jd, iy=y+Math.sin(ja)*jd;
+    b.intel={x:ix,y:iy,conf:0.55,t:brain.t,kind:'heard'};
+    b.lastSeen={x:ix,y:iy}; b.state='alert'; b.alertT=4000; b.waitT=Math.max(b.waitT||0,900);
+    queueReport(brain,b,ix,iy,0.5,'heard');
+  }
+}
+
+/* Bot comum morto: vizinhos próximos são alertados. Abate silencioso
+   só denuncia o corpo para quem está bem perto; abate normal revela
+   a direção aproximada do tiro fatal. Mortes recentes alimentam a
+   decisão de recuo do esquadrão. */
+function aiOnBotKilled(t,fromPlayer,silent){
+  const brain=aiBrain(), tun=tuningFor(brain.diffIdx);
+  brain.recentDeaths.push(brain.t);
+  if(!fromPlayer||!game.player) return;
+  const radius=silent?190:520;
+  const bx=silent?t.x:game.player.x, by=silent?t.y:game.player.y;
+  for(const b of game.bots){
+    if(b.dead||b.isBoss||b===t) continue;
+    if(Math.hypot(b.x-t.x,b.y-t.y)>radius) continue;
+    const ja=rand(0,TAU), jd=silent?rand(0,40):rand(0,tun.jitter);
+    const ix=bx+Math.cos(ja)*jd, iy=by+Math.sin(ja)*jd;
+    if(b.state!=='engage'){
+      b.intel={x:ix,y:iy,conf:silent?0.4:0.8,t:brain.t,kind:'death'};
+      b.lastSeen={x:ix,y:iy}; b.state='alert'; b.alertT=Math.max(b.alertT||0,4200); b.waitT=Math.max(b.waitT||0,900);
+    } else b.alertT=Math.max(b.alertT,3500);
+  }
+  queueReport(brain,t,bx,by,silent?0.35:0.75,'death');
+}
+
+/* Tick de decisão do esquadrão (150ms): envelhece/entrega rádio,
+   observa hábitos do jogador (só com conhecimento dele), forma
+   esquadrões e atribui papéis/pontos. Movimento e tiro continuam
+   por frame em botUpdate, lendo b.ai. */
+function aiTick(dt){
+  const brain=aiBrain();
+  brain.tickAcc=(brain.tickAcc||0)+dt;
+  if(brain.tickAcc<0.15) return;
+  const step=brain.tickAcc; brain.tickAcc=0;
+  ageBrain(brain,game.bots,step*1000);
+  deliverReports(brain,game.bots);
+  if(!game.player||game.player.dead) return;
+  // Conhecimento atual: alguém em combate ou com informação fresca.
+  let known=false, kx=0, ky=0, kn=0;
+  for(const b of game.bots){
+    if(b.dead||b.isBoss) continue;
+    if(b.state==='engage'||(b.intel&&brain.t-b.intel.t<2500)){ known=true; kx+=b.x; ky+=b.y; kn++; }
+  }
+  const p=game.player, prev=brain.sample;
+  let fleeAngle=null;
+  if(prev&&known&&kn>0){
+    const vx=(p.x-prev.x)/step, vy=(p.y-prev.y)/step, spd=Math.hypot(vx,vy);
+    if(spd>95){
+      const ax=p.x-kx/kn, ay=p.y-ky/kn, al=Math.hypot(ax,ay)||1;
+      if((vx*ax+vy*ay)/(spd*al)>0.35) fleeAngle=Math.atan2(vy,vx);
+    }
+  }
+  observePlayer(brain,{
+    known, x:p.x, y:p.y,
+    weaponRange:(WEAPONS[p.weapon]||{}).range||430,
+    rolledEvent:p.rollT>0&&!brain.prevRolling,
+    hpFrac:p.maxhp?p.hp/p.maxhp:1, fleeAngle,
+  },step*1000);
+  brain.prevRolling=p.rollT>0;
+  brain.sample={x:p.x,y:p.y};
+  // Avisos únicos quando uma adaptação "liga" (feedback legível).
+  const ad=adaptations(brain); brain.noted=brain.noted||{};
+  const notes=[['camp',ad.camp>=0.55,'📻 Eles perceberam seu ponto — vão flanquear!'],
+    ['roll',ad.roll>=0.75,'📻 Eles estão antecipando seu rolamento!'],
+    ['short',ad.shortRange>=0.6,'📻 Eles recuaram: sua arma é de perto!'],
+    ['flee',ad.flee>0,'📻 Eles vão cortar seu caminho de fuga!']];
+  for(const [k,on,msg] of notes) if(on&&!brain.noted[k]){ brain.noted[k]=true; if(typeof feed==='function') feed(msg); }
+  // Esquadrões e formação. Na defesa de ponto, quem não está em
+  // combate continua indo ao terminal (comportamento próprio).
+  const defendClear=game.gameMode==='campaign'&&game.missionType==='defend'&&game.missionPhase==='clear';
+  const inSquad=new Set();
+  for(const squad of clusterSquads(game.bots)){
+    if(defendClear&&!squad.some(b=>b.state==='engage')) continue;
+    let target=null,bestT=-1;
+    for(const b of squad) if(b.intel&&b.intel.t>bestT){ bestT=b.intel.t; target=b.intel; }
+    if(!target){ let cx=0,cy=0; for(const b of squad){cx+=b.x;cy+=b.y;} target={x:cx/squad.length,y:cy/squad.length}; }
+    assignSquad(brain,squad,target);
+    for(const b of squad){ inSquad.add(b); b.ai.squadSize=squad.length; }
+    // Separação suave: ninguém empilha no mesmo ponto.
+    for(const b of squad){
+      let sx=0,sy=0;
+      for(const o of squad){
+        if(o===b) continue;
+        const dx=b.x-o.x, dy=b.y-o.y, d=Math.hypot(dx,dy);
+        if(d>0.01&&d<68){ sx+=dx/d*(68-d)/68; sy+=dy/d*(68-d)/68; }
+      }
+      b._sepX=sx; b._sepY=sy;
+    }
+  }
+  for(const b of game.bots) if(!inSquad.has(b)&&!b.isBoss){ b.ai=null; b._sepX=0; b._sepY=0; }
+}
 
 function spawnBot(wk,hpMult,speedMult,minDist){
   const D=DIFFS[game.diffIdx];
@@ -10,7 +132,7 @@ function spawnBot(wk,hpMult,speedMult,minDist){
   const hp=Math.round(rand(55,85)*D.eHp*(hpMult||1));
   const b={x:s.x,y:s.y,r:15,hp:hp,maxhp:hp,angle:rand(0,TAU),
     weapon:wk, mag:WEAPONS[wk].mag, reloading:0, lastShot:rand(0,400), burst:0, burstWait:0,
-    state:'patrol', tx:s.x, ty:s.y, waitT:rand(0,1500), lastSeen:null, alertT:0, react:0, strafe:Math.random()<.5?1:-1, strafeT:0,
+    state:'patrol', tx:s.x, ty:s.y, waitT:rand(0,1500), lastSeen:null, alertT:0, react:0, intel:null, ai:null, radioT:0, _aiId:_aiNextId++, _sepX:0, _sepY:0, strafe:Math.random()<.5?1:-1, strafeT:0,
     speed:rand(105,130)*D.eSpeed*(speedMult||1)*modifierSpeedMult(), dead:false, stepPhase:rand(0,TAU),
     variant:randi(0,2), stuckT:0, targetT:0, lastPX:s.x, lastPY:s.y, sampleT:0, avoidT:0, avoidAng:0};
   game.bots.push(b); return b;
@@ -22,7 +144,7 @@ function spawnBoss(){
   const s=freeSpot(620);
   const hp=Math.round(def.hp*(0.85+bn*0.14)* (game.diffIdx===0?0.8:game.diffIdx===2?1.25:1));
   const b={x:s.x,y:s.y,r:23,hp:hp,maxhp:hp,angle:rand(0,TAU),weapon:def.weapon,mag:WEAPONS[def.weapon].mag,reloading:0,lastShot:0,burst:0,burstWait:0,
-    state:'engage',tx:s.x,ty:s.y,waitT:0,lastSeen:{x:game.player.x,y:game.player.y},alertT:99999,react:0,strafe:1,strafeT:0,speed:def.speed*D.eSpeed,dead:false,stepPhase:0,variant:0,
+    state:'engage',tx:s.x,ty:s.y,waitT:0,lastSeen:{x:game.player.x,y:game.player.y},alertT:99999,react:0,intel:null,ai:null,radioT:0,_aiId:_aiNextId++,strafe:1,strafeT:0,speed:def.speed*D.eSpeed,dead:false,stepPhase:0,variant:0,
     stuckT:0,targetT:0,lastPX:s.x,lastPY:s.y,sampleT:0,avoidT:0,avoidAng:0,isBoss:true,bossDef:def,abilityCd:2600,abilityT:0,cloakT:0,shieldT:0,stunT:0,chargeDx:0,chargeDy:0,laserT:0,laserCd:2200,laserAng:0,phase2:false};
   game.bots.push(b); game.bossRef=b; game.missionPhase='boss';
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.add('on');
@@ -191,6 +313,12 @@ function botUpdate(b,dt){
   else if(sees){
     if(b.state!=='engage') b.react=0; // reseta o tempo de reação a cada novo contato visual
     b.state='engage'; b.lastSeen={x:game.player.x,y:game.player.y}; b.alertT=3500; b.react=(b.react||0)+dt*1000;
+    // Rádio: relata a posição vista aos próximos (com atraso na
+    // entrega — ver squad-ai.js). Throttle para não inundar a fila.
+    const brain=aiBrain();
+    b.intel={x:game.player.x,y:game.player.y,conf:1,t:brain.t,kind:'seen'};
+    b.radioT-=dt*1000;
+    if(b.radioT<=0){ b.radioT=900; queueReport(brain,b,game.player.x,game.player.y,1,'seen'); }
   } else if(b.state==='engage'){
     b.alertT-=dt*1000;
     b.react=Math.max(0,(b.react||0)-dt*600); // decai gradualmente ao perder visão
@@ -201,13 +329,44 @@ function botUpdate(b,dt){
 
   let mx=0,my=0,desired=null;
   if(b.state==='engage' && b.lastSeen){
-    const d=dist(b,game.player);
-    desired=Math.atan2(game.player.y-b.y,game.player.x-b.x);
+    // Alvo do movimento: posição VISTA ou última conhecida (intel) —
+    // sem visão, o bot persegue a informação, não o jogador real.
+    const tp=sees?game.player:(b.intel||b.lastSeen);
+    const d=Math.hypot(tp.x-b.x,tp.y-b.y);
+    desired=Math.atan2(tp.y-b.y,tp.x-b.x);
+    // Aprendizado: rolamento frequente vira mira antecipada na
+    // direção do rolamento (teto pelo nível aprendido; o disparo
+    // continua exigindo o jogador dentro do cone).
+    if(sees&&game.player.rollT>0&&!b.isBoss){
+      const ad=adaptations(aiBrain());
+      if(ad.roll>0.4) desired=Math.atan2(game.player.y+game.player.rollDirY*120*ad.roll-b.y,
+                                         game.player.x+game.player.rollDirX*120*ad.roll-b.x);
+    }
     b.strafeT-=dt*1000; if(b.strafeT<=0){ b.strafe*=-1; b.strafeT=rand(600,1400); }
-    const ideal = b.weapon==='shotgun'?170 : b.weapon==='dmr'?430 : 280;
-    let radial = d>ideal+50?1 : d<ideal-50?-0.8 : 0;
-    mx=Math.cos(desired)*radial + Math.cos(desired+Math.PI/2)*b.strafe*.55;
-    my=Math.sin(desired)*radial + Math.sin(desired+Math.PI/2)*b.strafe*.55;
+    const ai=b.ai, coord=tuningFor(game.diffIdx).coord;
+    const ideal = ai?ai.ideal:(b.weapon==='shotgun'?170 : b.weapon==='dmr'?430 : 280);
+    if(ai&&(ai.order==='retreat'||ai.order==='intercept'||ai.order==='flank')&&ai.squadSize>1){
+      // Ordens de esquadrão: ir ao ponto de formação (pinça/recuo/
+      // interceptação), mirando no alvo enquanto se move.
+      const fx=ai.tx-b.x, fy=ai.ty-b.y, fd=Math.hypot(fx,fy);
+      if(fd>36){ mx=fx/fd; my=fy/fd; }
+      else { mx=Math.cos(desired+Math.PI/2)*b.strafe*.4; my=Math.sin(desired+Math.PI/2)*b.strafe*.4; }
+    } else if(ai&&ai.order==='hold'&&ai.squadSize>1){
+      // Cobertura: segura a posição (só ajusta a distância) e atira.
+      let radial = d>ideal+70?0.7 : d<ideal-70?-0.7 : 0;
+      mx=Math.cos(desired)*radial + Math.cos(desired+Math.PI/2)*b.strafe*.3;
+      my=Math.sin(desired)*radial + Math.sin(desired+Math.PI/2)*b.strafe*.3;
+    } else {
+      let radial = d>ideal+50?1 : d<ideal-50?-0.8 : 0;
+      mx=Math.cos(desired)*radial + Math.cos(desired+Math.PI/2)*b.strafe*.55;
+      my=Math.sin(desired)*radial + Math.sin(desired+Math.PI/2)*b.strafe*.55;
+      // Puxão suave para o ponto de formação (não empilhar, manter arco).
+      if(ai&&ai.squadSize>1){
+        const fx=ai.tx-b.x, fy=ai.ty-b.y, fd=Math.hypot(fx,fy);
+        if(fd>30){ mx+=fx/fd*0.55*coord; my+=fy/fd*0.55*coord; }
+      }
+    }
+    if(b._sepX||b._sepY){ mx+=b._sepX*0.8; my+=b._sepY*0.8; }
     // atira — SÓ com o jogador dentro do cone da arma do bot (botSeesPlayer
     // já garante ângulo + alcance do cone; aqui é a trava final do disparo)
     if(sees && b.react>D.eReact*(hasModifier('fast')?0.55:1) && targetInCone(b.x,b.y,b.angle,game.player.x,game.player.y,botCone(b),80) && !losBlockedFull(b.x,b.y,game.player.x,game.player.y)){
@@ -216,10 +375,17 @@ function botUpdate(b,dt){
     }
     if(b.mag===0) startReload(b);
   } else if(b.state==='alert' && b.lastSeen){
+    // Investigação distribuída: em esquadrão, cada um vai ao seu
+    // ponto do arco em torno da posição relatada (não empilham no
+    // mesmo lugar); sozinho, vai direto ao ponto.
+    const ai=b.ai;
+    const gx=(ai&&ai.squadSize>1)?ai.tx:b.lastSeen.x;
+    const gy=(ai&&ai.squadSize>1)?ai.ty:b.lastSeen.y;
     desired=Math.atan2(b.lastSeen.y-b.y,b.lastSeen.x-b.x);
-    const d=Math.hypot(b.lastSeen.x-b.x,b.lastSeen.y-b.y);
-    if(d>40){ mx=Math.cos(desired); my=Math.sin(desired); }
+    const d=Math.hypot(gx-b.x,gy-b.y);
+    if(d>40){ const ga=Math.atan2(gy-b.y,gx-b.x); mx=Math.cos(ga); my=Math.sin(ga); }
     else { b.waitT-=dt*1000; desired+=dt*.9; if(b.waitT<=0){ b.state='patrol'; b.waitT=0; } }
+    if(b._sepX||b._sepY){ mx+=b._sepX*0.8; my+=b._sepY*0.8; }
     b.alertT-=dt*1000; if(b.alertT<=0) b.state='patrol';
   } else { // patrulha
     if(b.waitT>0){ b.waitT-=dt*1000; desired=b.angle+dt*.5; }
@@ -254,5 +420,5 @@ function botUpdate(b,dt){
 }
 
 
-export { spawnBot, spawnBoss, pickPatrolTarget, freeNear, steerAround, unstuckBot, damageDefendPoint, botSeesPlayer, botCone, botUpdate };
-Object.assign(globalThis,{spawnBot,spawnBoss,pickPatrolTarget,freeNear,steerAround,unstuckBot,damageDefendPoint,botSeesPlayer,botCone,botUpdate});
+export { spawnBot, spawnBoss, pickPatrolTarget, freeNear, steerAround, unstuckBot, damageDefendPoint, botSeesPlayer, botCone, botUpdate, resetSquadAI, aiTick, aiHearShot, aiOnBotKilled };
+Object.assign(globalThis,{spawnBot,spawnBoss,pickPatrolTarget,freeNear,steerAround,unstuckBot,damageDefendPoint,botSeesPlayer,botCone,botUpdate,resetSquadAI,aiTick,aiHearShot,aiOnBotKilled});
