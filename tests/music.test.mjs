@@ -29,7 +29,13 @@ test('camada segue o estado da missão', () => {
   assert.equal(musicLayerFor({ state: 'play', missionPhase: 'clear', engaged: 2 }), 'combat');
   assert.equal(musicLayerFor({ state: 'play', missionPhase: 'clear', engaged: 0, recentCombat: true }), 'combat');
   assert.equal(musicLayerFor({ state: 'play', missionPhase: 'bossIncoming', engaged: 0 }), 'boss');
+  assert.equal(musicLayerFor({ state: 'play', missionPhase: 'boss', bossAlive: true, engaged: 0 }), 'boss');
   assert.equal(musicLayerFor({ state: 'play', missionPhase: 'clear', bossAlive: true, engaged: 3 }), 'boss');
+  /* Sobrevivência: boss morreu mas a fase segue 'boss' até a próxima
+     onda — a camada volta a combate/exploração, sem drone no respiro. */
+  assert.equal(musicLayerFor({ state: 'play', missionPhase: 'boss', bossAlive: false, engaged: 0 }), 'explore');
+  assert.equal(musicLayerFor({ state: 'play', missionPhase: 'boss', bossAlive: false, engaged: 2 }), 'combat');
+  assert.equal(musicLayerFor({ state: 'play', missionPhase: 'boss', bossAlive: false, engaged: 0, recentCombat: true }), 'combat');
   assert.equal(musicLayerFor({ state: 'play', missionPhase: 'extract', engaged: 3 }), 'extract');
 });
 

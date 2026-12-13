@@ -35,7 +35,10 @@ export function musicLayerFor(s){
   if(s.state === 'menu') return 'menu';
   if(s.state !== 'play') return 'off';
   if(s.missionPhase === 'extract') return 'extract';
-  if(s.missionPhase === 'boss' || s.missionPhase === 'bossIncoming' || s.bossAlive) return 'boss';
+  /* Boss só com boss vivo (ou a caminho): na Sobrevivência a fase
+     continua 'boss' após ele morrer, até o spawn da próxima onda —
+     a camada não pode ficar tocando o drone no respiro. */
+  if(s.missionPhase === 'bossIncoming' || s.bossAlive) return 'boss';
   if((s.engaged|0) > 0 || s.recentCombat) return 'combat';
   return 'explore';
 }
@@ -206,6 +209,9 @@ export function musicStart(themeId){
   startScheduler();
 }
 export function musicMenu(){
+  /* Som desligado ou volume zerado: menu fica silencioso de verdade
+     (e qualquer trilha anterior para, sem vazar camada). */
+  if((game.settings && game.settings.sound === false) || musicVolumeFromSettings(game.settings) <= 0){ musicStop(); return; }
   M.themeId = 'rua'; /* base synthwave bem discreta no menu */
   M.on = true; M.paused = false; M.nextTime = 0;
   if(ensureGraph()) applyLayerGains(1.6);
@@ -249,5 +255,18 @@ export function musicDebugState(){
            gains: M.gains ? { base: M.gains.base.gain.value, combat: M.gains.combat.gain.value, boss: M.gains.boss.gain.value } : null,
            master: M.master ? M.master.gain.value : null,
            acState: M.ac ? M.ac.state : null };
+}
+/* Primeira abertura: o navegador bloqueia áudio antes de um gesto,
+   então a base do menu liga no primeiro toque/clique (audio() retoma
+   o AudioContext dentro do gesto). Se som/volume estiverem desligados
+   nesse gesto, ligar depois em Configurações já chama musicMenu via
+   musicSetVolume — por isso o listener é de uso único. */
+if(typeof document !== 'undefined'){
+  document.addEventListener('pointerdown', () => {
+    if(game.state === 'menu' && !(game.settings && game.settings.sound === false)
+       && musicVolumeFromSettings(game.settings) > 0){
+      audio(); musicMenu();
+    }
+  }, { once: true });
 }
 Object.assign(globalThis, { musicStart, musicMenu, musicStop, musicPause, musicResume, musicSetVolume, musicDebugState });
