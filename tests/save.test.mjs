@@ -88,6 +88,20 @@ describe('persistSaves / loadSaves', () => {
   });
 });
 
+describe('Contrato Diário não salva campanha', () => {
+  it('canSaveCampaignProgress recusa durante o contrato', () => {
+    assert.equal(save.canSaveCampaignProgress(true), false);
+    assert.equal(save.canSaveCampaignProgress(false), true);
+    assert.equal(save.canSaveCampaignProgress(undefined), true);
+  });
+  it('createSaveRecord com origem daily devolve null (nada grava)', () => {
+    assert.equal(save.createSaveRecord({ origin: 'daily', name: 'Contrato', mission: 2 }), null);
+    const ok = save.createSaveRecord({ origin: 'campaign', name: 'Campanha', mission: 2 });
+    assert.equal(ok.mission, 2);
+    assert.equal(ok.v, 2);
+  });
+});
+
 describe('persistSettings', () => {
   it('devolve true ao gravar e false com storage bloqueado', () => {
     game.settings = { sound: true };

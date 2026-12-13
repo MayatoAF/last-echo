@@ -247,7 +247,7 @@ function spawnSurvivalWave(){
   refreshObjective(); updateHUD();
 }
 function startSurvivalGame(){
-  audio(); game.isDailyRun=false; game.dailyConfig=null; game.gameMode='survival'; game.survivalWave=1; game.totalKills=0; game.score=0; game.pendingNextMission=null; game.pendingSaved=false;
+  audio(); clearDailyRun(); game.gameMode='survival'; game.survivalWave=1; game.totalKills=0; game.score=0; game.pendingNextMission=null; game.pendingSaved=false;
   hideAllOverlays();
   $('hud').classList.add('on'); document.body.classList.add('playing'); game.state='play'; spawnMission(1);
 }
@@ -256,6 +256,19 @@ function startSurvivalGame(){
    o herói do contrato vale mesmo se ainda estiver bloqueado na
    campanha (é um contrato, não a campanha). Não mexe em saves v2
    nem na progressão da campanha: pontos/XP seguem as regras normais. */
+/* Saída do Contrato Diário: desfaz o estado travado do dia (herói,
+   arma carregada, próxima missão pendente) para nada vazar para a
+   campanha/sobrevivência. O herói volta ao salvo nas configurações
+   se estiver liberado no nível atual; senão, Operador. */
+function clearDailyRun(){
+  if(!game.isDailyRun && !game.dailyConfig) return;
+  game.isDailyRun=false; game.dailyConfig=null;
+  game.pendingNextMission=null; game.pendingSaved=false;
+  game.carriedLoadout=null;
+  const savedHero=game.settings && game.settings.hero;
+  game.selectedHero=(savedHero && HEROES[savedHero] && game.playerLevel>=HEROES[savedHero].unlock)?savedHero:'operador';
+  game.heroBrowseKey=game.selectedHero; syncAbilityToHero();
+}
 function startDailyRun(){
   audio();
   const cfg=dailyConfigFor(dailyDateStr());
@@ -1219,5 +1232,5 @@ setInterval(()=>{ if(game.state==='play') updateHUD(); },200);
 /* Publica a API deste módulo para os demais (telas, IA, renderer, controls)
    e arranca o loop principal (engine/loop.js: rAF + dt com clamp de 0.05 +
    pausa automática ao trocar de aba). */
-Object.assign(globalThis,{heroStatEvent,finishReload,updateTurret,snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,fireBossProjectiles,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,scheduleBossSpawn,scheduleGameOver,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
+Object.assign(globalThis,{heroStatEvent,finishReload,updateTurret,snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,clearDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,fireBossProjectiles,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,scheduleBossSpawn,scheduleGameOver,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
 startLoop(update, draw);

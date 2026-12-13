@@ -283,12 +283,12 @@
         <div id="compHeroGrid" style="display:none"></div>
         <div id="compAbilityGrid" style="display:none"></div>
       </div>
-      <div class="field" style="text-align:left"><label for="saveNameInput">Salvar progresso — nome do save</label><input id="saveNameInput" type="text" maxlength="42" autocomplete="off" placeholder="Ex.: Operação Noturna"></div>
+      <div class="field" id="saveFieldWrap" style="text-align:left"><label for="saveNameInput">Salvar progresso — nome do save</label><input id="saveNameInput" type="text" maxlength="42" autocomplete="off" placeholder="Ex.: Operação Noturna"></div>
       <button class="cta" id="btnSaveProgress" style="background:linear-gradient(180deg,#2ee06f,#1db954);color:#04150a;box-shadow:0 12px 30px rgba(46,224,111,.22)">💾 Salvar progresso</button>
       <div class="save-feedback" id="saveFeedback">✓ Progresso salvo! Ele já aparece em Continuar, no menu.</div>
       <button class="cta" id="btnNextMission">▶ Próxima missão</button>
       <button class="ghost" id="btnCompleteMenu">Voltar ao menu</button>
-      <p class="sub" style="font-size:11.5px;margin:8px 0 0">Salvar é opcional: você pode ir direto para a próxima missão e salvar no fim dela.</p>
+      <p class="sub" id="saveHint" style="font-size:11.5px;margin:8px 0 0">Salvar é opcional: você pode ir direto para a próxima missão e salvar no fim dela.</p>
     </div>
   </div>
 

@@ -473,6 +473,14 @@ function missionComplete(){
   $('saveNameInput').value='Missão '+completedMission+' concluída — rumo à '+game.pendingNextMission;
   $('saveFeedback').classList.remove('on'); $('saveFeedback').classList.remove('err');
   const sb=$('btnSaveProgress'); sb.disabled=false; sb.textContent='💾 Salvar progresso';
+  /* Contrato Diário NÃO salva progresso de campanha: sem campo, sem
+     botão — só o aviso de que o resultado foi pro histórico do dia.
+     (A guarda de verdade está em saveCurrentProgress/save.js.) */
+  const dailyNoSave=game.isDailyRun;
+  if($('saveFieldWrap')) $('saveFieldWrap').style.display=dailyNoSave?'none':'';
+  sb.style.display=dailyNoSave?'none':'';
+  if($('saveHint')) $('saveHint').style.display=dailyNoSave?'none':'';
+  if(dailyNoSave){ const fb=$('saveFeedback'); fb.textContent='📅 Contrato Diário não gera save de campanha — seu resultado foi registrado no histórico do dia.'; fb.classList.add('on'); fb.classList.remove('err'); }
   $('hud').classList.remove('on'); document.body.classList.remove('playing');
   const xpNeed=xpForLevel(game.playerLevel);
   if($('compLevel')) $('compLevel').textContent='⭐ Nível '+game.playerLevel+(game.playerLevel>=MAX_LEVEL?' (máximo)':'');
@@ -521,10 +529,19 @@ function drawReplayCanvas(){
 }
 function saveCurrentProgress(){
   if(game.pendingSaved) return;
+  /* Defesa em profundidade: mesmo que algum caminho chame isto no
+     Contrato Diário, nenhum save de campanha é gravado. */
+  if(!canSaveCampaignProgress(game.isDailyRun)){
+    const fb=$('saveFeedback');
+    if(fb){ fb.textContent='📅 Contrato Diário não gera save de campanha — seu resultado foi registrado no histórico do dia.'; fb.classList.add('on'); fb.classList.remove('err'); }
+    return;
+  }
   const name=($('saveNameInput').value||'').trim() || ('Missão '+(game.pendingNextMission-1)+' concluída');
   const saves=loadSaves();
   const droppedOld=saves.length>=MAX_SAVES; // ao gravar, o save mais antigo sai (teto de 10)
-  saves.push(createSaveRecord({id:Date.now()+'-'+Math.random().toString(36).slice(2,7), name:name, mission:game.pendingNextMission, totalKills:game.totalKills, score:Math.round(game.score), diffIdx:game.diffIdx, savedAt:Date.now(), ability:game.selectedAbility, upgrades:Object.assign({},game.upgrades), upgradePoints:game.upgradePoints, hero:game.selectedHero, level:game.playerLevel, xp:game.playerXp, carriedWeapon:game.carriedLoadout?{weapon:game.carriedLoadout.weapon,rarity:game.carriedLoadout.rarity||'comum',attachment:game.carriedLoadout.attachment||'none'}:null, weapon:game.carriedLoadout?game.carriedLoadout.weapon:'pistol', weaponRarity:game.carriedLoadout?(game.carriedLoadout.rarity||'comum'):'comum'}));
+  const record=createSaveRecord({origin:game.isDailyRun?'daily':'campaign', id:Date.now()+'-'+Math.random().toString(36).slice(2,7), name:name, mission:game.pendingNextMission, totalKills:game.totalKills, score:Math.round(game.score), diffIdx:game.diffIdx, savedAt:Date.now(), ability:game.selectedAbility, upgrades:Object.assign({},game.upgrades), upgradePoints:game.upgradePoints, hero:game.selectedHero, level:game.playerLevel, xp:game.playerXp, carriedWeapon:game.carriedLoadout?{weapon:game.carriedLoadout.weapon,rarity:game.carriedLoadout.rarity||'comum',attachment:game.carriedLoadout.attachment||'none'}:null, weapon:game.carriedLoadout?game.carriedLoadout.weapon:'pistol', weaponRarity:game.carriedLoadout?(game.carriedLoadout.rarity||'comum'):'comum'});
+  if(!record) return; // origem recusada pela persistência (contrato)
+  saves.push(record);
   const fb=$('saveFeedback');
   if(!persistSaves(saves)){
     /* O storage recusou (cheio ou bloqueado): avisar em vez de fingir
@@ -539,7 +556,7 @@ function saveCurrentProgress(){
   refreshMenuMeta();
 }
 function goNextMission(){
-  if(game.isDailyRun){ game.isDailyRun=false; game.dailyConfig=null; toMenu(); return; } // contrato é missão única do dia
+  if(game.isDailyRun){ clearDailyRun(); toMenu(); return; } // contrato é missão única do dia
   const nxt=game.pendingNextMission|| (game.mission+1);
   game.mission=nxt; game.pendingNextMission=null; game.pendingSaved=false;
   hideAllOverlays(); $('hud').classList.add('on'); document.body.classList.add('playing'); game.state='play'; spawnMission(game.mission);
@@ -579,7 +596,7 @@ function gameOver(){
 }
 function pauseGame(){ if(game.state!=='play')return; game.state='pause'; pauseUiTimers(); renderAllUpgradeUI(); showOverlay('pauseScreen',true); }
 function resumeGame(){ game.state='play'; hideAllOverlays(true); resumeUiTimers(); }
-function toMenu(){ persistHeroStats(); game.state='menu'; $('hud').classList.remove('on'); document.body.classList.remove('playing'); $('objective').style.display='none'; openScreen('menu'); } // sair no meio: missão já contou como jogada e o tempo já foi somado; não conclui nem morre
+function toMenu(){ persistHeroStats(); clearDailyRun(); game.state='menu'; $('hud').classList.remove('on'); document.body.classList.remove('playing'); $('objective').style.display='none'; openScreen('menu'); } // sair no meio: missão já contou como jogada e o tempo já foi somado; não conclui nem morre
 function drawMenuBg(){ /* fundo escuro simples atrás do menu */ game.ctx.fillStyle='#04060a'; game.ctx.fillRect(0,0,game.W,game.H); }
 
 $('settingsDiffRow').addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b)return; game.settings.difficulty=+b.dataset.d; game.diffIdx=game.settings.difficulty; persistSettings(); syncDiffUI(); });

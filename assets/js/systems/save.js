@@ -84,7 +84,13 @@ export function validateSaveRecord(s){
   if (!out.id) out.id = out.savedAt + '-restored';
   return out;
 }
+/* Contrato Diário NÃO gera save de campanha (bug reportado pelo
+   usuário: salvar no fim do contrato criava um save que caía na
+   missão 2 com o herói travado do dia). A guarda vive aqui, na
+   persistência, e não só no botão escondido na tela. */
+export function canSaveCampaignProgress(isDailyRun){ return !isDailyRun; }
 export function createSaveRecord(fields){
+  if (isPlainObject(fields) && fields.origin === 'daily') return null;
   return validateSaveRecord(Object.assign({}, fields, { v: SAVE_SCHEMA_VERSION }));
 }
 export function loadSaves(){
@@ -101,4 +107,4 @@ export function persistSaves(arr){
   return writeJSON(SAVES_KEY, list.length > MAX_SAVES ? list.slice(-MAX_SAVES) : list);
 }
 
-Object.assign(globalThis, { SAVE_SCHEMA_VERSION, MAX_SAVES, LE_DEBUG, dbgWarn, SETTINGS_KEY, SAVES_KEY, readJSON, writeJSON, loadSettings, persistSettings, loadSaves, persistSaves, migrateSaveRecord, validateSaveRecord, createSaveRecord });
+Object.assign(globalThis, { SAVE_SCHEMA_VERSION, MAX_SAVES, LE_DEBUG, dbgWarn, SETTINGS_KEY, SAVES_KEY, readJSON, writeJSON, loadSettings, persistSettings, loadSaves, persistSaves, migrateSaveRecord, validateSaveRecord, createSaveRecord, canSaveCampaignProgress });

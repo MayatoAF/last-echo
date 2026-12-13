@@ -153,7 +153,7 @@ const HERO_COLORS={
   engenheiro:{torso:'#854d0e',inner:'#a16207',helm:'#713f12',visor:'#38bdf8',pack:'#422006',r:35},
 };
 function heroAbilityKey(hk){ return HERO_ABILITY[hk]||'grenade'; }
-function syncAbilityToHero(){ game.selectedAbility=heroAbilityKey(game.selectedHero); try{ game.settings.ability=game.selectedAbility; }catch(e){ dbgWarn('dados',e); } }
+function syncAbilityToHero(){ game.selectedAbility=heroAbilityKey(game.selectedHero); try{ if(!game.isDailyRun) game.settings.ability=game.selectedAbility; }catch(e){ dbgWarn('dados',e); } }
 game.heroBrowseKey='operador'; // herói MOSTRADO no carrossel (pode ser um bloqueado, só para ver as stats)
 const MAX_LEVEL=10;
 game.playerLevel=1; game.playerXp=0;
@@ -178,7 +178,7 @@ function abilityCdTotal(abKey){ const ab=ABILITIES[abKey||game.selectedAbility];
 function abilityEffect(){ return abilityEffectMult(abilityUpgradeLvl()); }
 game.upgradePoints=0;
 try{ if(game.settings && game.settings.upgrades) game.upgrades=Object.assign(game.upgrades,game.settings.upgrades); if(game.settings && typeof game.settings.upgradePoints==='number') game.upgradePoints=game.settings.upgradePoints; if(game.settings && game.settings.hero && HEROES[game.settings.hero]) game.selectedHero=game.settings.hero; if(game.settings && typeof game.settings.level==='number') game.playerLevel=clamp(Math.round(game.settings.level),1,MAX_LEVEL); if(game.settings && typeof game.settings.xp==='number') game.playerXp=Math.max(0,Math.round(game.settings.xp)); }catch(e){ dbgWarn('dados',e); }
-function persistProgression(){ try{ game.settings.upgrades=Object.assign({},game.upgrades); game.settings.upgradePoints=game.upgradePoints; game.settings.ability=game.selectedAbility; game.settings.hero=game.selectedHero; game.settings.level=game.playerLevel; game.settings.xp=game.playerXp; persistSettings(); }catch(e){ dbgWarn('dados',e); } }
+function persistProgression(){ try{ game.settings.upgrades=Object.assign({},game.upgrades); game.settings.upgradePoints=game.upgradePoints; /* herói/habilidade travados do Contrato Diário não viram os salvos da campanha */ if(!game.isDailyRun){ game.settings.ability=game.selectedAbility; game.settings.hero=game.selectedHero; } game.settings.level=game.playerLevel; game.settings.xp=game.playerXp; persistSettings(); }catch(e){ dbgWarn('dados',e); } }
 /* Jogo NOVO = campanha nova: aprimoramentos e pontos são DESTA campanha.
    Sem zerar aqui, o jogo novo herdava os upgrades/pontos do save carregado
    (eles vivem nas configurações do aparelho e o loadSave os injeta nas
