@@ -200,6 +200,7 @@ function syncSettingsUI(){
   setT('setSound',game.settings.sound!==false); setT('setShake',game.settings.shake!==false);
   setT('setVibration',game.settings.vibration!==false); setT('setColorblind',!!game.settings.colorblind);
   setT('setMinimap',game.settings.minimap!==false);
+  document.querySelectorAll('#musicVolRow .diff').forEach(d=>d.classList.toggle('sel',Math.abs(+d.dataset.mv-(typeof game.settings.musicVolume==='number'?game.settings.musicVolume:.6))<0.01));
   document.querySelectorAll('#hudScaleRow .diff').forEach(d=>d.classList.toggle('sel',Math.abs(+d.dataset.hs-(game.settings.hudScale||1))<0.01));
   document.querySelectorAll('#coneOpacityRow .diff').forEach(d=>d.classList.toggle('sel',Math.abs(+d.dataset.co-(typeof game.settings.coneOpacity==='number'?game.settings.coneOpacity:.55))<0.01));
   document.querySelectorAll('#stickScaleRow .diff').forEach(d=>d.classList.toggle('sel',Math.abs(+d.dataset.ss-(game.settings.stickScale||1))<0.01));
@@ -396,6 +397,7 @@ function loadSave(id){
   showBanner('Save carregado','Retomando na Missão '+game.mission);
 }
 function missionComplete(){
+  if(typeof musicStop==='function') musicStop();
   heroStatEvent('completed'); // estatística por herói: extraiu = concluída
   sfx.extract();
   // A arma em mãos na extração é a arma de entrada da próxima missão
@@ -572,7 +574,7 @@ function gameOver(){
   // Estatística por herói: só conta morte se o JOGADOR morreu
   // (terminal destruído na defesa encerra sem morte).
   if(game.player && game.player.dead) heroStatEvent('deaths'); else if(game._runHero) persistHeroStats();
-  game.state='over';
+  game.state='over'; if(typeof musicStop==='function') musicStop();
   // Contrato Diário encerrado sem extrair: conta a tentativa no histórico
   if(game.isDailyRun && game.dailyConfig && game.missionStats) recordDailyResult(game.dailyConfig.date, game.missionStats.time, game.score, false);
   const surv=game.gameMode==='survival';
@@ -601,9 +603,9 @@ function gameOver(){
   const rb=$('retryBtn'); if(rb) rb.textContent= game.isDailyRun?'📅 Tentar o contrato de novo':(surv?'🌊 Jogar a sobrevivência de novo':'↻ Tentar de novo');
   $('hud').classList.remove('on'); document.body.classList.remove('playing'); showOverlay('overScreen');
 }
-function pauseGame(){ if(game.state!=='play')return; game.state='pause'; pauseUiTimers(); renderAllUpgradeUI(); showOverlay('pauseScreen',true); }
-function resumeGame(){ game.state='play'; hideAllOverlays(true); resumeUiTimers(); }
-function toMenu(){ persistHeroStats(); clearDailyRun(); game.state='menu'; $('hud').classList.remove('on'); document.body.classList.remove('playing'); $('objective').style.display='none'; openScreen('menu'); } // sair no meio: missão já contou como jogada e o tempo já foi somado; não conclui nem morre
+function pauseGame(){ if(game.state!=='play')return; game.state='pause'; pauseUiTimers(); if(typeof musicPause==='function') musicPause(); renderAllUpgradeUI(); showOverlay('pauseScreen',true); }
+function resumeGame(){ game.state='play'; hideAllOverlays(true); resumeUiTimers(); if(typeof musicResume==='function') musicResume(); }
+function toMenu(){ persistHeroStats(); clearDailyRun(); game.state='menu'; if(typeof musicMenu==='function') musicMenu(); $('hud').classList.remove('on'); document.body.classList.remove('playing'); $('objective').style.display='none'; openScreen('menu'); } // sair no meio: missão já contou como jogada e o tempo já foi somado; não conclui nem morre
 function drawMenuBg(){ /* fundo escuro simples atrás do menu */ game.ctx.fillStyle='#04060a'; game.ctx.fillRect(0,0,game.W,game.H); }
 
 $('settingsDiffRow').addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b)return; game.settings.difficulty=+b.dataset.d; game.diffIdx=game.settings.difficulty; persistSettings(); syncDiffUI(); });
@@ -694,13 +696,14 @@ document.querySelectorAll('[data-back="menu"]').forEach(b=>b.addEventListener('c
 $('btnSaveProgress').addEventListener('click',saveCurrentProgress);
 $('btnNextMission').addEventListener('click',goNextMission);
 $('btnCompleteMenu').addEventListener('click',toMenu);
-const bindToggle=(id,key)=>{ $(id).addEventListener('click',()=>{ game.settings[key]=!(game.settings[key]!==false); persistSettings(); syncSettingsUI(); if(key==='sound'&&game.settings.sound) audio(); }); };
+const bindToggle=(id,key)=>{ $(id).addEventListener('click',()=>{ game.settings[key]=!(game.settings[key]!==false); persistSettings(); syncSettingsUI(); if(key==='sound'){ if(game.settings.sound){ audio(); if(typeof musicSetVolume==='function') musicSetVolume(); } else if(typeof musicStop==='function') musicStop(); } }); };
 bindToggle('setSound','sound'); bindToggle('setShake','shake');
 bindToggle('setVibration','vibration'); bindToggle('setColorblind','colorblind');
 bindToggle('setMinimap','minimap');
 { const tb=$('setTutorial'); if(tb) tb.addEventListener('click',()=>{ game.settings.tutorialDone=false; persistSettings(); tb.textContent='✓ Na próxima missão'; setTimeout(()=>{ tb.textContent='Rever'; },1800); }); }
 { const bindScale=(rowId,attr,key)=>{ const row=$(rowId); if(!row) return; row.addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b) return; game.settings[key]=parseFloat(b.dataset[attr]); persistSettings(); syncSettingsUI(); }); };
-  bindScale('hudScaleRow','hs','hudScale'); bindScale('coneOpacityRow','co','coneOpacity'); bindScale('stickScaleRow','ss','stickScale'); }
+  bindScale('hudScaleRow','hs','hudScale');
+  { const row=$('musicVolRow'); if(row) row.addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b) return; game.settings.musicVolume=parseFloat(b.dataset.mv); persistSettings(); syncSettingsUI(); if(typeof musicSetVolume==='function') musicSetVolume(); }); } bindScale('coneOpacityRow','co','coneOpacity'); bindScale('stickScaleRow','ss','stickScale'); }
 { const hp=$('heroPrevBtn'); if(hp) hp.addEventListener('click',()=>cycleHero(-1)); const hn=$('heroNextBtn'); if(hn) hn.addEventListener('click',()=>cycleHero(1)); const cp=$('compHeroPrevBtn'); if(cp) cp.addEventListener('click',()=>cycleHero(-1)); const cn=$('compHeroNextBtn'); if(cn) cn.addEventListener('click',()=>cycleHero(1)); }
 game.heroBrowseKey=game.selectedHero; syncAbilityToHero();
 syncSettingsUI(); refreshMenuMeta(); renderAllHeroGrids(); renderAllAbilityGrids(); renderAllUpgradeUI();

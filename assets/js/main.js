@@ -8,6 +8,7 @@ import './store.js';
 import './systems/hero-rules.js';
 import './dados.js';
 import './audio.js';
+import './music.js';
 import './engine/physics.js';
 import './mapa.js';
 import './input/controls.js';

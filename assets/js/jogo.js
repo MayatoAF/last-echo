@@ -198,6 +198,7 @@ function spawnMission(n){
   const mb=document.getElementById('mapBanner'); if(mb){ const th=mapTheme(); mb.textContent=th.icon+' '+th.name; mb.style.display='block'; game.mapBannerUntil=performance.now()+3000; }
   const hi=document.getElementById('hearIndicator'); if(hi) hi.classList.remove('on');
   updateHUD(); refreshObjective();
+  if(typeof musicStart==='function') musicStart(game.currentMapId); /* trilha do tema da missão (Contrato usa o tema do dia) */
   const typeDef=MISSION_TYPES[game.missionType];
   const modTxt=game.activeModifier?(' · '+game.activeModifier.icon+' '+game.activeModifier.name):'';
   if(daily){

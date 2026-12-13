@@ -523,3 +523,16 @@ sempre telegrafado:
 Equilíbrio: dano de golpe forte continua alto mas evitável (a
 telegráfia é a defesa); cooldowns da variante são longos e a trava
 de ação espaça os golpes. Drop do boss continua Rara/Lendária.
+
+## Trilha sonora adaptativa (v24)
+
+Música 100% procedural (`assets/js/music.js`), zero arquivo de áudio:
+scheduler com lookahead no relógio do AudioContext, camadas
+base/combate/boss com crossfade via `setTargetAtTime`. Identidade por
+tema (Galpão metálico lento, Rua synthwave com arpejo, Lab frio
+espaçado); camada segue o estado (exploração/combate/boss/fase 2/
+extração), menu com base discreta. Volume próprio em Configurações
+(`settings.musicVolume`, padrão 0.6), respeitando o mudo geral;
+master da música conservador + lowpass para nunca abafar passos,
+tiros e telegráfia. Pausa congela os ganhos e o scheduler; sair da
+missão para a trilha.

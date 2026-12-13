@@ -1,0 +1,51 @@
+/* Trilha adaptativa: lógica pura (temas, camadas, notas, volume). */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MUSIC_THEMES, musicThemeFor, midiFreq, chordNotes, musicLayerFor, LAYER_GAINS, musicVolumeFromSettings } from '../assets/js/music.js';
+
+test('temas dos 3 mapas existem com identidade própria', () => {
+  for (const id of ['galpao', 'rua', 'lab']) {
+    const th = MUSIC_THEMES[id];
+    assert.ok(th && th.bpm > 50 && th.prog.length === 4, id);
+  }
+  assert.notEqual(MUSIC_THEMES.galpao.bpm, MUSIC_THEMES.rua.bpm);
+  assert.equal(musicThemeFor('inexistente'), MUSIC_THEMES.galpao);
+});
+
+test('midiFreq e acordes da progressão', () => {
+  assert.ok(Math.abs(midiFreq(69) - 440) < 0.001);
+  const th = MUSIC_THEMES.rua;
+  assert.deepEqual(chordNotes(th, 0), [45, 48, 52]);       // Am
+  assert.deepEqual(chordNotes(th, 1), [41, 45, 48]);       // F
+  assert.deepEqual(chordNotes(th, 4), chordNotes(th, 0));  // ciclo
+  assert.deepEqual(chordNotes(th, -1), chordNotes(th, 3));
+});
+
+test('camada segue o estado da missão', () => {
+  assert.equal(musicLayerFor({ state: 'menu' }), 'menu');
+  assert.equal(musicLayerFor({ state: 'over' }), 'off');
+  assert.equal(musicLayerFor({ state: 'pause' }), 'off');
+  assert.equal(musicLayerFor({ state: 'play', missionPhase: 'clear', engaged: 0 }), 'explore');
+  assert.equal(musicLayerFor({ state: 'play', missionPhase: 'clear', engaged: 2 }), 'combat');
+  assert.equal(musicLayerFor({ state: 'play', missionPhase: 'clear', engaged: 0, recentCombat: true }), 'combat');
+  assert.equal(musicLayerFor({ state: 'play', missionPhase: 'bossIncoming', engaged: 0 }), 'boss');
+  assert.equal(musicLayerFor({ state: 'play', missionPhase: 'clear', bossAlive: true, engaged: 3 }), 'boss');
+  assert.equal(musicLayerFor({ state: 'play', missionPhase: 'extract', engaged: 3 }), 'extract');
+});
+
+test('ganhos por camada: combate/boss sobem, menu discreto, off zera', () => {
+  assert.equal(LAYER_GAINS.off.base + LAYER_GAINS.off.combat + LAYER_GAINS.off.boss, 0);
+  assert.ok(LAYER_GAINS.menu.base < LAYER_GAINS.explore.base);
+  assert.equal(LAYER_GAINS.explore.combat, 0);
+  assert.ok(LAYER_GAINS.combat.combat > LAYER_GAINS.explore.combat);
+  assert.ok(LAYER_GAINS.boss.boss > 0 && LAYER_GAINS.boss.combat > 0);
+  assert.equal(LAYER_GAINS.extract.combat + LAYER_GAINS.extract.boss, 0);
+});
+
+test('volume da música: padrão discreto e clamp', () => {
+  assert.equal(musicVolumeFromSettings(null), 0.6);
+  assert.equal(musicVolumeFromSettings({}), 0.6);
+  assert.equal(musicVolumeFromSettings({ musicVolume: 0 }), 0);
+  assert.equal(musicVolumeFromSettings({ musicVolume: 2 }), 1);
+  assert.equal(musicVolumeFromSettings({ musicVolume: -1 }), 0);
+});
