@@ -404,38 +404,50 @@ cresce mais pela **composição** do que pela vida.
 
 ### Curva de composição (campanha)
 
-Arquétipos entram um por vez, sem parede; total trava em 16
-(performance) e a vida escala mais suave que o linear antigo
-(`1 + min(missão−1,12)×0,035 + …`: missão 10 = 1,32 contra 1,60
-antes), porque a composição já endurece a missão.
+Arquétipos entram um por vez, sem parede; a vida escala mais suave
+que o linear antigo (`1 + min(missão−1,12)×0,035 + …`: missão 10 =
+1,32 contra 1,60 antes), porque a composição já endurece a missão.
 
-| Missão | Total | Composição (padrão/rusher/atirador/pesado/granadeiro/suporte) | Vida × |
-|---|---|---|---|
-| 1 | 5 | 4/1/–/–/–/– | 1,00 |
-| 2 | 6 | 4/1/1/–/–/– | 1,04 |
-| 3 | 8 | 4/2/1/–/–/1 | 1,07 |
-| 4 | 9 | 4/2/1/1/–/1 | 1,11 |
-| 5 | 11 | 4/2/2/1/1/1 | 1,14 |
-| 6 | 12 | 4/3/2/1/1/1 | 1,18 |
-| 7 | 13 | 4/3/2/2/1/1 | 1,21 |
-| 8 | 14 | 4/3/2/2/2/1 | 1,25 |
-| 9 | 15 | 4/4/2/2/2/1 | 1,28 |
-| 10 | 16 | 4/4/3/2/2/1 | 1,32 |
-| 11–16 | 16 | padrão encolhe até 2; pesado/granadeiro ≤3, suporte ≤2 | 1,35–1,48 |
+**v30 — mais inimigos para o mapa maior:** a curva original
+(5→16 bots, teto 16) foi desenhada para o mapa pequeno; com as
+3 áreas da v29, a missão 1 espalhava [2,2,1] bots e a área atual
+parecia vazia (feedback do jogador: "pouquíssimos inimigos").
+Totais quase dobraram (9→27, teto 32 da missão 15 em diante) sem
+inflar vida/dano — quantidade, não inflação. Como o portão só abre
+ao limpar a área, o simultâneo ativo é ~40% do total (missão 10:
+área 0 com 11 bots, 16 selados patrulhando atrás dos portões).
+Tetos dos especiais subiram junto (pesado/granadeiro ≤4, suporte
+≤3) para o aumento não virar só bot padrão.
+
+| Missão | Total | Composição (padrão/rusher/atirador/pesado/granadeiro/suporte) | Áreas ~40/35/25 | Vida × |
+|---|---|---|---|---|
+| 1 | 9 | 6/3/–/–/–/– | 4/3/2 | 1,00 |
+| 2 | 11 | 6/3/2/–/–/– | 4/4/3 | 1,04 |
+| 3 | 13 | 6/4/2/–/–/1 | 5/5/3 | 1,07 |
+| 4 | 15 | 6/4/2/1/–/2 | 6/5/4 | 1,11 |
+| 5 | 17 | 6/4/3/1/1/2 | 7/6/4 | 1,14 |
+| 6 | 19 | 6/5/3/2/1/2 | 8/7/4 | 1,18 |
+| 7 | 21 | 6/6/3/2/2/2 | 8/7/6 | 1,21 |
+| 8 | 23 | 6/6/4/2/2/3 | 9/8/6 | 1,25 |
+| 9 | 25 | 6/7/4/3/2/3 | 10/9/6 | 1,28 |
+| 10 | 27 | 7/7/4/3/3/3 | 11/9/7 | 1,32 |
+| 11–15 | 28–32 | +1/missão (rusher/atirador/pesado/granadeiro em rodízio) | — | 1,35–1,48 |
+| 16+ | 32 | teto; só a vida escala | 13/11/8 | 1,50+ |
 
 A lista é embaralhada no spawn (o pesado não nasce sempre no mesmo
-lugar da fila). Reforços da Defesa de ponto: 3 bots sem
+lugar da fila). Reforços da Defesa de ponto: 4 bots sem
 pesado/granadeiro (atirador entra da missão 4) — o terminal já é o
 alvo.
 
 ### Sobrevivência e Contrato Diário
 
 - **Sobrevivência**: mesma composição (onda w ≈ missão w) com total
-  maior — alvo `min(5+(w−1)×2, 20)` (onda 1 = missão 1, 5 bots;
-  onda 5 = 13, como antes), reforço padrão/rusher até o alvo, boss
-  a cada 5 ondas como sempre. Vida da onda mais suave:
-  `1+(w−1)×0,055` até a onda 10 (antes 1+w×0,09).
-- **Contrato Diário**: composição de "missão 2" (6 bots, já com
+  maior — alvo `min(9+(w−1)×3, 32)` (onda 1 = missão 1, 9 bots;
+  onda 5 = 21 + boss; trava em 32 da onda 9). Reforços rodiziam
+  padrão/rusher/atirador/suporte respeitando a entrada gradual
+  (suporte ≤3); boss a cada 5 ondas como sempre. Vida da onda mais
+  suave: `1+(w−1)×0,055` até a onda 10 (antes 1+w×0,09).
+- **Contrato Diário**: composição de "missão 2" (11 bots, já com
   atirador) sorteada com a seed do dia (`seed + '-bots'`): mesmos
   inimigos para todo mundo, junto de mapa/herói/arma/loot. Textos
   do menu/feed atualizados para dizer isso.

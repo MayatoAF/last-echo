@@ -135,43 +135,46 @@ export function grenadierCanThrow(ctx) {
    agora é ~1,32) porque pesado/granadeiro/atirador já endurecem a
    missão. Arquétipos entram um por vez, sem parede: missão 1 só
    padrão+rusher, atirador na 2, suporte na 3, pesado na 4,
-   granadeiro na 5; depois disso a mistura engrossa devagar e o
-   total trava em 16 (performance no celular). Tabela completa em
-   docs/decisoes.md. */
+   granadeiro na 5; depois disso a mistura engrossa devagar.
+
+   v30 (mapas maiores em 3 áreas, v29): a curva antiga (5→16 bots)
+   foi desenhada para o mapa pequeno; espalhada pelas 3 áreas, a
+   missão 1 virava [2,2,1] e a área atual parecia vazia (feedback do
+   jogador). Totais quase dobraram (9→27, teto 32 da missão 15 em
+   diante) sem inflar vida/dano: como o portão só abre ao limpar a
+   área, o simultâneo ativo é ~40% do total (área 0 da missão 10 =
+   11 bots; o resto está selado atrás dos portões, patrulhando).
+   Tetos dos especiais subiram junto (pesado/granadeiro ≤4,
+   suporte ≤3) para o aumento não virar só bot padrão. Tabela
+   completa em docs/decisoes.md. */
 export function missionHpMult(n) {
   const m = Math.max(1, n | 0);
   return 1 + Math.min(m - 1, 12) * 0.035 + Math.max(0, m - 13) * 0.02;
 }
-/* Cotas exatas por missão (1–10). Da 11 em diante: total 16, padrão
-   encolhe até 3 e os arquétipos especiais têm teto (pesado/granadeiro
-   ≤3, suporte ≤2) — o resto é rusher/atirador. */
+/* Cotas exatas por missão (1–10). Da 11 em diante: +1 bot por missão
+   (rusher/atirador/pesado/granadeiro em rodízio, respeitando os
+   tetos) até o total travar em 32 na missão 15 — daí em diante só a
+   vida escala. */
 const COMPOSITION_TABLE = [
   null,
-  { padrao: 4, rusher: 1 },                                            // 1: 5
-  { padrao: 4, rusher: 1, atirador: 1 },                               // 2: 6
-  { padrao: 4, rusher: 2, atirador: 1, suporte: 1 },                   // 3: 8
-  { padrao: 4, rusher: 2, atirador: 1, pesado: 1, suporte: 1 },        // 4: 9
-  { padrao: 4, rusher: 2, atirador: 2, pesado: 1, granadeiro: 1, suporte: 1 }, // 5: 11
-  { padrao: 4, rusher: 3, atirador: 2, pesado: 1, granadeiro: 1, suporte: 1 }, // 6: 12
-  { padrao: 4, rusher: 3, atirador: 2, pesado: 2, granadeiro: 1, suporte: 1 }, // 7: 13
-  { padrao: 4, rusher: 3, atirador: 2, pesado: 2, granadeiro: 2, suporte: 1 }, // 8: 14
-  { padrao: 4, rusher: 4, atirador: 2, pesado: 2, granadeiro: 2, suporte: 1 }, // 9: 15
-  { padrao: 4, rusher: 4, atirador: 3, pesado: 2, granadeiro: 2, suporte: 1 }, // 10: 16
+  { padrao: 6, rusher: 3 },                                                    // 1: 9
+  { padrao: 6, rusher: 3, atirador: 2 },                                       // 2: 11
+  { padrao: 6, rusher: 4, atirador: 2, suporte: 1 },                          // 3: 13
+  { padrao: 6, rusher: 4, atirador: 2, pesado: 1, suporte: 2 },               // 4: 15
+  { padrao: 6, rusher: 4, atirador: 3, pesado: 1, granadeiro: 1, suporte: 2 },// 5: 17
+  { padrao: 6, rusher: 5, atirador: 3, pesado: 2, granadeiro: 1, suporte: 2 },// 6: 19
+  { padrao: 6, rusher: 6, atirador: 3, pesado: 2, granadeiro: 2, suporte: 2 },// 7: 21
+  { padrao: 6, rusher: 6, atirador: 4, pesado: 2, granadeiro: 2, suporte: 3 },// 8: 23
+  { padrao: 6, rusher: 7, atirador: 4, pesado: 3, granadeiro: 2, suporte: 3 },// 9: 25
+  { padrao: 7, rusher: 7, atirador: 4, pesado: 3, granadeiro: 3, suporte: 3 },// 10: 27
 ];
 export function compositionCounts(n) {
   const m = Math.max(1, n | 0);
   if (m < COMPOSITION_TABLE.length) return Object.assign({}, COMPOSITION_TABLE[m]);
-  const extra = Math.min(m - 10, 6);
-  const counts = { padrao: 4, rusher: 4, atirador: 3, pesado: 2, granadeiro: 2, suporte: 1 };
-  // Da missão 11 à 16, um padrão vira especial por missão (com teto).
-  const swaps = ['pesado', 'granadeiro', 'suporte', 'atirador', 'rusher', 'atirador'];
-  for (let i = 0; i < extra; i++) {
-    // Troca 1-por-1 (total continua 16): sai padrão até o piso de 2,
-    // depois rusher/atirador.
-    const donor = counts.padrao > 2 ? 'padrao' : counts.rusher > 3 ? 'rusher' : 'atirador';
-    counts[donor]--;
-    counts[swaps[i]]++;
-  }
+  const counts = Object.assign({}, COMPOSITION_TABLE[10]);
+  const additions = ['rusher', 'atirador', 'pesado', 'granadeiro', 'rusher'];
+  const extra = Math.min(m - 10, additions.length);
+  for (let i = 0; i < extra; i++) counts[additions[i]]++;
   return counts;
 }
 export function compositionTotal(counts) {
@@ -226,14 +229,17 @@ export function missionComposition(n, rng) {
 
 /* ============ SOBREVIVÊNCIA: ONDAS ============
    Mesma composição da campanha (onda w ≈ missão w), com total maior
-   (a onda é o modo inteiro, não uma fase): alvo min(5 + (w−1)×2, 20)
-   — onda 1 é a composição da missão 1 (5 bots, fácil; nasce no
-   spawnMission), da 2 em diante entram reforços padrão/rusher até o
-   alvo (onda 5 = 13, como no antigo 3+2w). Boss a cada 5 ondas
-   continua fora daqui (jogo.js). Vida também mais suave que o
-   antigo 1 + onda×0,09. */
+   (a onda é o modo inteiro, não uma fase): alvo min(9 + (w−1)×3, 32)
+   — onda 1 é a composição da missão 1 (9 bots; nasce no
+   spawnMission), da 2 em diante entram reforços até o alvo (onda 5
+   = 21 + boss, onda 9 em diante trava em 32). Os reforços rodiziam
+   padrão/rusher/atirador/suporte respeitando a entrada gradual
+   (atirador da onda 2, suporte da 3, suporte ≤3) — pesado/granadeiro
+   de reforço viraria parede, os da composição base já bastam. Boss
+   a cada 5 ondas continua fora daqui (jogo.js). Vida também mais
+   suave que o antigo 1 + onda×0,09. */
 export function waveTargetCount(w) {
-  return Math.min(5 + (Math.max(1, w | 0) - 1) * 2, 20);
+  return Math.min(9 + (Math.max(1, w | 0) - 1) * 3, 32);
 }
 export function waveHpMult(w) {
   const m = Math.max(1, w | 0);
@@ -243,25 +249,30 @@ export function waveComposition(w, rng) {
   const r = typeof rng === 'function' ? rng : Math.random;
   const list = missionComposition(w, r);
   const target = waveTargetCount(w);
-  let flip = false;
+  const counts = {};
+  for (const spec of list) counts[spec.archetype] = (counts[spec.archetype] || 0) + 1;
+  const rotation = ['padrao', 'rusher', 'atirador', 'padrao', 'rusher', 'suporte'];
+  let i = 0;
   while (list.length < target) {
-    const key = flip ? 'rusher' : 'padrao';
-    flip = !flip;
+    let key = rotation[i++ % rotation.length];
+    if (key === 'atirador' && w < 2) key = 'padrao';
+    if (key === 'suporte' && (w < 3 || (counts.suporte || 0) >= 3)) key = 'rusher';
+    counts[key] = (counts[key] || 0) + 1;
     list.push({ archetype: key, weapon: weaponForArchetype(key, w, r) });
   }
   return list.slice(0, target);
 }
 
-/* Reforços da Defesa de ponto: 3 bots sem arquétipo especial pesado
+/* Reforços da Defesa de ponto: 4 bots sem arquétipo especial pesado
    (o terminal já é o alvo; granadeiro/pesado de reforço seria parede).
-   Da missão 4 entra um atirador no trio. */
+   Da missão 4 entra um atirador no quarteto. */
 export function reinforceComposition(n, rng) {
   const r = typeof rng === 'function' ? rng : Math.random;
-  const keys = (n | 0) >= 4 ? ['padrao', 'rusher', 'atirador'] : ['padrao', 'padrao', 'rusher'];
+  const keys = (n | 0) >= 4 ? ['padrao', 'rusher', 'atirador', 'rusher'] : ['padrao', 'padrao', 'rusher', 'rusher'];
   return keys.map((key) => ({ archetype: key, weapon: weaponForArchetype(key, n, r) }));
 }
 
-/* Contrato Diário: composição de "missão 2" (6 bots, já com atirador)
+/* Contrato Diário: composição de "missão 2" (11 bots, já com atirador)
    sorteada com a seed do dia — mesmo mapa/herói/arma/loot E mesmos
    inimigos para todo mundo no dia. Quem passa o rng com seed é
    jogo.js (mulberry32 de hashSeedStr(seed + '-bots')). */

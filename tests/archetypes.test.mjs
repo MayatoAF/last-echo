@@ -113,10 +113,10 @@ describe('mapeamento arquétipo → papel do esquadrão', () => {
 });
 
 describe('composição por missão (escala menos linear)', () => {
-  it('missão 1 simples: só padrão + rusher, 5 bots', () => {
+  it('missão 1 simples: só padrão + rusher, 9 bots (v30: mapa em 3 áreas)', () => {
     const c = compositionCounts(1);
-    assert.deepEqual(c, { padrao: 4, rusher: 1 });
-    assert.equal(compositionTotal(c), 5);
+    assert.deepEqual(c, { padrao: 6, rusher: 3 });
+    assert.equal(compositionTotal(c), 9);
   });
   it('arquétipos entram gradualmente, um por vez', () => {
     assert.ok(compositionCounts(2).atirador >= 1, 'atirador na missão 2');
@@ -127,22 +127,32 @@ describe('composição por missão (escala menos linear)', () => {
     assert.equal(compositionCounts(4).granadeiro || 0, 0);
     assert.ok(compositionCounts(5).granadeiro >= 1, 'granadeiro na missão 5');
   });
-  it('total cresce sem parede e trava em 16', () => {
+  it('total cresce sem parede e trava em 32 (v30)', () => {
     let prev = compositionTotal(compositionCounts(1));
-    for (let n = 2; n <= 20; n++) {
+    for (let n = 2; n <= 30; n++) {
       const total = compositionTotal(compositionCounts(n));
       assert.ok(total >= prev, `missão ${n} não encolhe`);
       assert.ok(total - prev <= 2, `missão ${n} sem salto de parede`);
-      assert.ok(total <= 16, `missão ${n} dentro do teto de performance`);
+      assert.ok(total <= 32, `missão ${n} dentro do teto de performance`);
       prev = total;
     }
-    assert.equal(compositionTotal(compositionCounts(10)), 16);
+    assert.equal(compositionTotal(compositionCounts(10)), 27);
+    assert.equal(compositionTotal(compositionCounts(15)), 32);
+    assert.equal(compositionTotal(compositionCounts(30)), 32);
+  });
+  it('área atual nunca vazia: toda missão tem bots de sobra nas 3 áreas (v30)', () => {
+    // zoneSplit ~40/35/25: missão 1 = [4,3,2], missão 10 = [11,9,7].
+    for (let n = 1; n <= 10; n++) {
+      const total = compositionTotal(compositionCounts(n));
+      assert.ok(total >= 9, `missão ${n} com pelo menos 9 bots`);
+      assert.ok(Math.round(total * 0.25) >= 2, `missão ${n}: área final com pelo menos 2`);
+    }
   });
   it('tetos por arquétipo especial nas missões altas', () => {
     for (let n = 11; n <= 30; n++) {
       const c = compositionCounts(n);
-      assert.ok(c.pesado <= 3 && c.granadeiro <= 3 && c.suporte <= 2, `missão ${n}`);
-      assert.ok(c.padrao >= 2, 'padrão continua existindo');
+      assert.ok(c.pesado <= 4 && c.granadeiro <= 4 && c.suporte <= 3, `missão ${n}`);
+      assert.ok(c.padrao >= 6, 'padrão continua existindo');
     }
   });
   it('vida escala mais suave que o linear antigo (1 + missão×0,06)', () => {
@@ -173,10 +183,11 @@ describe('composição por missão (escala menos linear)', () => {
 });
 
 describe('sobrevivência: ondas usam a mesma composição', () => {
-  it('onda 1 fácil (missão 1), alvo cresce e trava em 20', () => {
-    assert.equal(waveComposition(1, seeded(3)).length, 5);
+  it('onda 1 = missão 1 (9 bots), alvo cresce e trava em 32 (v30)', () => {
+    assert.equal(waveComposition(1, seeded(3)).length, 9);
     assert.ok(waveTargetCount(2) > waveTargetCount(1));
-    assert.equal(waveTargetCount(30), 20);
+    assert.equal(waveTargetCount(5), 21);
+    assert.equal(waveTargetCount(30), 32);
     for (let w = 2; w <= 15; w++) assert.equal(waveComposition(w, seeded(w)).length, waveTargetCount(w));
   });
   it('arquétipos especiais entram nas ondas como nas missões', () => {
@@ -190,10 +201,10 @@ describe('sobrevivência: ondas usam a mesma composição', () => {
     assert.ok(waveHpMult(10) < 1 + 10 * 0.09);
     assert.ok(waveHpMult(20) > waveHpMult(10));
   });
-  it('reforço da defesa: 3 bots sem pesado/granadeiro', () => {
+  it('reforço da defesa: 4 bots sem pesado/granadeiro', () => {
     for (const n of [1, 4, 9]) {
       const comp = reinforceComposition(n, seeded(n));
-      assert.equal(comp.length, 3);
+      assert.equal(comp.length, 4);
       assert.ok(comp.every((s) => s.archetype !== 'pesado' && s.archetype !== 'granadeiro'));
     }
   });
@@ -284,7 +295,7 @@ describe('contrato diário: composição determinística por seed', () => {
     const a = missionComposition(DAILY_COMPOSITION_MISSION, seeded(20261211));
     const b = missionComposition(DAILY_COMPOSITION_MISSION, seeded(20261211));
     assert.deepEqual(a, b);
-    assert.equal(a.length, 6);
+    assert.equal(a.length, 11);
     assert.ok(a.some((s) => s.archetype === 'atirador'));
   });
   it('seeds diferentes embaralham diferente (não é lista fixa)', () => {
