@@ -368,6 +368,23 @@
    e carregar rápido na volta. Só registra se o navegador suportar;
    sem SW o jogo funciona igual (só sem offline). */
 if('serviceWorker' in navigator){
+  /* CACHE-MISTO: a navegação é network-first (HTML novo na hora) mas
+     JS/CSS são cache-first do SW antigo — na primeira visita após um
+     deploy, HTML novo roda com JS velho (foi o que matou as abas de
+     Configurações na v26: abas no HTML, sem bind no JS). Quando o SW
+     novo assume o controle, recarrega UMA vez para casar as versões.
+     Só se já havia um controlador (update, não primeira instalação)
+     e com trava em sessionStorage contra loop de reload. */
+  if(navigator.serviceWorker.controller){
+    navigator.serviceWorker.addEventListener('controllerchange',function(){
+      try{
+        if(sessionStorage.getItem('le-sw-reloaded')) return;
+        sessionStorage.setItem('le-sw-reloaded','1');
+      }catch(e){}
+      window.location.reload();
+    });
+  }
+  /* FIM CACHE-MISTO */
   window.addEventListener('load',function(){
     navigator.serviceWorker.register('./sw.js').then(function(reg){
       /* Força a checagem de atualização do sw.js a cada carga — sem
