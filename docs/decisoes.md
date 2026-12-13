@@ -536,3 +536,30 @@ extração), menu com base discreta. Volume próprio em Configurações
 master da música conservador + lowpass para nunca abafar passos,
 tiros e telegráfia. Pausa congela os ganhos e o scheduler; sair da
 missão para a trilha.
+
+## Áreas com portões, troca manual e fim do tutorial (v29)
+
+Mapa maior (3000–3600 × 2500–2900, antes 2300–2800 × 1700–2000)
+dividido em 3 áreas horizontais (`systems/zones.js` = lógica pura;
+geometria em `mapa.js`). Área 0 (spawn) aberta; portões ciano nas
+divisórias bloqueiam movimento, tiro e luz como qualquer parede.
+Campanha/Contrato: bots distribuídos ~40/35/25 pelas áreas e o
+portão abre ao limpar a área atual (banner + feed + som; mini-mapa
+mostra áreas bloqueadas escuras e o portão). Bots selados atrás de
+portão não ouvem tiro, não recebem rádio nem formam esquadrão.
+Objetivos forçam progressão: refém e boss na área final, itens de
+coleta nas áreas 1–2; Defesa nasce com tudo aberto e terminal perto
+do spawn (atacantes precisam chegar); Sobrevivência abre as áreas
+nas ondas 3 e 6. Sala do Keycard continua existindo, longe dos
+portões. Contrato Diário segue determinístico (mesma seed = mesmo
+mapa, portões, bots e loot).
+
+Troca de arma virou manual: passar por cima não troca mais; sobre a
+arma aparece o botão TROCAR (nome + raridade, borda na cor da
+raridade) centralizado acima dos joysticks, e só o toque troca (a
+atual cai no chão). Suprimentos continuam por encostar; caixa de
+loot com arma usa o mesmo botão.
+
+Tutorial tático removido por completo (dicas da primeira missão,
+opção em Configurações e código); chave órfã em settings antigos é
+ignorada sem erro.

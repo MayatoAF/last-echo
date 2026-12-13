@@ -7,6 +7,7 @@ import { stepHearingRadius, operadorCdAfterKill, flechaRollFinishesReload, mural
 import { missionComposition, missionHpMult, waveComposition, waveHpMult,
   reinforceComposition, DAILY_COMPOSITION_MISSION } from './entities/archetypes.js';
 import { mulberry32 } from './engine/rng.js';
+import { zoneSplit, survivalZonesUnlocked } from './systems/zones.js';
 /* Last Echo — JOGO (módulo): estado da partida, jogador, spawn de missão,
    sobrevivência, combate, fluxo de objetivos e HUD. O loop principal vive
    em engine/loop.js, a IA em entities/bot-ai.js, a renderização em
@@ -43,11 +44,9 @@ game.mapBannerUntil=0; // banner do mapa: só nos primeiros segundos da missão
    estático (paredes simplificadas + rota + marcadores). Resetado a
    cada spawnMission; a extração é anotada em missionComplete(). */
 game.missionReplay=null; // {route:[],kills:[],bossDeath,extract,t,world:{w,h},walls:[]}
-game.tutStep=-1; game.tutT=0; game.tutStartAngle=0;
 /* Referências DOM cacheadas uma vez (módulos ES são diferidos: o DOM já
-   existe quando este módulo avalia) — tutorialUpdate/refreshObjective
-   não fazem mais getElementById a cada chamada. */
-const elTutorialTip=document.getElementById('tutorialTip');
+   existe quando este módulo avalia) — refreshObjective não faz mais
+   getElementById a cada chamada. */
 const elObjective=document.getElementById('objective');
 const elMapBanner=document.getElementById('mapBanner');
 game.vitalsShownUntil=0; game.lastVitalsHp=null; game.lastVitalsAr=null;
@@ -99,9 +98,21 @@ function makePlayer(){
 function newWeaponState(key){ const w=getEffWeapon(key); return {mag:w.mag, reserve:w.reserve}; }
 
 /* ============ SPAWN ============ */
-function freeSpot(minD){
-  for(let i=0;i<200;i++){
-    const x=rand(90,game.WORLD.w-90), y=rand(90,game.WORLD.h-90);
+/* freeSpot(minD, zone): zone = número (só naquela área), 'any'
+   (qualquer área, inclusive bloqueada — loot/props) ou omitido
+   (só nas áreas JÁ desbloqueadas: nada essencial nasce atrás de
+   portão fechado). As áreas são faixas horizontais contíguas a
+   partir de baixo, então "desbloqueado" = y abaixo da fronteira
+   da maior área aberta. */
+function freeSpot(minD, zone){
+  const bands=(typeof game.zones!=='undefined'&&game.zones.length)?game.zones:null;
+  let yLo=90, yHi=game.WORLD.h-90;
+  if(bands && zone!=='any'){
+    if(typeof zone==='number' && bands[zone]){ yLo=bands[zone].y0+70; yHi=bands[zone].y1-70; }
+    else { const open=bands.filter(z=>z.unlocked); if(open.length) yLo=Math.min(...open.map(z=>z.y0))+70; }
+  }
+  for(let i=0;i<240;i++){
+    const x=rand(90,game.WORLD.w-90), y=rand(yLo,Math.max(yLo+10,yHi));
     // Nada nasce DENTRO da sala trancada (só entra quem tem o keycard):
     // sem isso um bot, o refém ou o terminal podiam ficar inalcançáveis.
     if(typeof game.lockedRoom!=='undefined' && game.lockedRoom && !game.lockedRoom.opened){
@@ -111,12 +122,13 @@ function freeSpot(minD){
     if(game.player && Math.hypot(x-game.player.x,y-game.player.y)<minD) continue;
     const p={x,y,r:16}; if(!solidAt(x,y,20)) return {x,y};
   }
-  return {x:200,y:200};
+  return {x:game.WORLD.w/2,y:clamp((yLo+yHi)/2,90,game.WORLD.h-90)};
 }
 function openExtraction(){
   if(game.extract) return;
   const s2=freeSpot(200);
-  game.extract={x:clamp(game.player.x+rand(-500,500),120,game.WORLD.w-120), y:clamp(game.player.y-420,120,game.WORLD.h-120), r:44};
+  const openTop=(typeof game.zones!=='undefined'&&game.zones.length)?Math.min(...game.zones.filter(z=>z.unlocked).map(z=>z.y0)):0;
+  game.extract={x:clamp(game.player.x+rand(-500,500),120,game.WORLD.w-120), y:clamp(game.player.y-420,openTop+120,game.WORLD.h-120), r:44};
   if(solidAt(game.extract.x,game.extract.y,50)){ game.extract.x=s2.x; game.extract.y=s2.y; }
   game.missionPhase='extract'; game.missionDone=true;
   refreshObjective(); updateHUD();
@@ -153,12 +165,22 @@ function spawnMission(n){
   // (mesmos inimigos para todo mundo), como mapa/herói/arma/loot.
   // Sobrevivência onda 1 = composição da missão 1 (fácil); as ondas
   // seguintes usam waveComposition em spawnSurvivalWave.
+  /* Bots distribuídos pelas 3 áreas (zoneSplit): o jogador enfrenta
+     uma área de cada vez e o portão abre ao limpá-la. Defesa de
+     ponto é a exceção: tudo aberto e bots no mapa todo, porque os
+     atacantes precisam chegar ao terminal. */
+  const isDefend = game.gameMode==='campaign' && game.missionType==='defend';
+  if(isDefend && typeof unlockZoneTo==='function') unlockZoneTo(2,false);
+  const spawnSpread=(specs,hpMult)=>{
+    if(isDefend){ for(const spec of specs) spawnBot(spec,hpMult,1,560,'any'); return; }
+    const split=zoneSplit(specs.length); let idx=0;
+    for(let z=0;z<3;z++) for(let k=0;k<split[z];k++) spawnBot(specs[idx++],hpMult,1,560,z);
+  };
   if(daily){
     const rng=mulberry32(hashSeedStr(game.dailyConfig.seed+'-bots')||1);
-    for(const spec of missionComposition(DAILY_COMPOSITION_MISSION,rng))
-      spawnBot(spec, missionHpMult(DAILY_COMPOSITION_MISSION), 1, 560);
+    spawnSpread(missionComposition(DAILY_COMPOSITION_MISSION,rng), missionHpMult(DAILY_COMPOSITION_MISSION));
   } else {
-    for(const spec of missionComposition(n)) spawnBot(spec, missionHpMult(n), 1, 560);
+    spawnSpread(missionComposition(n), missionHpMult(n));
   }
   // pickups iniciais: SÓ suprimentos (kit, munição, colete) — NENHUMA arma
   // solta pelo mapa. Arma nova só vem de duas fontes: drop de inimigo
@@ -177,22 +199,22 @@ function spawnMission(n){
   // Entidades do objetivo da missão
   if(game.gameMode==='campaign'){
     if(game.missionType==='rescue'){
-      const s=freeSpot(760);
+      const s=freeSpot(760,2); // refém na área final: atravessar o mapa é a missão
       game.hostage={x:s.x,y:s.y,r:14,rescued:false,stepPhase:0,angle:rand(0,TAU)};
     } else if(game.missionType==='defend'){
-      let px=game.WORLD.w/2, py=game.WORLD.h/2; const f=freeNear(px,py,40); if(f){ px=f.x; py=f.y; }
+      let px=game.WORLD.w/2, py=game.WORLD.h-520; const f=freeNear(px,py,40); if(f){ px=f.x; py=f.y; } // terminal perto do spawn (área 0)
       game.defendPoint={x:px,y:py,r:34,hp:320,maxhp:320};
       game.defendTimer=75; game.defendReinforceT=18;
       for(const b of game.bots){ b.tx=px; b.ty=py; }
     } else if(game.missionType==='collect'){
       game.collectTotal=5;
-      for(let i=0;i<game.collectTotal;i++){ const s=freeSpot(340); game.collectItems.push({x:s.x,y:s.y,r:13,bob:rand(0,TAU),taken:false}); }
+      // Itens espalhados: 2 na área do meio, 3 na final (nenhum na inicial)
+      for(let i=0;i<game.collectTotal;i++){ const s=freeSpot(340,i<2?1:2); game.collectItems.push({x:s.x,y:s.y,r:13,bob:rand(0,TAU),taken:false}); }
     }
   }
   spawnLootCrates(game.gameMode==='survival'?5:6, daily ? game.dailyConfig.seed : undefined);
   game.radiusFx=[];
-  if(!game.settings.tutorialDone){ game.tutStep=0; game.tutT=0; game.tutStartAngle=game.player.angle; } else game.tutStep=-1;
-  const tt0=document.getElementById('tutorialTip'); if(tt0){ tt0.classList.remove('on'); tt0.textContent=''; }
+  game.swapCandidate=null; syncSwapButton();
   // Banner do mapa: aparece só na abertura da missão e some em ~3s —
   // ele NÃO pode ficar flutuando no meio da tela durante o jogo.
   const mb=document.getElementById('mapBanner'); if(mb){ const th=mapTheme(); mb.textContent=th.icon+' '+th.name; mb.style.display='block'; game.mapBannerUntil=performance.now()+3000; }
@@ -210,6 +232,7 @@ function spawnMission(n){
   } else {
     showBanner('Missão '+n+' — '+mapTheme().name, mapTheme().icon+' Mapa procedural gerado para esta missão · '+typeDef.name+': '+typeDef.desc+modTxt+(game.carriedLoadout&&WEAPONS[game.carriedLoadout.weapon]&&n>1?(' · Arma carregada: '+WEAPONS[game.carriedLoadout.weapon].name):''));
     feed(mapTheme().icon+' Mapa procedural: '+mapTheme().name+' · '+typeDef.icon+' Missão '+n+': '+typeDef.name+(game.activeModifier?(' · '+game.activeModifier.icon+' Modificador: '+game.activeModifier.name):''));
+    if(game.missionType!=='defend') feed('🚪 Mapa em 3 áreas: limpe os bots da área atual para abrir o portão da próxima');
     feed('📦 6 caixas de loot espalhadas — encoste para abrir');
   }
 }
@@ -226,6 +249,9 @@ function spawnSurvivalWave(){
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.remove('on');
   // Mesma composição da campanha (onda w ≈ missão w) com total maior;
   // vida mais suave que o antigo 1+onda×0,09 (ver archetypes.js).
+  /* Áreas da Sobrevivência abrem por onda (3 e 6): o mapa cresce
+     junto com a pressão. Bots da onda nascem só nas áreas abertas. */
+  if(typeof unlockZoneTo==='function') unlockZoneTo(survivalZonesUnlocked(game.survivalWave)-1, true);
   const comp=waveComposition(game.survivalWave);
   const count=comp.length;
   const hpMult=waveHpMult(game.survivalWave);
@@ -305,7 +331,9 @@ function refreshObjective(){
   } else { // eliminação (fluxo clássico)
     if(game.missionPhase==='extract') txt='🟢 Vá para a extração!';
     else if(game.missionPhase==='boss'||game.missionPhase==='bossIncoming') txt='👑 Derrote o BOSS!'+modTag;
-    else { const alive=game.bots.filter(b=>!b.dead&&!b.isBoss).length; txt='🎯 Bots restantes: '+alive+modTag; }
+    else { const alive=game.bots.filter(b=>!b.dead&&!b.isBoss).length;
+      const areaNow=(typeof zoneUnlockedCount==='function')?zoneUnlockedCount():1;
+      txt='🎯 Bots restantes: '+alive+' · Área '+areaNow+'/3'+modTag; }
   }
   const unopened=(typeof game.lootCrates!=='undefined')?game.lootCrates.filter(c=>!c.opened).length:0;
   const fullTxt=txt+(unopened?(' · 📦 '+unopened+' loot'):'');
@@ -620,6 +648,10 @@ function kill(t,fromPlayer){
   // Esquadrão: vizinhos próximos são alertados da morte (abate
   // silencioso denuncia bem menos — ver aiOnBotKilled).
   if(typeof aiOnBotKilled==='function') aiOnBotKilled(t,fromPlayer,silent);
+  // Áreas: limpar os bots da área atual abre o portão da próxima
+  // (vale eliminação, resgate, coleta e Contrato; defesa já nasce
+  // aberta e sobrevivência abre por onda).
+  if(typeof checkZoneUnlocks==='function') checkZoneUnlocks();
   // drops
   const roll=Math.random();
   if(roll<.30) game.pickups.push(makePickup('ammo',t.x+rand(-14,14),t.y+rand(-14,14)));
@@ -632,7 +664,7 @@ function kill(t,fromPlayer){
     const anyAlive=game.bots.some(b=>!b.dead);
     if(!anyAlive && game.defendTimer>0){
       feed('🛡️ Reforços inimigos a caminho do terminal!');
-      for(const spec of reinforceComposition(game.mission)) spawnBot(spec, missionHpMult(game.mission), 1, 620);
+      for(const spec of reinforceComposition(game.mission)) spawnBot(spec, missionHpMult(game.mission), 1, 620, 'any');
       for(const b of game.bots){ if(!b.dead){ b.tx=game.defendPoint.x; b.ty=game.defendPoint.y; } }
     }
     updateHUD(); return;
@@ -699,25 +731,6 @@ function showDamageDirection(){
   el.classList.add('on');
   cancelUiTimer(dmgDirTimer);
   dmgDirTimer=newUiTimer(()=>{ dmgDirTimer=null; el.classList.remove('on'); },650);
-}
-const TUT_STEPS=[
-  '🧭 Gire a mira — o cone da sua arma é a sua visão. Fora dele, só contornos fracos do cenário.',
-  '🎯 Inimigo dentro do cone = tiro automático. A iluminação clareia de leve e um tique seco confirma o engajamento.',
-  '⚠ Os cones dos bots revelam onde eles estão olhando. Não cruze um cone de frente — flanqueie pela cobertura.'
-];
-function tutorialUpdate(dt){
-  const el=elTutorialTip; if(!el) return;
-  if(game.tutStep<0||!game.player){ el.classList.remove('on'); return; }
-  game.tutT+=dt;
-  el.textContent=TUT_STEPS[game.tutStep]; el.classList.add('on');
-  let advance=false;
-  if(game.tutStep===0 && (Math.abs(angDiff(game.player.angle,game.tutStartAngle))>0.7 || game.tutT>7)) advance=true;
-  else if(game.tutStep===1 && (game.player.autoTarget || game.tutT>8)) advance=true;
-  else if(game.tutStep===2 && game.tutT>7) advance=true;
-  if(advance){
-    game.tutStep++; game.tutT=0;
-    if(game.tutStep>=TUT_STEPS.length){ game.tutStep=-1; game.settings.tutorialDone=true; persistSettings(); el.classList.remove('on'); }
-  }
 }
 function showHit(){ const h=document.getElementById('hitmark'); h.style.opacity=1; h.style.transition='none'; requestAnimationFrame(()=>{ h.style.transition='opacity .25s'; h.style.opacity=0; }); sfx.hit(); }
 /* Timer do banner guardado: um banner novo cancela o anterior (antes,
@@ -830,13 +843,19 @@ function playerUpdate(dt){
     shoot(game.player,true);
   }
   if(game.player.swapCd>0) game.player.swapCd-=dt*1000;
-  // pickups
+  // pickups de SUPRIMENTO (kit/colete/munição): encostar pega, como sempre.
+  // ARMA no chão NÃO troca mais sozinha: vira candidata do botão TROCAR
+  // (syncSwapButton) e só troca no toque — passar por cima não faz nada.
+  let swapCand=null, swapCandD=Infinity;
   for(let i=game.pickups.length-1;i>=0;i--){ const p=game.pickups[i];
     const pd=Math.hypot(p.x-game.player.x,p.y-game.player.y);
-    if(p.needLeave && pd>=80 && p.lockT<=0) p.needLeave=false; // só libera depois de se afastar DE VERDADE: a arma largada nasce a 56px, então o limiar tem que ser MAIOR que 56 — com 48 ela já nascia liberada e andar pra frente trocava de volta pra arma antiga, perdendo a recém-pega
-    if(p.lockT>0 || p.needLeave) continue; // arma recém-largada não é recolhida na hora
-    if(p.kind.startsWith('weapon:') && game.player.swapCd>0) continue;
+    if(p.needLeave && pd>=80 && p.lockT<=0) p.needLeave=false; // arma recém-largada só vira candidata depois de se afastar DE VERDADE (nasce a 56px; limiar > 56)
+    if(p.kind.startsWith('weapon:')){
+      if(p.lockT<=0 && !p.needLeave && game.player.swapCd<=0 && pd<game.player.r+p.r+30 && pd<swapCandD){ swapCand=p; swapCandD=pd; }
+      continue;
+    }
     if(pd<game.player.r+p.r+4){ applyPickup(p); swapPop(game.pickups,i); } }
+  if(game.swapCandidate!==swapCand){ game.swapCandidate=swapCand; syncSwapButton(); }
   // resgate: encostar no refém liberta; ele passa a seguir o jogador
   if(game.hostage && !game.hostage.rescued && Math.hypot(game.hostage.x-game.player.x,game.hostage.y-game.player.y)<game.player.r+game.hostage.r+6){
     game.hostage.rescued=true; sfx.pickup(); game.score+=150;
@@ -865,6 +884,30 @@ function playerUpdate(dt){
   game.cam.x=clamp(game.player.x-game.W/2,0,Math.max(0,game.WORLD.w-game.W)); game.cam.y=clamp(game.player.y-game.H/2,0,Math.max(0,game.WORLD.h-game.H));
   if(game.WORLD.w<game.W) game.cam.x=(game.WORLD.w-game.W)/2; if(game.WORLD.h<game.H) game.cam.y=(game.WORLD.h-game.H)/2;
   game.cam.shake*=Math.pow(.001,dt); if(game.cam.shake<.05)game.cam.shake=0;
+}
+/* Botão TROCAR contextual: aparece perto do polegar direito quando há
+   uma arma no chão ao alcance, mostrando nome + raridade dela. Tocar
+   troca (a atual cai no chão, como antes); sair de cima esconde. */
+game.swapCandidate=null;
+function syncSwapButton(){
+  const btn=document.getElementById('btnSwap'); if(!btn) return;
+  const p=game.swapCandidate;
+  const show=!!(p && game.state==='play' && game.player && !game.player.dead);
+  btn.classList.toggle('on',show);
+  if(show){
+    const rar=RARITIES[p.rarity||'comum']||RARITIES.comum;
+    const label='⇄ TROCAR\n'+WEAPONS[p.weapon].name+(p.rarity&&p.rarity!=='comum'?' ★ '+rar.name:'');
+    if(btn._swapLabel!==label){ btn._swapLabel=label; btn.textContent=label; btn.style.borderColor=rar.color; btn.setAttribute('aria-label','Trocar para '+WEAPONS[p.weapon].name+' ('+rar.name+')'); }
+  }
+}
+function swapWeapon(){
+  const p=game.swapCandidate;
+  if(!p || game.state!=='play' || !game.player || game.player.dead) return;
+  const i=game.pickups.indexOf(p); if(i<0){ game.swapCandidate=null; syncSwapButton(); return; }
+  swapPop(game.pickups,i);
+  game.swapCandidate=null;
+  applyPickup(p); // mesma regra de sempre (raridade/acessório/munição), só muda o gatilho: o toque
+  syncSwapButton();
 }
 function applyPickup(p){
   sfx.pickup();
@@ -1120,7 +1163,6 @@ function updateTurret(dt){
 }
 function update(dt){
   updateTimers(dt);
-  tutorialUpdate(dt);
   playerUpdate(dt);
   if(typeof aiTick==='function') aiTick(dt); // decisão de esquadrão (150ms)
   for(const b of game.bots) botUpdate(b,dt);
@@ -1233,5 +1275,5 @@ setInterval(()=>{ if(game.state==='play') updateHUD(); },200);
 /* Publica a API deste módulo para os demais (telas, IA, renderer, controls)
    e arranca o loop principal (engine/loop.js: rAF + dt com clamp de 0.05 +
    pausa automática ao trocar de aba). */
-Object.assign(globalThis,{heroStatEvent,finishReload,updateTurret,snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,clearDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,fireBossProjectiles,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,tutorialUpdate,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,scheduleBossSpawn,scheduleGameOver,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
+Object.assign(globalThis,{heroStatEvent,finishReload,updateTurret,snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,clearDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,fireBossProjectiles,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,scheduleBossSpawn,scheduleGameOver,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,swapWeapon,syncSwapButton,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
 startLoop(update, draw);

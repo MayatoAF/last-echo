@@ -701,7 +701,6 @@ const bindToggle=(id,key)=>{ $(id).addEventListener('click',()=>{ game.settings[
 bindToggle('setSound','sound'); bindToggle('setShake','shake');
 bindToggle('setVibration','vibration'); bindToggle('setColorblind','colorblind');
 bindToggle('setMinimap','minimap');
-{ const tb=$('setTutorial'); if(tb) tb.addEventListener('click',()=>{ game.settings.tutorialDone=false; persistSettings(); tb.textContent='✓ Na próxima missão'; setTimeout(()=>{ tb.textContent='Rever'; },1800); }); }
 { const bindScale=(rowId,attr,key)=>{ const row=$(rowId); if(!row) return; row.addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b) return; game.settings[key]=parseFloat(b.dataset[attr]); persistSettings(); syncSettingsUI(); }); };
   bindScale('hudScaleRow','hs','hudScale');
   { const row=$('musicVolRow'); if(row) row.addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b) return; game.settings.musicVolume=parseFloat(b.dataset.mv); persistSettings(); syncSettingsUI(); if(typeof musicSetVolume==='function') musicSetVolume(); }); } bindScale('coneOpacityRow','co','coneOpacity'); bindScale('stickScaleRow','ss','stickScale'); }

@@ -100,9 +100,6 @@
   #dmgDir.on{opacity:.9}
   #dmgDir i{position:absolute;left:-13px;top:calc(-1 * min(37vh,37vw));font-style:normal;font-size:24px;line-height:1;color:#ff4658;text-shadow:0 0 10px rgba(255,40,60,.75)}
   body.colorblind #dmgDir i{color:#fbbf24;text-shadow:0 0 10px rgba(251,191,36,.75)}
-  /* Tutorial contextual: uma dica por vez, acima dos joysticks */
-  #tutorialTip{position:absolute;left:50%;bottom:calc(150px + 88px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));transform:translateX(-50%);max-width:min(92vw,520px);background:rgba(5,10,16,.88);border:1px solid rgba(34,211,238,.55);color:#d9f6fd;border-radius:12px;padding:9px 14px;font-size:13.5px;font-weight:600;line-height:1.4;text-align:center;display:none;pointer-events:none;z-index:6}
-  #tutorialTip.on{display:block}
   #dmgVin{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 120px rgba(255,30,50,0);transition:box-shadow .1s}
   #killfeed{position:absolute;right:14px;top:calc(94px + env(safe-area-inset-top,0px));display:flex;flex-direction:column;gap:6px;align-items:flex-end}
   .kf{background:rgba(5,8,13,.75);border:1px solid rgba(255,255,255,.08);border-right:3px solid var(--amber);padding:6px 10px;border-radius:8px;font-size:12px;font-weight:600;animation:kf 2.6s forwards}
@@ -237,6 +234,14 @@
      distância — e a recarga ainda mais longe, à esquerda.) */
   #btnReload{right:calc(32px + 124px * var(--stick-scale));bottom:calc(65px + 62px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:54px;height:54px}
   #btnRoll{right:20px;bottom:calc(92px + 138px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:calc(70px * var(--hud-scale));height:calc(70px * var(--hud-scale));border-color:rgba(34,211,238,.6);background:rgba(8,30,40,.82);font-size:12px;font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-weight:700;line-height:1.1;overflow:hidden}
+  /* Botão TROCAR contextual: só aparece sobre uma arma no chão,
+     centralizado acima dos joysticks (alcançável pelos dois polegares)
+     sem cobrir joystick, mini-mapa nem a caixa de arma/munição — a
+     primeira posição, no arco direito, cobria a caixa de munição em
+     tela estreita (visto em screenshot de probe). Pílula com nome +
+     raridade da arma do chão (borda na cor da raridade, via JS). */
+  #btnSwap{left:50%;transform:translateX(-50%);bottom:calc(104px + 138px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:auto;height:auto;min-width:132px;padding:10px 16px;border-radius:16px;border:2px solid rgba(255,255,255,.35);background:rgba(10,16,24,.92);font-size:13px;font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-weight:700;line-height:1.25;white-space:pre-line;display:none;box-shadow:0 4px 18px rgba(0,0,0,.55)}
+  #btnSwap.on{display:block}
   #btnAbility{right:102px;bottom:calc(80px + 124px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:calc(66px * var(--hud-scale));height:calc(66px * var(--hud-scale));border-color:rgba(255,176,32,.65);background:rgba(40,28,4,.85);font-size:12px;font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-weight:700;line-height:1.1;overflow:hidden}
   /* Recarga dentro do próprio botão: preenchimento de baixo para cima.
      Enquanto enche, o botão fica esmaecido/desbotado; cheio, volta a

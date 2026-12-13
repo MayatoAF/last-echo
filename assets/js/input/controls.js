@@ -101,6 +101,7 @@ bindStick('stickL','L'); bindStick('stickR','R');
 document.getElementById('btnReload').addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); if(game.player) startReload(game.player); },{passive:false});
 document.getElementById('btnRoll').addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); doRoll(); },{passive:false});
 document.getElementById('btnAbility').addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); useAbility(); },{passive:false});
+document.getElementById('btnSwap').addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); swapWeapon(); },{passive:false});
 
 
 function inputVec(){

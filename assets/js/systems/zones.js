@@ -1,0 +1,63 @@
+/* Last Echo — ZONAS DO MAPA (lógica pura, testável em Node).
+   O mapa é dividido em 3 áreas horizontais: a área 0 (embaixo, onde o
+   jogador nasce) começa aberta; as áreas 1 e 2 ficam atrás de portões
+   que abrem quando os bots da área anterior são eliminados (campanha/
+   Contrato) ou ao atingir certas ondas (Sobrevivência). Aqui só mora a
+   matemática da divisão — a geometria (paredes/portões) vive em mapa.js
+   e o fluxo (quem spawna onde) em jogo.js. */
+
+export const ZONE_COUNT = 3;
+
+/* Faixas verticais das áreas para um mundo de altura h.
+   Área 0 = terço inferior (spawn), área 2 = terço superior. */
+export function zoneBands(h) {
+  const t = h / ZONE_COUNT;
+  return [
+    { y0: Math.round(2 * t), y1: h },
+    { y0: Math.round(t), y1: Math.round(2 * t) },
+    { y0: 0, y1: Math.round(t) },
+  ];
+}
+
+export function zoneForY(y, h) {
+  const bands = zoneBands(h);
+  for (let i = 0; i < bands.length; i++) {
+    if (y >= bands[i].y0 && y < bands[i].y1) return i;
+  }
+  return y < bands[2].y1 ? 2 : 0;
+}
+
+/* Distribui `count` bots pelas áreas: ~40% na área inicial, ~35% na do
+   meio, o resto na final — sempre pelo menos 1 em cada área quando há
+   bots suficientes, para o portão nunca abrir "de graça" nem a área
+   final nascer vazia. Devolve [n0, n1, n2] somando exatamente count. */
+export function zoneSplit(count) {
+  const n = Math.max(0, Math.floor(count) || 0);
+  if (n === 0) return [0, 0, 0];
+  if (n < 3) return [n, 0, 0];
+  let n0 = Math.max(1, Math.round(n * 0.4));
+  let n1 = Math.max(1, Math.round(n * 0.35));
+  let n2 = n - n0 - n1;
+  if (n2 < 1) { n2 = 1; if (n0 > n1) n0--; else n1--; }
+  return [n0, n1, n2];
+}
+
+/* O portão que sai da área `fromZone` abre quando nenhum bot comum
+   VIVO daquela área resta (boss/minions não contam: eles nascem depois
+   ou fora do fluxo de áreas). Área sem bots atribuídos também abre —
+   nunca trava a missão. */
+export function gateShouldOpen(bots, fromZone) {
+  for (const b of bots || []) {
+    if (b.dead || b.isBoss || b.isMinion) continue;
+    if (b.zone === fromZone) return false;
+  }
+  return true;
+}
+
+/* Sobrevivência: área 1 abre na onda 3, área 2 na onda 6 — o mapa
+   cresce junto com a pressão das ondas. */
+export function survivalZonesUnlocked(wave) {
+  if (wave >= 6) return 3;
+  if (wave >= 3) return 2;
+  return 1;
+}

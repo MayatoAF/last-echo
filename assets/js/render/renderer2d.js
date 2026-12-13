@@ -253,6 +253,18 @@ function draw(){
     game.ctx.fillStyle='#ffb020'; game.ctx.font='900 13px Inter'; game.ctx.textAlign='center';
     game.ctx.fillText('🔒', d.x+d.w/2, d.y+d.h/2+5);
   }
+  // Portões de área fechados: grade ciano com 🔒 (a parede em si já
+  // está no worldCache; isto é a marcação). Aberto = some daqui e do cache.
+  if(typeof game.gates!=='undefined') for(const gt of game.gates){
+    if(gt.opened || !inView(gt.x,gt.y)) continue;
+    const d=gt.wall;
+    game.ctx.fillStyle='#06222b'; game.ctx.fillRect(d.x,d.y,d.w,d.h);
+    game.ctx.strokeStyle='#22d3ee'; game.ctx.lineWidth=2; game.ctx.strokeRect(d.x+1,d.y+1,d.w-2,d.h-2);
+    game.ctx.strokeStyle='rgba(34,211,238,.55)'; game.ctx.lineWidth=2;
+    for(let bx=d.x+14;bx<d.x+d.w-6;bx+=16){ game.ctx.beginPath(); game.ctx.moveTo(bx,d.y+3); game.ctx.lineTo(bx,d.y+d.h-3); game.ctx.stroke(); }
+    game.ctx.fillStyle='#a5f3fc'; game.ctx.font='900 14px Inter'; game.ctx.textAlign='center';
+    game.ctx.fillText('🔒', gt.x, gt.y+5);
+  }
   // bots: um só passe (antes eram dois); corpos e vivos desenham na
   // ordem do array — a sobreposição eventual de um corpo sobre um bot
   // vivo é o único efeito colateral aceito desta fusão.
@@ -861,6 +873,7 @@ function drawDarkness(shx,shy){
   // A porta trancada também tem uma luzinha própria: dá para achar a
   // sala no escuro sem revelar o que tem dentro.
   if(typeof game.lockedRoom!=='undefined' && game.lockedRoom && !game.lockedRoom.opened){ const d=game.lockedRoom.door; cut(d.x+d.w/2+ox,d.y+d.h/2+oy,64,-Math.PI,Math.PI,.6); }
+  if(typeof game.gates!=='undefined') for(const gt of game.gates){ if(!gt.opened) cut(gt.x+ox,gt.y+oy,72,-Math.PI,Math.PI,.6); }
   // Rua à Noite: postes acesos criam bolsões de luz fixos no mapa
   if(game.currentMapId==='rua'){ for(let lx=420; lx<game.WORLD.w; lx+=760) for(let ly=300; ly<game.WORLD.h; ly+=620){ cut(lx+ox,ly+oy,120,-Math.PI,Math.PI,.5); } }
   // Laboratório: luz fria fraca no corredor central
@@ -943,6 +956,15 @@ function drawMinimap(){
   for(const w of game.walls) g.fillRect(X(w.x),Y(w.y),Math.max(1,w.w*sc),Math.max(1,w.h*sc));
   g.fillStyle='rgba(255,205,105,.28)';
   for(const c of game.crates) g.fillRect(X(c.x),Y(c.y),Math.max(1,c.w*sc),Math.max(1,c.h*sc));
+  // áreas ainda bloqueadas: véu escuro + portão ciano marcado
+  if(typeof game.zones!=='undefined') for(const z of game.zones){
+    if(z.unlocked) continue;
+    g.fillStyle='rgba(2,4,8,.62)'; g.fillRect(X(0),Y(z.y0),game.WORLD.w*sc,(z.y1-z.y0)*sc);
+  }
+  if(typeof game.gates!=='undefined') for(const gt of game.gates){
+    if(gt.opened) continue;
+    g.fillStyle='#22d3ee'; g.fillRect(X(gt.wall.x),Y(gt.wall.y)-1,Math.max(3,gt.wall.w*sc),3);
+  }
   // objetivo da missão (só o que existe na missão atual)
   if(game.hostage && !game.hostage.rescued){ g.fillStyle='#e07b39'; g.beginPath(); g.arc(X(game.hostage.x),Y(game.hostage.y),3.4,0,TAU); g.fill(); }
   if(game.defendPoint && game.missionPhase!=='extract'){ g.strokeStyle='#ffb020'; g.lineWidth=1.6; g.beginPath(); g.arc(X(game.defendPoint.x),Y(game.defendPoint.y),4,0,TAU); g.stroke(); }

@@ -23,10 +23,16 @@ function aiBrain(){ if(!game.ai) resetSquadAI(); return game.ai; }
    está dentro do raio de audição (silenciador já reduz) investiga a
    posição APROXIMADA do tiro e relata por rádio com atraso — a
    informação se espalha por proximidade, não pelo mapa todo. */
+/* Bot numa área ainda BLOQUEADA está selado pelo portão: não ouve
+   tiro, não recebe alerta de morte/rádio e não forma esquadrão com
+   quem está fora — ele só entra no jogo quando a área abre. */
+function botSealed(b){
+  return !!(b && typeof b.zone==='number' && game.zones && game.zones[b.zone] && !game.zones[b.zone].unlocked);
+}
 function aiHearShot(x,y,r){
   const brain=aiBrain(), tun=tuningFor(brain.diffIdx);
   for(const b of game.bots){
-    if(b.dead||b.isBoss||b.isMinion) continue;
+    if(b.dead||b.isBoss||b.isMinion||botSealed(b)) continue;
     const d=Math.hypot(b.x-x,b.y-y);
     if(d>=r) continue;
     if(b.state==='engage'){ b.alertT=Math.max(b.alertT,3000); continue; }
@@ -50,7 +56,7 @@ function aiOnBotKilled(t,fromPlayer,silent){
   const radius=silent?190:520;
   const bx=silent?t.x:game.player.x, by=silent?t.y:game.player.y;
   for(const b of game.bots){
-    if(b.dead||b.isBoss||b.isMinion||b===t) continue;
+    if(b.dead||b.isBoss||b.isMinion||b===t||botSealed(b)) continue;
     if(Math.hypot(b.x-t.x,b.y-t.y)>radius) continue;
     const ja=rand(0,TAU), jd=silent?rand(0,40):rand(0,tun.jitter);
     const ix=bx+Math.cos(ja)*jd, iy=by+Math.sin(ja)*jd;
@@ -72,12 +78,12 @@ function aiTick(dt){
   if(brain.tickAcc<0.15) return;
   const step=brain.tickAcc; brain.tickAcc=0;
   ageBrain(brain,game.bots,step*1000);
-  deliverReports(brain,game.bots);
+  deliverReports(brain,game.bots.filter(b=>!botSealed(b))); // rádio não atravessa portão fechado
   if(!game.player||game.player.dead) return;
   // Conhecimento atual: alguém em combate ou com informação fresca.
   let known=false, kx=0, ky=0, kn=0;
   for(const b of game.bots){
-    if(b.dead||b.isBoss||b.isMinion) continue;
+    if(b.dead||b.isBoss||b.isMinion||botSealed(b)) continue;
     if(b.state==='engage'||(b.intel&&brain.t-b.intel.t<2500)){ known=true; kx+=b.x; ky+=b.y; kn++; }
   }
   const p=game.player, prev=brain.sample;
@@ -108,7 +114,7 @@ function aiTick(dt){
   // combate continua indo ao terminal (comportamento próprio).
   const defendClear=game.gameMode==='campaign'&&game.missionType==='defend'&&game.missionPhase==='clear';
   const inSquad=new Set();
-  for(const squad of clusterSquads(game.bots)){
+  for(const squad of clusterSquads(game.bots.filter(b=>!botSealed(b)))){
     if(defendClear&&!squad.some(b=>b.state==='engage')) continue;
     let target=null,bestT=-1;
     for(const b of squad) if(b.intel&&b.intel.t>bestT){ bestT=b.intel.t; target=b.intel; }
@@ -156,12 +162,12 @@ function aiBreakContact(x,y){
    velocidade), arma e comportamento base vêm de archetypes.js;
    dificuldade e multiplicador da missão/onda escalam por cima.
    spec = {archetype, weapon} da composição (jogo.js). */
-function spawnBot(spec,hpMult,speedMult,minDist){
+function spawnBot(spec,hpMult,speedMult,minDist,zone){
   const D=DIFFS[game.diffIdx];
   const arch=(spec&&ARCHETYPES[spec.archetype])?spec.archetype:'padrao';
   const def=archetypeOf(arch);
   const wk=(spec&&WEAPONS[spec.weapon])?spec.weapon:def.weapons[0];
-  const s=freeSpot(minDist||560);
+  const s=freeSpot(minDist||560, zone);
   const hp=Math.round(rand(def.hp[0],def.hp[1])*D.eHp*(hpMult||1));
   const speed=Math.min(BOT_SPEED_CAP, rand(def.speed[0],def.speed[1])*D.eSpeed*(speedMult||1)*modifierSpeedMult());
   const b={x:s.x,y:s.y,r:def.r,hp:hp,maxhp:hp,angle:rand(0,TAU),
@@ -169,7 +175,7 @@ function spawnBot(spec,hpMult,speedMult,minDist){
     state:'patrol', tx:s.x, ty:s.y, waitT:rand(0,1500), lastSeen:null, alertT:0, react:0, intel:null, ai:null, radioT:0, markT:0, _aiId:_aiNextId++, _sepX:0, _sepY:0, strafe:Math.random()<.5?1:-1, strafeT:0,
     grenadeCd:rand(GRENADE.initialCdMs[0],GRENADE.initialCdMs[1]), grenadeWindupT:0, grenadeTx:0, grenadeTy:0,
     speed:speed, dead:false, stepPhase:rand(0,TAU),
-    variant:randi(0,2), isMinion:false, isDecoy:false, stuckT:0, targetT:0, lastPX:s.x, lastPY:s.y, sampleT:0, avoidT:0, avoidAng:0};
+    variant:randi(0,2), isMinion:false, isDecoy:false, zone:(typeof zone==='number'?zone:null), stuckT:0, targetT:0, lastPX:s.x, lastPY:s.y, sampleT:0, avoidT:0, avoidAng:0};
   game.bots.push(b); return b;
 }
 
@@ -180,7 +186,9 @@ function spawnBoss(){
      variante intensificada. A vida segue a fórmula de sempre. */
   const enc=bossEncounterFor(game.gameMode, game.mission, game.survivalWave);
   const def=enc.def, D=DIFFS[game.diffIdx];
-  const s=freeSpot(620);
+  // Campanha/Contrato: o boss espera na área final (já desbloqueada
+  // quando ele entra). Sobrevivência: nas áreas abertas da onda.
+  const s=freeSpot(620, game.gameMode==='survival'?undefined:2);
   const hp=bossHpFor(def, enc.hpNumber, game.diffIdx);
   const b={x:s.x,y:s.y,r:23,hp:hp,maxhp:hp,angle:rand(0,TAU),weapon:def.weapon,mag:WEAPONS[def.weapon].mag,reloading:0,lastShot:0,burst:0,burstWait:0,
     state:'engage',tx:s.x,ty:s.y,waitT:0,lastSeen:{x:game.player.x,y:game.player.y},alertT:99999,react:0,intel:null,ai:null,radioT:0,markT:0,_aiId:_aiNextId++,strafe:1,strafeT:0,speed:def.speed*D.eSpeed,dead:false,stepPhase:0,variant:0,
@@ -347,7 +355,7 @@ function pickPatrolTarget(b){
     for(let t=.25;t<1;t+=.25){ if(solidAt(b.x+(x-b.x)*t, b.y+(y-b.y)*t, 14)){ ok=false; break; } }
     if(ok) return {x,y};
   }
-  for(let i=0;i<40;i++){ const s=freeSpot(0); if(!solidAt(s.x,s.y,20)) return s; }
+  for(let i=0;i<40;i++){ const s=freeSpot(0, typeof b.zone==='number'?b.zone:undefined); if(!solidAt(s.x,s.y,20)) return s; }
   return {x:b.x,y:b.y};
 }
 function freeNear(x,y,r){
@@ -745,4 +753,4 @@ function botUpdate(b,dt){
 
 
 export { aiBreakContact, spawnBot, spawnBoss, startBossTele, executeBossTele, pickPatrolTarget, freeNear, steerAround, unstuckBot, damageDefendPoint, botSeesPlayer, botCone, botUpdate, resetSquadAI, aiTick, aiHearShot, aiOnBotKilled };
-Object.assign(globalThis,{aiBreakContact,spawnBot,spawnBoss,startBossTele,executeBossTele,pickPatrolTarget,freeNear,steerAround,unstuckBot,damageDefendPoint,botSeesPlayer,botCone,botUpdate,resetSquadAI,aiTick,aiHearShot,aiOnBotKilled});
+Object.assign(globalThis,{botSealed,aiBreakContact,spawnBot,spawnBoss,startBossTele,executeBossTele,pickPatrolTarget,freeNear,steerAround,unstuckBot,damageDefendPoint,botSeesPlayer,botCone,botUpdate,resetSquadAI,aiTick,aiHearShot,aiOnBotKilled});

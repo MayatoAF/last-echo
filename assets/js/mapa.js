@@ -4,6 +4,7 @@
 import { game } from './store.js';
 
 import { setRng, mulberry32, rngNow } from './engine/rng.js';
+import { zoneBands, gateShouldOpen } from './systems/zones.js';
 /* ============ MUNDO E IMERSÃO: MAPAS, PASSOS E LOOT ============
    3 temas de mapa, cada um com paleta, piso, paredes e obstáculos
    próprios. O jogador escolhe o mapa inicial; as missões seguintes
@@ -43,7 +44,7 @@ function spawnMapProps(){
   game.mapProps=[]; game.steamClouds=[];
   const place=(type,count)=>{
     for(let i=0;i<count;i++){
-      const s=freeSpot(340);
+      const s=freeSpot(340,'any');
       if(solidAt(s.x,s.y,26)) continue;
       if(game.mapProps.some(p=>Math.hypot(p.x-s.x,p.y-s.y)<190)) continue;
       game.mapProps.push({x:s.x,y:s.y,r:type==='breaker'?16:14,type:type,offUntil:0,coolUntil:0,bob:rand(0,TAU)});
@@ -97,7 +98,7 @@ function spawnLootCrates(count, seedStr){
   game.lootCrates=[];
   const n=count||6;
   for(let i=0;i<n;i++){
-    const s=freeSpot(300);
+    const s=freeSpot(300,'any'); // loot espalhado por TODAS as áreas: recompensa explorar as novas
     if(solidAt(s.x,s.y,22)) continue;
     const kind=rollLootKind();
     const c={x:s.x,y:s.y,r:17,opened:false,kind:kind,bob:rand(0,TAU),weapon:null,rarity:'comum',attachment:'none'};
@@ -201,6 +202,8 @@ function spawnLockedRoom(){
   for(const c of cands){
     if(Math.hypot(c.x+RW/2-cx, c.y+RH/2-cy)<560) continue;
     if(!rectFree(c.x,c.y,RW,RH,40)) continue;
+    // Nunca colada num portão de área: a sala não pode selar a passagem
+    if(game.gates && game.gates.some(g=>Math.hypot(g.x-(c.x+RW/2), g.y-(c.y+RH/2))<430)) continue;
     const T=26, gapW=64, gx=c.x+RW/2-gapW/2;
     const mk=(x,y,w,h)=>{ const r={x:x,y:y,w:w,h:h,locked:true}; game.walls.push(r); return r; };
     mk(c.x,c.y,RW,T);                 // norte
@@ -231,6 +234,68 @@ function unlockKeycardDoor(){
   return true;
 }
 
+/* ============ ÁREAS DO MAPA + PORTÕES ============
+   O mapa nasceu maior e dividido em 3 áreas horizontais (systems/
+   zones.js): área 0 embaixo (spawn, aberta), áreas 1 e 2 atrás de
+   divisórias com um portão cada. O portão é uma parede comum
+   (gate:true) — bloqueia movimento, tiro e luz do cone exatamente
+   como qualquer parede, sem código especial de física. Abrir =
+   remover a parede, reconstruir grid + cenário (mesmo caminho da
+   porta do Keycard). Desbloqueio: limpar os bots da área atual
+   (campanha/Contrato, via checkZoneUnlocks no kill) ou atingir a
+   onda certa (Sobrevivência, via unlockZoneTo). Defesa de ponto
+   nasce com tudo aberto: o terminal não pode ficar longe do jogador
+   nem os atacantes presos atrás de portão. */
+game.zones=[]; // [{y0,y1,unlocked}]
+game.gates=[]; // [{wall,fromZone,toZone,opened,x,y}]
+function buildZones(){
+  const bands=zoneBands(game.WORLD.h);
+  game.zones=bands.map((b,i)=>({y0:b.y0,y1:b.y1,unlocked:i===0}));
+  game.gates=[];
+  const T=26, gapW=110;
+  for(let i=0;i<2;i++){
+    const y=bands[i].y0; // fronteira entre a área i e a i+1
+    const gx=Math.round(rand(game.WORLD.w*0.18, game.WORLD.w*0.82-gapW));
+    const mk=(x,w,gate)=>{ const r={x:x,y:y-T/2,w:w,h:T,locked:true,zoneWall:true,gate:!!gate}; game.walls.push(r); return r; };
+    mk(0,gx,false);
+    const gateWall=mk(gx,gapW,true);
+    mk(gx+gapW,game.WORLD.w-(gx+gapW),false);
+    game.gates.push({wall:gateWall,fromZone:i,toZone:i+1,opened:false,x:gx+gapW/2,y:y});
+  }
+}
+function unlockGate(g, announce){
+  if(!g || g.opened) return false;
+  g.opened=true;
+  if(game.zones[g.toZone]) game.zones[g.toZone].unlocked=true;
+  const wi=game.walls.indexOf(g.wall); if(wi>=0) game.walls.splice(wi,1);
+  game.solidsCache=null; buildWallGrid();
+  if(typeof buildWorldCache==='function') buildWorldCache();
+  if(announce){
+    feed('🚪 Nova área desbloqueada! O portão para a área '+(g.toZone+1)+' se abriu');
+    showBanner('🚪 Nova área desbloqueada','A área '+(g.toZone+1)+' do mapa está aberta — avance com cuidado');
+    beep(520,.12,.14,'square'); setTimeout(()=>beep(780,.16,.14,'square'),130);
+    spawnParts(g.x,g.y,18,'#22d3ee',240,460);
+  }
+  if(typeof refreshObjective==='function') refreshObjective();
+  return true;
+}
+/* Abre todos os portões até a área `zone` (inclusive). Usado pela
+   Defesa (tudo aberto) e pela Sobrevivência (por onda). */
+function unlockZoneTo(zone, announce){
+  let openedAny=false;
+  for(const g of game.gates) if(g.toZone<=zone && unlockGate(g,announce)) openedAny=true;
+  return openedAny;
+}
+/* Campanha/Contrato: portão abre ao limpar os bots da área atual.
+   Chamado a cada abate (kill em jogo.js) — barato: 2 portões. */
+function checkZoneUnlocks(){
+  if(game.gameMode==='survival') return; // sobrevivência abre por onda
+  for(const g of game.gates){
+    if(!g.opened && gateShouldOpen(game.bots,g.fromZone)) unlockGate(g,true);
+  }
+}
+function zoneUnlockedCount(){ return (game.zones||[]).filter(z=>z.unlocked).length; }
+
 function genMap(themeId, seedStr){
   game.solidsCache=null;
   // Seed opcional (Contrato Diário): instala um gerador determinístico
@@ -242,19 +307,30 @@ function genMap(themeId, seedStr){
   if(seedStr) setRng(mulberry32(hashSeedStr(seedStr)||1));
   try{
   const theme=MAP_THEMES[themeId]||MAP_THEMES.galpao;
-  // Tamanho procedural: cada mapa nasce com dimensões um pouco diferentes
-  game.WORLD.w=randi(23,28)*100; game.WORLD.h=randi(17,20)*100;
+  // Tamanho procedural: mapa MAIOR que o antigo (2300–2800 × 1700–2000),
+  // dividido em 3 áreas com portões — cada área tem ~o tamanho de um
+  // mapa antigo inteiro, e o jogador só enfrenta uma de cada vez.
+  game.WORLD.w=randi(30,36)*100; game.WORLD.h=randi(25,29)*100;
   // Estilo procedural desta geração: 0 corredores, 1 salas, 2 aberto
   const procStyle=randi(0,2);
   game.walls=[]; game.crates=[]; game.decals=[];
-  for(let i=0;i<150;i++) game.decals.push({x:rand(40,game.WORLD.w-40),y:rand(40,game.WORLD.h-40),r:rand(2,9),a:rand(.04,.13),k:randi(0,2)});
+  for(let i=0;i<260;i++) game.decals.push({x:rand(40,game.WORLD.w-40),y:rand(40,game.WORLD.h-40),r:rand(2,9),a:rand(.04,.13),k:randi(0,2)});
   // Detalhes de piso por tema (faixas de rua, manchas do galpão, etc. ficam no draw)
   if(themeId==='rua'){ for(let i=0;i<26;i++) game.decals.push({x:rand(60,game.WORLD.w-60),y:rand(60,game.WORLD.h-60),r:rand(10,26),a:rand(.05,.10),k:0}); }
   const T=26; // espessura parede
   game.walls.push({x:0,y:0,w:game.WORLD.w,h:T},{x:0,y:game.WORLD.h-T,w:game.WORLD.w,h:T},{x:0,y:0,w:T,h:game.WORLD.h},{x:game.WORLD.w-T,y:0,w:T,h:game.WORLD.h});
+  // Divisórias + portões das áreas ANTES das paredes aleatórias:
+  // rectFree (com pad) mantém paredes/caixas longe das divisórias,
+  // então sempre há corredor ao longo delas e o portão nunca nasce selado.
+  buildZones();
   const cx=game.WORLD.w/2, cy=game.WORLD.h-260;
+  // Corredor livre ao redor de cada portão: nenhuma parede/caixa
+  // nasce colada na aproximação, senão o portão abre mas a passagem
+  // nasce estrangulada (visto em probe: LOS bloqueado a 120px).
+  const nearGate=(x,y,w,h)=>game.gates.some(g=> x<g.x+95 && x+w>g.x-95 && y<g.y+135 && y+h>g.y-135);
   function tryWall(x,y,w,h,pad){
     const r={x:x,y:y,w:w,h:h};
+    if(nearGate(r.x,r.y,r.w,r.h)) return false;
     if(Math.abs(r.x+r.w/2-cx)<230 && Math.abs(r.y+r.h/2-cy)<230) return false;
     if(!rectFree(r.x,r.y,r.w,r.h,pad||54)) return false;
     game.walls.push(r); return true;
@@ -262,15 +338,17 @@ function genMap(themeId, seedStr){
   let tries=0;
   // Densidade procedural: estilo sorteado muda quantas paredes o mapa tem
   const densBonus = procStyle===1?8 : procStyle===2?-5 : 0;
+  // Contagens proporcionais à área nova (~1,9× a antiga, já contando
+  // bordas + divisórias): mesma densidade de cobertura por área.
   if(themeId==='lab'){
-    while(game.walls.length<42+densBonus && tries<700){ tries++; const horiz=rand(0,1)<.5, len=rand(150,360), x=rand(110,game.WORLD.w-110-(horiz?len:T)), y=rand(110,game.WORLD.h-110-(horiz?T:len)); tryWall(x,y,horiz?len:T,horiz?T:len,44); }
+    while(game.walls.length<76+densBonus && tries<1400){ tries++; const horiz=rand(0,1)<.5, len=rand(150,360), x=rand(110,game.WORLD.w-110-(horiz?len:T)), y=rand(110,game.WORLD.h-110-(horiz?T:len)); tryWall(x,y,horiz?len:T,horiz?T:len,44); }
   } else if(themeId==='rua'){
-    while(game.walls.length<30+densBonus && tries<500){ tries++;
+    while(game.walls.length<56+densBonus && tries<1000){ tries++;
       if(rand(0,1)<.42){ const w=rand(180,340), h=rand(120,240), x=rand(110,game.WORLD.w-110-w), y=rand(110,game.WORLD.h-110-h); tryWall(x,y,w,h,70); }
       else { const horiz=rand(0,1)<.5, len=rand(200,460), x=rand(110,game.WORLD.w-110-(horiz?len:T)), y=rand(110,game.WORLD.h-110-(horiz?T:len)); tryWall(x,y,horiz?len:T,horiz?T:len,54); }
     }
   } else {
-    while(game.walls.length<26+densBonus && tries<400){ tries++; const horiz=rand(0,1)<.5, len=rand(280,620), x=rand(120,game.WORLD.w-120-(horiz?len:T)), y=rand(120,game.WORLD.h-120-(horiz?T:len)); tryWall(x,y,horiz?len:T,horiz?T:len,62); }
+    while(game.walls.length<48+densBonus && tries<800){ tries++; const horiz=rand(0,1)<.5, len=rand(280,620), x=rand(120,game.WORLD.w-120-(horiz?len:T)), y=rand(120,game.WORLD.h-120-(horiz?T:len)); tryWall(x,y,horiz?len:T,horiz?T:len,62); }
   }
   // Estrutura central procedural: cruz, anel ou bloco — sorteada por mapa
   if(procStyle===0){ tryWall(cx-160,cy-320,320,T,40); tryWall(cx-T/2,cy-320,T,300,40); }
@@ -282,13 +360,14 @@ function genMap(themeId, seedStr){
   // Obstáculos / cobertura por tema (são os `crates` sólidos de sempre,
   // com tamanho e desenho próprios de cada mapa no render)
   tries=0;
-  const crateCount = (themeId==='galpao'?20 : themeId==='rua'?14 : 18) + randi(-3,4);
+  const crateCount = (themeId==='galpao'?34 : themeId==='rua'?24 : 30) + randi(-3,4);
   const sizeFor=()=> themeId==='galpao'? randi(52,96) : themeId==='rua'? randi(64,110) : randi(40,64);
-  while(game.crates.length<crateCount && tries<420){
+  while(game.crates.length<crateCount && tries<760){
     tries++;
     const s=sizeFor(), w2= themeId==='rua'? s*rand(1.4,1.9) : s, h2=s;
     const x=rand(90,game.WORLD.w-90-w2), y=rand(90,game.WORLD.h-90-h2);
     if(Math.hypot(x-game.WORLD.w/2,y-(game.WORLD.h-260))<220) continue;
+    if(nearGate(x,y,w2,h2)) continue;
     if(!rectFree(x,y,w2,h2,26)) continue;
     game.crates.push({x:x,y:y,w:w2,h:h2,hp:60,kind:themeId});
   }
@@ -304,7 +383,9 @@ function genMap(themeId, seedStr){
     const scx=Math.floor(cx/CELL), scy=Math.floor(cy/CELL);
     const isBorder=(w)=> w.x<=0||w.y<=0||w.x+w.w>=game.WORLD.w||w.y+w.h>=game.WORLD.h;
     const cellBlocked=(gx,gy)=>{ const px=gx*CELL+CELL/2, py=gy*CELL+CELL/2;
-      return game.walls.some(w=> px>w.x&&px<w.x+w.w&&py>w.y&&py<w.y+w.h); };
+      // Divisórias/portões de área são ignorados: a validação é do mapa
+      // com os portões ABERTOS (fechados, eles isolam de propósito).
+      return game.walls.some(w=> !w.zoneWall && px>w.x&&px<w.x+w.w&&py>w.y&&py<w.y+w.h); };
     const bfs=()=>{
       const seen=new Set([scy*cols+scx]), q=[[scx,scy]];
       let free=0, reach=0;
@@ -353,4 +434,4 @@ function genMap(themeId, seedStr){
   }finally{ setRng(null); } // devolve a fonte padrão (Math.random) sempre, mesmo com exceção
 }
 
-Object.assign(globalThis,{MAP_THEMES,MAP_ORDER,mapTheme,mapForMission,proceduralTheme,rollLootKind,spawnLootCrates,openLootCrate,playFootstep,rectFree,paintWeapon,drawWeaponThumb,genMap,spawnMapProps,triggerBreaker,triggerSteam,breakerSuppresses,spawnLockedRoom,unlockKeycardDoor});
+Object.assign(globalThis,{buildZones,unlockGate,unlockZoneTo,checkZoneUnlocks,zoneUnlockedCount,MAP_THEMES,MAP_ORDER,mapTheme,mapForMission,proceduralTheme,rollLootKind,spawnLootCrates,openLootCrate,playFootstep,rectFree,paintWeapon,drawWeaponThumb,genMap,spawnMapProps,triggerBreaker,triggerSteam,breakerSuppresses,spawnLockedRoom,unlockKeycardDoor});

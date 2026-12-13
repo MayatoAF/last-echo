@@ -426,7 +426,7 @@ let worldLayer=null, memLayer=null, screenFx=null;
 let worldSpr=null, memSpr=null, worldBgG=null;
 let darkSpr=null, darkRT=null, darkScene=null, darkBgG=null;
 let ripplesG=null, lootLayer=null, propsLayer=null, extractC=null, pickupsLayer=null;
-let defendC=null, collectLayer=null, hostageC=null, lockedC=null, botsLayer=null, turretG=null;
+let defendC=null, collectLayer=null, hostageC=null, lockedC=null, gatesG=null, botsLayer=null, turretG=null;
 let playerC=null, targetG=null, grenadeG=null, bulletG=null, tracerG=null;
 let radiusG=null, partG=null, floaterLayer=null, steamLayer=null, reticleG=null;
 let laserG=null, tintSpr=null, visorGlowSpr=null, visorDotSpr=null;
@@ -452,6 +452,7 @@ function createScene(){
   collectLayer=new PIXI.Container(); worldLayer.addChild(collectLayer);
   hostageC=makeHostageContainer(); worldLayer.addChild(hostageC.c);
   lockedC=makeLockedContainer(); worldLayer.addChild(lockedC.c);
+  gatesG=new PIXI.Graphics(); worldLayer.addChild(gatesG); // portões de área (1 Graphics reutilizado)
   botsLayer=new PIXI.Container(); worldLayer.addChild(botsLayer);
   turretG=new PIXI.Graphics(); worldLayer.addChild(turretG); // Torreta do Engenheiro: 1 Graphics reutilizado
   // rastro da Flecha: fica ENTRE os bots e o jogador (atrás do corpo)
@@ -648,6 +649,7 @@ function draw(){
   updateCollect();
   updateHostage();
   updateLockedDoor();
+  updateGates();
   for(const bc of botPoolList) bc.used=false;
   for(const b of game.bots){ if(!inView(b.x,b.y)) continue; drawAgent(b,b.dead); }
   for(let i=botPoolList.length-1;i>=0;i--){ const bc=botPoolList[i]; if(!bc.used) bc.c.visible=false; }
@@ -837,6 +839,19 @@ function updateLockedDoor(){
   g.fill({color:0x2a1f08}); g.rect(-d.w/2,-d.h/2,d.w,d.h); g.fill();
   g.stroke({width:2,color:0xffb020}); g.rect(-d.w/2+1,-d.h/2+1,d.w-2,d.h-2); g.stroke();
   lc.t.visible=true; lc.t.position.set(0,5);
+}
+function updateGates(){
+  const g=gatesG; g.clear();
+  if(typeof game.gates==='undefined') return;
+  for(const gt of game.gates){
+    if(gt.opened || !inView(gt.x,gt.y)) continue;
+    const d=gt.wall;
+    g.fill({color:0x06222b}); g.rect(d.x,d.y,d.w,d.h); g.fill();
+    g.stroke({width:2,color:0x22d3ee}); g.rect(d.x+1,d.y+1,d.w-2,d.h-2); g.stroke();
+    g.stroke({width:2,color:0x22d3ee,alpha:.55});
+    for(let bx=d.x+14;bx<d.x+d.w-6;bx+=16){ g.moveTo(bx,d.y+3); g.lineTo(bx,d.y+d.h-3); }
+    g.stroke();
+  }
 }
 function updateTarget(){
   const g=targetG; g.clear();
@@ -1457,6 +1472,7 @@ function drawDarkness(shx,shy){
   // A porta trancada também tem uma luzinha própria: dá para achar a
   // sala no escuro sem revelar o que tem dentro.
   if(typeof game.lockedRoom!=='undefined' && game.lockedRoom && !game.lockedRoom.opened){ const d=game.lockedRoom.door; erase(d.x+d.w/2+ox,d.y+d.h/2+oy,64,.6); }
+  if(typeof game.gates!=='undefined') for(const gt of game.gates){ if(!gt.opened) erase(gt.x+ox,gt.y+oy,72,.6); }
   // Rua à Noite: postes acesos criam bolsões de luz fixos no mapa
   if(game.currentMapId==='rua'){ for(let lx=420; lx<game.WORLD.w; lx+=760) for(let ly=300; ly<game.WORLD.h; ly+=620){ erase(lx+ox,ly+oy,120,.5); } }
   // Laboratório: luz fria fraca no corredor central
@@ -1551,6 +1567,15 @@ function drawMinimap(){
   for(const w of game.walls) g.fillRect(X(w.x),Y(w.y),Math.max(1,w.w*sc),Math.max(1,w.h*sc));
   g.fillStyle='rgba(255,205,105,.28)';
   for(const c of game.crates) g.fillRect(X(c.x),Y(c.y),Math.max(1,c.w*sc),Math.max(1,c.h*sc));
+  // áreas ainda bloqueadas: véu escuro + portão ciano marcado
+  if(typeof game.zones!=='undefined') for(const z of game.zones){
+    if(z.unlocked) continue;
+    g.fillStyle='rgba(2,4,8,.62)'; g.fillRect(X(0),Y(z.y0),game.WORLD.w*sc,(z.y1-z.y0)*sc);
+  }
+  if(typeof game.gates!=='undefined') for(const gt of game.gates){
+    if(gt.opened) continue;
+    g.fillStyle='#22d3ee'; g.fillRect(X(gt.wall.x),Y(gt.wall.y)-1,Math.max(3,gt.wall.w*sc),3);
+  }
   // objetivo da missão (só o que existe na missão atual)
   if(game.hostage && !game.hostage.rescued){ g.fillStyle='#e07b39'; g.beginPath(); g.arc(X(game.hostage.x),Y(game.hostage.y),3.4,0,TAU); g.fill(); }
   if(game.defendPoint && game.missionPhase!=='extract'){ g.strokeStyle='#ffb020'; g.lineWidth=1.6; g.beginPath(); g.arc(X(game.defendPoint.x),Y(game.defendPoint.y),4,0,TAU); g.stroke(); }
