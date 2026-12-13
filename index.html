@@ -241,11 +241,11 @@
   <div class="overlay hidden" id="completeScreen" style="display:none">
     <div class="card" style="text-align:center">
       <span class="tag" style="border-color:rgba(46,224,111,.45);background:rgba(46,224,111,.1);color:#8bf5b6">✓ Extração completa</span>
-      <h1 style="font-size:clamp(26px,6vw,38px)">Missão <em style="color:var(--green)" id="compMisTitle">1</em><br>cumprida!</h1>
+      <h1 id="compTitle" style="font-size:clamp(26px,6vw,38px)">Missão <em style="color:var(--green)" id="compMisTitle">1</em><br>cumprida!</h1>
       <div class="stats">
         <div class="stat"><b id="compKills">0</b><span>abates totais</span></div>
         <div class="stat"><b id="compScore">0</b><span>pontos</span></div>
-        <div class="stat"><b id="compNext">2</b><span>próx. missão</span></div>
+        <div class="stat"><b id="compNext">2</b><span id="compNextLabel">próx. missão</span></div>
       </div>
       <div class="stats" style="margin-top:-4px">
         <div class="stat"><b id="compAcc">0%</b><span>precisão</span></div>
@@ -255,11 +255,11 @@
       <p class="sub" id="compMissionLine" style="font-size:13px;margin:0 0 8px"></p>
       <div id="compRewards" style="display:none;text-align:left;background:rgba(255,176,32,.08);border:1px solid rgba(255,176,32,.35);border-radius:11px;padding:9px 11px;margin:0 0 7px;font-size:12.5px;line-height:1.5"></div>
       <p class="sub" id="compObjective" style="font-size:12.5px;margin:2px 0 7px"></p>
-      <div style="text-align:left;background:#0d1320;border:1px solid var(--line);border-radius:11px;padding:9px 11px;margin:0 0 2px"><b style="font-size:12.5px">🔫 Arma levada para a próxima missão</b><div id="compWeapon" style="font-size:12px;color:var(--muted);margin-top:2px;line-height:1.4">—</div></div>
+      <div style="text-align:left;background:#0d1320;border:1px solid var(--line);border-radius:11px;padding:9px 11px;margin:0 0 2px"><b id="compWeaponTitle" style="font-size:12.5px">🔫 Arma levada para a próxima missão</b><div id="compWeapon" style="font-size:12px;color:var(--muted);margin-top:2px;line-height:1.4">—</div></div>
       <div style="text-align:left;margin-top:8px"><b style="font-size:12.5px">🗺️ Resumo tático — sua rota</b><canvas id="replayCanvas" width="340" height="230" style="width:100%;height:auto;display:block;margin-top:4px;border:1px solid var(--line);border-radius:11px;background:#070b12"></canvas><p class="sub" style="font-size:11px;margin:4px 0 0">Linha verde: sua rota · ✕ vermelho: abates · 👑 dourado: onde o boss caiu · ⬆ verde: extração</p></div>
       <div style="text-align:left;margin-top:8px"><span class="points-pill" id="compLevel">⭐ Nível 1</span><div class="xpbar"><i id="compXpFill" style="width:0%"></i></div><p class="sub" style="font-size:11.5px;margin:5px 0 0" id="compXpTxt"></p></div>
       <p class="sub" id="compRewardTxt" style="font-size:12.5px;margin:6px 0 0">👑 Boss derrotado! Você ganhou <strong style="color:var(--amber)">+2 Pontos de Aprimoramento</strong>. Gaste agora — o efeito vale já na próxima missão e fica no save.</p>
-      <div class="tabs-bar" role="tablist" aria-label="Preparar a próxima missão" style="text-align:left">
+      <div class="tabs-bar" id="compTabsBar" role="tablist" aria-label="Preparar a próxima missão" style="text-align:left">
         <button class="tab-btn sel" data-ctab="upgrades">⬆ Aprimoramentos</button>
         <button class="tab-btn" data-ctab="hero">🦸 Herói</button>
       </div>
@@ -268,7 +268,7 @@
         <div class="up-list" id="compUpgrades" style="text-align:left"></div>
       </div>
       <div class="tab-panel hidden" data-cpanel="hero">
-        <p class="step-hint" style="text-align:left">Use as setas para trocar o herói da próxima missão — estatísticas e habilidade fixa mudam junto.</p>
+        <p class="step-hint" id="compHeroHint" style="text-align:left">Use as setas para trocar o herói da próxima missão — estatísticas e habilidade fixa mudam junto.</p>
         <div class="hero-layout">
           <div class="hero-carousel">
             <button class="hero-arrow" id="compHeroPrevBtn" aria-label="Herói anterior">◀</button>

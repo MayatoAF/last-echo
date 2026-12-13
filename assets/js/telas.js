@@ -416,14 +416,14 @@ function missionComplete(){
   if($('compObjective')){
     const td=MISSION_TYPES[game.missionType]||MISSION_TYPES.elim;
     $('compObjective').replaceChildren();
-    $('compObjective').appendChild(document.createTextNode(td.icon+' Objetivo cumprido: '+td.name+(game.activeModifier?(' · Modificador: '+game.activeModifier.icon+' '+game.activeModifier.name):' · Sem modificador')+' — próxima missão: '+(MISSION_TYPES[missionTypeFor(game.pendingNextMission)]||{}).name+'.'));
+    $('compObjective').appendChild(document.createTextNode(td.icon+' Objetivo cumprido: '+td.name+(game.activeModifier?(' · Modificador: '+game.activeModifier.icon+' '+game.activeModifier.name):' · Sem modificador')+(game.isDailyRun?'.':' — próxima missão: '+(MISSION_TYPES[missionTypeFor(game.pendingNextMission)]||{}).name+'.')));
   }
   if($('compRewardTxt')){
     /* Texto estático montado com DOM (antes era HTML concatenado). */
     const cr=$('compRewardTxt'); cr.replaceChildren();
     cr.appendChild(document.createTextNode(game.missionType==='elim'?'👑 Boss derrotado! Você ganhou ':'🎯 Objetivo cumprido! Você ganhou '));
     const st=document.createElement('strong'); st.style.color='var(--amber)'; st.textContent='+2 Pontos de Aprimoramento'; cr.appendChild(st);
-    cr.appendChild(document.createTextNode('. Gaste agora — o efeito vale já na próxima missão e fica no save.'));
+    cr.appendChild(document.createTextNode(game.isDailyRun?'. Gaste agora — o efeito vale nas suas próximas partidas.':'. Gaste agora — o efeito vale já na próxima missão e fica no save.'));
   }
   $('compKills').textContent=game.totalKills;
   $('compScore').textContent=Math.round(game.score);
@@ -463,14 +463,21 @@ function missionComplete(){
       const nm=document.createElement('strong'); nm.style.color=rr.color; nm.textContent=WEAPONS[game.carriedLoadout.weapon].name+(game.carriedLoadout.rarity!=='comum'?' ★ '+rr.name:'');
       $('compWeapon').appendChild(nm);
       const attName=(game.carriedLoadout.attachment && game.carriedLoadout.attachment!=='none' && ATTACHMENTS[game.carriedLoadout.attachment])?(' · '+ATTACHMENTS[game.carriedLoadout.attachment].icon+' '+ATTACHMENTS[game.carriedLoadout.attachment].name):'';
-      $('compWeapon').appendChild(document.createTextNode(attName+' — você começa a Missão '+game.pendingNextMission+' com ela, de pente cheio. Ela também fica gravada no save.'));
-    } else $('compWeapon').textContent='Pistola P9 — você começa a próxima missão com ela.';
+      $('compWeapon').appendChild(document.createTextNode(attName+(game.isDailyRun?' — arma do contrato de hoje; amanhã é outro sorteio.':' — você começa a Missão '+game.pendingNextMission+' com ela, de pente cheio. Ela também fica gravada no save.')));
+    } else $('compWeapon').textContent=game.isDailyRun?'Pistola P9 — arma do contrato de hoje; amanhã é outro sorteio.':'Pistola P9 — você começa a próxima missão com ela.';
   }
-  // Contrato Diário: sem "próxima missão" — o botão vira voltar ao menu
+  // Contrato Diário: sem "próxima missão" — botão, título e textos
+  // da tela falam do contrato, não de campanha/save.
   { const bn=$('btnNextMission'); if(bn) bn.textContent = game.isDailyRun ? '📅 Voltar ao menu — contrato cumprido' : '▶ Próxima missão';
-    if(game.isDailyRun && $('compNext')) $('compNext').textContent='✓';
+    if($('compNext')) $('compNext').textContent = game.isDailyRun ? '✓' : game.pendingNextMission;
+    if($('compNextLabel')) $('compNextLabel').textContent = game.isDailyRun ? 'contrato' : 'próx. missão';
+    if($('compWeaponTitle')) $('compWeaponTitle').textContent = game.isDailyRun ? '🔫 Arma do contrato' : '🔫 Arma levada para a próxima missão';
+    if($('compTabsBar')) $('compTabsBar').setAttribute('aria-label', game.isDailyRun ? 'Aprimoramentos e herói' : 'Preparar a próxima missão');
+    if($('compHeroHint')) $('compHeroHint').textContent = game.isDailyRun ? 'Herói do contrato de hoje — amanhã é outro sorteio.' : 'Use as setas para trocar o herói da próxima missão — estatísticas e habilidade fixa mudam junto.';
+    const ct=$('compTitle');
+    if(ct && ct.childNodes.length>=4){ ct.childNodes[0].textContent = game.isDailyRun ? 'Contrato ' : 'Missão '; ct.childNodes[3].textContent = game.isDailyRun ? 'cumprido!' : 'cumprida!'; }
     if(game.isDailyRun && $('compMisTitle')) $('compMisTitle').textContent='Diário'; }
-  $('saveNameInput').value='Missão '+completedMission+' concluída — rumo à '+game.pendingNextMission;
+  $('saveNameInput').value=game.isDailyRun?'':('Missão '+completedMission+' concluída — rumo à '+game.pendingNextMission);
   $('saveFeedback').classList.remove('on'); $('saveFeedback').classList.remove('err');
   const sb=$('btnSaveProgress'); sb.disabled=false; sb.textContent='💾 Salvar progresso';
   /* Contrato Diário NÃO salva progresso de campanha: sem campo, sem
@@ -569,8 +576,8 @@ function gameOver(){
   // Contrato Diário encerrado sem extrair: conta a tentativa no histórico
   if(game.isDailyRun && game.dailyConfig && game.missionStats) recordDailyResult(game.dailyConfig.date, game.missionStats.time, game.score, false);
   const surv=game.gameMode==='survival';
-  $('ovMis').textContent= surv?game.survivalWave:game.mission;
-  if($('ovMisLabel')) $('ovMisLabel').textContent= surv?'onda alcançada':'missão';
+  $('ovMis').textContent= surv?game.survivalWave:(game.isDailyRun?'📅':game.mission);
+  if($('ovMisLabel')) $('ovMisLabel').textContent= surv?'onda alcançada':(game.isDailyRun?'contrato diário':'missão');
   $('ovKills').textContent=game.totalKills; $('ovScore').textContent=Math.round(game.score);
   const info=$('ovSurvivalInfo');
   if(info){
