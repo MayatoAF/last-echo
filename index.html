@@ -160,45 +160,76 @@
   <div class="overlay hidden" id="settingsScreen" style="display:none">
     <div class="card">
       <div class="screen-head"><button class="back-btn" data-back="menu" aria-label="Voltar">←</button><div><h2>Configurações</h2><p>Valem na hora e ficam guardadas para a próxima vez que abrir o jogo.</p></div></div>
-      <div class="settings-list">
-        <div class="setting-row"><div class="st"><b>🗺️ Mini-mapa ao vivo</b><span>Mini-mapa translúcido no canto superior esquerdo durante a missão: você, paredes, objetivo e a extração quando abrir. Inimigos só aparecem depois de você já tê-los enxergado — nunca revela patrulha.</span></div><button class="toggle-btn on" id="setMinimap">Ligado</button></div>
-        <div class="setting-row"><div class="st"><b>🔊 Som</b><span>Tiros, impactos, recarga e avisos sonoros do jogo.</span></div><button class="toggle-btn on" id="setSound">Ligado</button></div>
-        <div class="field" style="margin-top:6px"><label>🎵 Volume da música</label></div>
-      <div class="diffrow" id="musicVolRow" style="margin-top:0">
-        <button class="diff" data-mv="0">Desligada<small>Sem trilha</small></button>
-        <button class="diff" data-mv="0.35">Baixa<small>Discreta</small></button>
-        <button class="diff sel" data-mv="0.6">Média<small>Padrão</small></button>
-        <button class="diff" data-mv="0.9">Alta<small>Presente</small></button>
+      <div class="tabs-bar" role="tablist" aria-label="Categorias de configurações">
+        <button class="tab-btn sel" role="tab" aria-selected="true" data-stab="audio">🔊 Áudio</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-stab="controles">🕹️ Controles</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-stab="video">📺 Vídeo</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-stab="acessibilidade">♿ Acessibilidade</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-stab="jogo">🎮 Jogo</button>
       </div>
-      <div class="setting-row"><div class="st"><b>📳 Tremor de tela</b><span>Vibração visual da câmera ao atirar e ao levar dano.</span></div><button class="toggle-btn on" id="setShake">Ligado</button></div>
-        <div class="setting-row"><div class="st"><b>📳 Vibração do aparelho</b><span>Um toque curto e leve quando você leva dano — sem exagero.</span></div><button class="toggle-btn on" id="setVibration">Ligado</button></div>
-        <div class="setting-row"><div class="st"><b>👁️ Modo daltonismo</b><span>Troca o par vermelho/verde por azul/âmbar e reforça formas e padrões: inimigo vira losango/âmbar, vida vira azul.</span></div><button class="toggle-btn" id="setColorblind">Desligado</button></div>
-        <div class="setting-row"><div class="st"><b>🎓 Tutorial tático</b><span>As dicas de cone, tiro automático e cones inimigos no começo da próxima missão.</span></div><button class="toggle-btn" id="setTutorial">Rever</button></div>
+
+      <div class="tab-panel" role="tabpanel" data-spanel="audio">
+        <div class="settings-list">
+          <div class="setting-row"><div class="st"><b>🔊 Som</b><span>Tiros, impactos, recarga e avisos sonoros do jogo.</span></div><button class="toggle-btn on" id="setSound">Ligado</button></div>
+          <div class="field" style="margin-top:6px"><label>🎵 Volume da música</label></div>
+          <div class="diffrow" id="musicVolRow" style="margin-top:0">
+            <button class="diff" data-mv="0">Desligada<small>Sem trilha</small></button>
+            <button class="diff" data-mv="0.35">Baixa<small>Discreta</small></button>
+            <button class="diff sel" data-mv="0.6">Média<small>Padrão</small></button>
+            <button class="diff" data-mv="0.9">Alta<small>Presente</small></button>
+          </div>
+        </div>
       </div>
-      <div class="field" style="margin-top:6px"><label>Tamanho do HUD</label></div>
-      <div class="diffrow" id="hudScaleRow" style="margin-top:0">
-        <button class="diff" data-hs="0.9">Compacto<small>HUD menor</small></button>
-        <button class="diff sel" data-hs="1">Padrão<small>Como sempre</small></button>
-        <button class="diff" data-hs="1.15">Grande<small>Leitura fácil</small></button>
+
+      <div class="tab-panel hidden" role="tabpanel" data-spanel="controles">
+        <div class="settings-list">
+          <div class="field" style="margin-top:6px"><label>Escala dos joysticks</label></div>
+          <div class="diffrow" id="stickScaleRow" style="margin-top:0">
+            <button class="diff" data-ss="0.9">Menores<small>Mais tela livre</small></button>
+            <button class="diff sel" data-ss="1">Padrão<small>Como sempre</small></button>
+            <button class="diff" data-ss="1.15">Maiores<small>Alvo de toque maior</small></button>
+          </div>
+          <div class="setting-row"><div class="st"><b>📳 Vibração do aparelho</b><span>Um toque curto e leve quando você leva dano — sem exagero.</span></div><button class="toggle-btn on" id="setVibration">Ligado</button></div>
+        </div>
       </div>
-      <div class="field" style="margin-top:6px"><label>Intensidade do cone</label></div>
-      <div class="diffrow" id="coneOpacityRow" style="margin-top:0">
-        <button class="diff" data-co="0.3">Suave<small>Iluminação mínima</small></button>
-        <button class="diff sel" data-co="0.55">Média<small>Iluminação leve</small></button>
-        <button class="diff" data-co="0.85">Forte<small>Iluminação forte</small></button>
+
+      <div class="tab-panel hidden" role="tabpanel" data-spanel="video">
+        <div class="settings-list">
+          <div class="setting-row"><div class="st"><b>🗺️ Mini-mapa ao vivo</b><span>Mini-mapa translúcido no canto superior esquerdo durante a missão: você, paredes, objetivo e a extração quando abrir. Inimigos só aparecem depois de você já tê-los enxergado — nunca revela patrulha.</span></div><button class="toggle-btn on" id="setMinimap">Ligado</button></div>
+          <div class="field" style="margin-top:6px"><label>Intensidade do cone</label></div>
+          <div class="diffrow" id="coneOpacityRow" style="margin-top:0">
+            <button class="diff" data-co="0.3">Suave<small>Iluminação mínima</small></button>
+            <button class="diff sel" data-co="0.55">Média<small>Iluminação leve</small></button>
+            <button class="diff" data-co="0.85">Forte<small>Iluminação forte</small></button>
+          </div>
+          <div class="setting-row"><div class="st"><b>📳 Tremor de tela</b><span>Vibração visual da câmera ao atirar e ao levar dano.</span></div><button class="toggle-btn on" id="setShake">Ligado</button></div>
+        </div>
       </div>
-      <div class="field" style="margin-top:6px"><label>Escala dos joysticks</label></div>
-      <div class="diffrow" id="stickScaleRow" style="margin-top:0">
-        <button class="diff" data-ss="0.9">Menores<small>Mais tela livre</small></button>
-        <button class="diff sel" data-ss="1">Padrão<small>Como sempre</small></button>
-        <button class="diff" data-ss="1.15">Maiores<small>Alvo de toque maior</small></button>
+
+      <div class="tab-panel hidden" role="tabpanel" data-spanel="acessibilidade">
+        <div class="settings-list">
+          <div class="setting-row"><div class="st"><b>👁️ Modo daltonismo</b><span>Troca o par vermelho/verde por azul/âmbar e reforça formas e padrões: inimigo vira losango/âmbar, vida vira azul.</span></div><button class="toggle-btn" id="setColorblind">Desligado</button></div>
+          <div class="field" style="margin-top:6px"><label>Tamanho do HUD</label></div>
+          <div class="diffrow" id="hudScaleRow" style="margin-top:0">
+            <button class="diff" data-hs="0.9">Compacto<small>HUD menor</small></button>
+            <button class="diff sel" data-hs="1">Padrão<small>Como sempre</small></button>
+            <button class="diff" data-hs="1.15">Grande<small>Leitura fácil</small></button>
+          </div>
+        </div>
       </div>
-      <div class="field" style="margin-top:6px"><label>Dificuldade padrão (novo jogo)</label></div>
-      <div class="diffrow" id="settingsDiffRow" style="margin-top:0">
-        <button class="diff" data-d="0">Recruta<small>Mais tranquilo</small></button>
-        <button class="diff sel" data-d="1">Operador<small>Equilibrado</small></button>
-        <button class="diff" data-d="2">Fantasma<small>Mais difícil</small></button>
+
+      <div class="tab-panel hidden" role="tabpanel" data-spanel="jogo">
+        <div class="settings-list">
+          <div class="field" style="margin-top:6px"><label>Dificuldade padrão (novo jogo)</label></div>
+          <div class="diffrow" id="settingsDiffRow" style="margin-top:0">
+            <button class="diff" data-d="0">Recruta<small>Mais tranquilo</small></button>
+            <button class="diff sel" data-d="1">Operador<small>Equilibrado</small></button>
+            <button class="diff" data-d="2">Fantasma<small>Mais difícil</small></button>
+          </div>
+          <div class="setting-row"><div class="st"><b>🎓 Tutorial tático</b><span>As dicas de cone, tiro automático e cones inimigos no começo da próxima missão.</span></div><button class="toggle-btn" id="setTutorial">Rever</button></div>
+        </div>
       </div>
+
       <button class="ghost" data-back="menu">Voltar ao menu</button>
     </div>
   </div>

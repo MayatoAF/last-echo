@@ -360,7 +360,7 @@ function bindTabBar(barEl,panelScope,btnAttr,panelAttr){
   const btns=barEl.querySelectorAll('['+btnAttr+']');
   btns.forEach(btn=>btn.addEventListener('click',()=>{
     const key=btn.getAttribute(btnAttr);
-    btns.forEach(b=>b.classList.toggle('sel',b===btn));
+    btns.forEach(b=>{ b.classList.toggle('sel',b===btn); if(b.hasAttribute('aria-selected')) b.setAttribute('aria-selected', b===btn?'true':'false'); });
     panelScope.querySelectorAll('['+panelAttr+']').forEach(p=>p.classList.toggle('hidden',p.getAttribute(panelAttr)!==key));
   }));
 }
@@ -624,6 +624,7 @@ $('restartBtn').addEventListener('click',()=>{ if(game.isDailyRun){ startDailyRu
 $('pauseBtn').addEventListener('click',()=>{ game.state==='play'?pauseGame(): game.state==='pause'&&resumeGame(); });
 $('btnRewards').addEventListener('click',()=>openScreen('rewards'));
 bindTabBar(document.querySelector('#rewardsScreen .tabs-bar'),$('rewardsScreen'),'data-rtab','data-rpanel');
+bindTabBar(document.querySelector('#settingsScreen .tabs-bar'),$('settingsScreen'),'data-stab','data-spanel');
 $('btnNewGame').addEventListener('click',()=>openScreen('newgame'));
 $('btnContinue').addEventListener('click',()=>openScreen('saves'));
 $('btnSettings').addEventListener('click',()=>openScreen('settings'));
