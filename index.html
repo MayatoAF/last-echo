@@ -238,6 +238,7 @@
   <div class="overlay hidden" id="aboutScreen" style="display:none">
     <div class="card">
       <div class="screen-head"><button class="back-btn" data-back="menu" aria-label="Voltar">←</button><div><h2>Sobre</h2><p>Last Echo — recriação para um jogador, sem PvP.</p></div></div>
+      <p class="sub" id="appVersion" style="margin:0 0 8px">Versão v28</p>
       <p class="sub">Você só enxerga dentro do <strong>cone de tiro</strong> da sua arma — e os bots também só enxergam (e só atiram) dentro do cone das armas deles, então o cone deles entrega a posição de cada um. Trocar de arma muda o seu campo de visão: a escopeta abre um cone curto e largo, a DMR fecha num cone estreito e comprido. Limpe o mapa, pegue as armas dropadas pelos inimigos (e as das caixas de loot) e os suprimentos no chão, e chegue à extração. Ao fim de cada missão você pode <strong>salvar o progresso</strong> e retomar depois em <strong>Continuar</strong>.</p>
 
       <div class="coffee">
@@ -362,6 +363,42 @@
 </div>
 
 
+<script>
+/* ABAS À PROVA DE CACHE MISTO: delegação de clique registrada aqui,
+   inline no HTML (que é network-first e chega novo na hora), sem
+   depender do telas.js carregar inteiro nem ser da mesma versão.
+   Foi o que matou as abas de Configurações na v26/v27: HTML novo
+   com telas.js velho (sem o bind) = abas visíveis e mortas, e o
+   reload do controllerchange depende do SW atualizar. Com a
+   delegação, tocar numa aba troca o painel mesmo com JS parcial.
+   Genérico: qualquer .tab-btn com data-<x>tab dentro de .tabs-bar
+   mostra só o painel data-<x>panel correspondente na mesma tela.
+   O bindTabBar do telas.js continua existindo e é idempotente
+   (aplica o mesmo estado), então não há conflito. */
+document.addEventListener('click',function(e){
+  try{
+    var btn=e.target&&e.target.closest?e.target.closest('.tabs-bar .tab-btn'):null;
+    if(!btn) return;
+    var bar=btn.closest('.tabs-bar');
+    var scope=btn.closest('.overlay')||document;
+    var btnAttr=null;
+    for(var i=0;i<btn.attributes.length;i++){
+      var n=btn.attributes[i].name;
+      if(/^data-.+tab$/.test(n)){ btnAttr=n; break; }
+    }
+    if(!btnAttr) return;
+    var panelAttr=btnAttr.replace(/tab$/,'panel');
+    var key=btn.getAttribute(btnAttr);
+    bar.querySelectorAll('.tab-btn').forEach(function(b){
+      b.classList.toggle('sel',b===btn);
+      if(b.hasAttribute('aria-selected')) b.setAttribute('aria-selected',b===btn?'true':'false');
+    });
+    scope.querySelectorAll('['+panelAttr+']').forEach(function(p){
+      p.classList.toggle('hidden',p.getAttribute(panelAttr)!==key);
+    });
+  }catch(err){ /* aba nunca pode quebrar o clique */ }
+});
+</script>
 <script type="module" src="assets/js/main.js"></script>
 <script>
 /* Service worker (PWA): cache dos arquivos do jogo para jogar offline
@@ -378,15 +415,22 @@ if('serviceWorker' in navigator){
   if(navigator.serviceWorker.controller){
     navigator.serviceWorker.addEventListener('controllerchange',function(){
       try{
-        if(sessionStorage.getItem('le-sw-reloaded')) return;
-        sessionStorage.setItem('le-sw-reloaded','1');
+        /* Trava por TEMPO, não por sessão: no máximo 1 reload a cada
+           60s. A trava antiga ('1' pra sessão inteira) impedia o
+           reload de deploys seguintes na mesma sessão/PWA aberto. */
+        var last=+sessionStorage.getItem('le-sw-reloaded')||0;
+        if(Date.now()-last<60000) return;
+        sessionStorage.setItem('le-sw-reloaded',String(Date.now()));
       }catch(e){}
       window.location.reload();
     });
   }
   /* FIM CACHE-MISTO */
   window.addEventListener('load',function(){
-    navigator.serviceWorker.register('./sw.js').then(function(reg){
+    /* updateViaCache:'none' — o sw.js nunca vem do cache HTTP do
+       navegador/CDN; sem isso um deploy novo pode demorar a ser
+       detectado e o aparelho fica em cache misto. */
+    navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(function(reg){
       /* Força a checagem de atualização do sw.js a cada carga — sem
          isso o navegador só checaria 1x a cada 24h e um deploy novo
          poderia demorar um dia para chegar. */

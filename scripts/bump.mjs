@@ -27,6 +27,20 @@ const oldVersion = 'v' + versionMatch[1];
 const newVersion = 'v' + (Number(versionMatch[1]) + 1);
 const assets = [...assetsMatch[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
 
+/* Versão exibida na tela Sobre (#appVersion no index.html) acompanha
+   o CACHE_VERSION: atualiza ANTES do fingerprint, porque o
+   index.html entra no hash do precache. Teste em tests/sw.test.mjs
+   trava que as duas nunca divergem. */
+const indexPath = join(ROOT, 'index.html');
+const indexSrc = readFileSync(indexPath, 'utf8');
+if (!/id="appVersion"[^>]*>Versão v\d+</.test(indexSrc)) {
+  throw new Error('#appVersion "Versão vN" não encontrado no index.html');
+}
+writeFileSync(indexPath, indexSrc.replace(
+  /(id="appVersion"[^>]*>)Versão v\d+</,
+  `$1Versão ${newVersion}<`
+));
+
 const h = createHash('sha256');
 for (const a of assets.filter((x) => x !== './').sort()) {
   h.update(a); h.update('\0');

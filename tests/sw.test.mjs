@@ -43,7 +43,7 @@ function listGameFiles() {
    cálculo daqui: arquivos da lista ASSETS (exceto './'), ordem
    alfabética, caminho + '\0' + bytes + '\0' no hash. */
 const FINGERPRINTS = {
-  v27: '89415ee448f03ca707f402a11f5a61e38072871971233aedea2805439feb16dc',
+  v28: '843d2421dbfc84d2173873882b915a9029f647d1aa24290eb99012b1bdbb3890',
 };
 function precacheFingerprint() {
   const h = createHash('sha256');
@@ -72,12 +72,19 @@ describe('service worker: precache', () => {
   });
   it('index.html registra o SW só se suportado e chama update() na carga', () => {
     assert.ok(indexSrc.includes("if('serviceWorker' in navigator)"));
-    assert.ok(indexSrc.includes("navigator.serviceWorker.register('./sw.js')"));
+    assert.ok(indexSrc.includes("navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})"));
     assert.ok(indexSrc.includes('reg.update()'));
   });
   it('o SW apaga caches com outro nome na ativação', () => {
     assert.ok(swSrc.includes('caches.delete(n)'));
     assert.ok(swSrc.includes("names.filter((n) => n !== CACHE_NAME)"));
+  });
+  it('versão exibida no Sobre (#appVersion) é a mesma do CACHE_VERSION', () => {
+    const version = swSrc.match(/const CACHE_VERSION = '(v\d+)';/)[1];
+    const shown = indexSrc.match(/id="appVersion"[^>]*>Versão (v\d+)</);
+    assert.ok(shown, 'index.html sem #appVersion "Versão vN" na tela Sobre');
+    assert.equal(shown[1], version,
+      `Sobre mostra ${shown[1]} mas CACHE_VERSION é ${version} — rode npm run bump (atualiza os dois juntos)`);
   });
   it('TRAVA DO BUMP: fingerprint do precache bate com o CACHE_VERSION registrado', () => {
     const version = swSrc.match(/const CACHE_VERSION = '(v\d+)';/)[1];
