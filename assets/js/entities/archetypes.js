@@ -277,3 +277,14 @@ export function reinforceComposition(n, rng) {
    inimigos para todo mundo no dia. Quem passa o rng com seed é
    jogo.js (mulberry32 de hashSeedStr(seed + '-bots')). */
 export const DAILY_COMPOSITION_MISSION = 2;
+
+/* Medidor de suspeita (ideia do game-dna vision-cones, números do
+   Mayato 2026-12-14): tempo até encher conforme fração da distância
+   no cone e desvio do centro. Perto/centro ~0,33 s; longe/borda ~1,41 s. */
+export function suspicionFillSeconds(distFrac, angleFrac) {
+  const d = Math.min(1, Math.max(0, distFrac || 0));
+  const a = Math.min(1, Math.max(0, angleFrac || 0));
+  return 0.22 + 0.85 * Math.pow(d, 1.3) + 0.45 * a * a;
+}
+export const SUSPICION_BADGE_AT = 0.35;
+export const SUSPICION_DECAY_PER_SEC = 0.5;

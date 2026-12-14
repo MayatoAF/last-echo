@@ -307,3 +307,23 @@ describe('contrato diário: composição determinística por seed', () => {
     assert.ok(orders.size > 5);
   });
 });
+
+import { suspicionFillSeconds, SUSPICION_BADGE_AT, SUSPICION_DECAY_PER_SEC } from '../assets/js/entities/archetypes.js';
+describe('medidor de suspeita', () => {
+  it('números aprovados: perto/centro, meio, longe/centro, longe/borda', () => {
+    assert.ok(Math.abs(suspicionFillSeconds(0.2, 0) - 0.33) < 0.02);
+    assert.ok(Math.abs(suspicionFillSeconds(0.5, 0) - 0.57) < 0.02);
+    assert.ok(Math.abs(suspicionFillSeconds(0.9, 0) - 0.96) < 0.02);
+    assert.ok(Math.abs(suspicionFillSeconds(0.9, 1) - 1.41) < 0.02);
+  });
+  it('monotônico em distância e ângulo, limitado nas bordas', () => {
+    assert.ok(suspicionFillSeconds(0.8, 0) > suspicionFillSeconds(0.2, 0));
+    assert.ok(suspicionFillSeconds(0.5, 1) > suspicionFillSeconds(0.5, 0));
+    assert.equal(suspicionFillSeconds(-1, -1), suspicionFillSeconds(0, 0));
+    assert.equal(suspicionFillSeconds(2, 2), suspicionFillSeconds(1, 1));
+  });
+  it('badge a 35% e decaimento some em até 2 s', () => {
+    assert.equal(SUSPICION_BADGE_AT, 0.35);
+    assert.ok(1 / SUSPICION_DECAY_PER_SEC <= 2);
+  });
+});

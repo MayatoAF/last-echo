@@ -5,7 +5,7 @@
 import { game } from '../store.js';
 import { createBrain, tuningFor, queueReport, deliverReports, ageBrain,
   clusterSquads, assignSquad, observePlayer, adaptations, idealDistance, roleForBot } from './squad-ai.js';
-import { ARCHETYPES, archetypeOf, BOT_SPEED_CAP, GRENADE, grenadierCanThrow } from './archetypes.js';
+import { ARCHETYPES, archetypeOf, BOT_SPEED_CAP, GRENADE, grenadierCanThrow, suspicionFillSeconds, SUSPICION_DECAY_PER_SEC } from './archetypes.js';
 import { bossEncounterFor, bossHpFor, shouldEnterPhase2, TELEGRAPH_MS,
   summonCountFor, summonCapFor, SHOCKWAVE, inShockwaveBand, VENOM, BOSS_HIT_DMG } from './bosses.js';
 
@@ -172,7 +172,7 @@ function spawnBot(spec,hpMult,speedMult,minDist,zone){
   const speed=Math.min(BOT_SPEED_CAP, rand(def.speed[0],def.speed[1])*D.eSpeed*(speedMult||1)*modifierSpeedMult());
   const b={x:s.x,y:s.y,r:def.r,hp:hp,maxhp:hp,angle:rand(0,TAU),
     archetype:arch, weapon:wk, mag:WEAPONS[wk].mag, reloading:0, lastShot:rand(0,400), burst:0, burstWait:0,
-    state:'patrol', tx:s.x, ty:s.y, waitT:rand(0,1500), lastSeen:null, alertT:0, react:0, intel:null, ai:null, radioT:0, markT:0, _aiId:_aiNextId++, _sepX:0, _sepY:0, strafe:Math.random()<.5?1:-1, strafeT:0,
+    state:'patrol', tx:s.x, ty:s.y, waitT:rand(0,1500), lastSeen:null, alertT:0, react:0, suspicion:0, intel:null, ai:null, radioT:0, markT:0, _aiId:_aiNextId++, _sepX:0, _sepY:0, strafe:Math.random()<.5?1:-1, strafeT:0,
     grenadeCd:rand(GRENADE.initialCdMs[0],GRENADE.initialCdMs[1]), grenadeWindupT:0, grenadeTx:0, grenadeTy:0,
     speed:speed, dead:false, stepPhase:rand(0,TAU),
     variant:randi(0,2), isMinion:false, isDecoy:false, zone:(typeof zone==='number'?zone:null), stuckT:0, targetT:0, lastPX:s.x, lastPY:s.y, sampleT:0, avoidT:0, avoidAng:0};
@@ -602,22 +602,35 @@ function botUpdate(b,dt){
     }
     if(b.state==='patrol'||b.state==='alert'){ b.tx=game.defendPoint.x; b.ty=game.defendPoint.y; b.waitT=0; b.targetT=0; }
   }
-  if(b.isBoss){ b.state='engage'; b.lastSeen={x:game.player.x,y:game.player.y}; b.alertT=99999; b.react=(b.react||0)+dt*1000; }
+  if(b.isBoss){ b.state='engage'; b.suspicion=1; b.lastSeen={x:game.player.x,y:game.player.y}; b.alertT=99999; b.react=(b.react||0)+dt*1000; }
+  else if(sees && b.state!=='engage'){
+    // Medidor de suspeita: contato visual novo enche por distância e
+    // centro do cone; engage e rádio só em 100% (badge ? a partir de 35%).
+    const cone=botCone(b), d=dist(b,game.player);
+    const toP=Math.atan2(game.player.y-b.y,game.player.x-b.x);
+    const angleFrac=cone.half>0?Math.abs(angDiff(toP,b.angle))/cone.half:0;
+    b.suspicion=Math.min(1,(b.suspicion||0)+dt/suspicionFillSeconds(d/cone.range,angleFrac));
+    b.lastSeen={x:game.player.x,y:game.player.y};
+    if(b.suspicion>=1){ b.react=0; b.state='engage'; b.alertT=3500; }
+  }
   else if(sees){
-    if(b.state!=='engage') b.react=0; // reseta o tempo de reação a cada novo contato visual
+    b.suspicion=1;
     b.state='engage'; b.lastSeen={x:game.player.x,y:game.player.y}; b.alertT=3500; b.react=(b.react||0)+dt*1000;
     // Rádio: relata a posição vista aos próximos (com atraso na
     // entrega — ver squad-ai.js). Throttle para não inundar a fila.
-    const brain=aiBrain();
-    b.intel={x:game.player.x,y:game.player.y,conf:1,t:brain.t,kind:'seen'};
-    b.radioT-=dt*1000;
-    if(b.radioT<=0){ b.radioT=(b.archetype==='suporte'?550:900); queueReport(brain,b,game.player.x,game.player.y,1,'seen'); }
+    if(b.state==='engage'){
+      const brain=aiBrain();
+      b.intel={x:game.player.x,y:game.player.y,conf:1,t:brain.t,kind:'seen'};
+      b.radioT-=dt*1000;
+      if(b.radioT<=0){ b.radioT=(b.archetype==='suporte'?550:900); queueReport(brain,b,game.player.x,game.player.y,1,'seen'); }
+    }
   } else if(b.state==='engage'){
     b.alertT-=dt*1000;
     b.react=Math.max(0,(b.react||0)-dt*600); // decai gradualmente ao perder visão
     if(b.alertT<=0){ b.state='alert'; b.react=0; }
   } else {
     b.react=0;
+    b.suspicion=Math.max(0,(b.suspicion||0)-dt*SUSPICION_DECAY_PER_SEC);
   }
 
   /* GRANADEIRO (Frente 2): cooldown próprio; vendo o jogador a
@@ -727,6 +740,7 @@ function botUpdate(b,dt){
       else { desired=Math.atan2(b.ty-b.y,b.tx-b.x); mx=Math.cos(desired)*.7; my=Math.sin(desired)*.7; b.targetT+=dt*1000; }
     }
   }
+  if(sees && b.state!=='engage' && (b.suspicion||0)>=0.35) desired=Math.atan2(game.player.y-b.y,game.player.x-b.x);
   if(grenadeHold){ mx=0; my=0; desired=Math.atan2(b.grenadeTy-b.y,b.grenadeTx-b.x); }
   if(desired!==null) b.angle+=clamp(angDiff(desired,b.angle),-dt*4.2,dt*4.2);
   if(b.avoidT>0) b.avoidT-=dt*1000;
