@@ -15,8 +15,10 @@ export function moraleAfterAllyDeath(morale, recentNeighbourLoss, hpFrac, attack
   if (hpFrac > 0.6 && !attackedRecently) next = Math.max(HEALTHY_FLOOR, next);
   return { morale: Math.max(0, next), applied: morale - Math.max(0, next) };
 }
-export function moraleAfterDamage(morale, dmg) {
-  return Math.max(0, morale - dmg * 0.35);
+export function moraleAfterDamage(morale, dmg, maxhp) {
+  // Proporcional à fração de HP: perder metade da vida = −27,5.
+  // (Antes era −0,35/pt fixo: fuga exigia 129 de dano e nunca saía.)
+  return Math.max(0, morale - 55 * dmg / Math.max(1, maxhp || 100));
 }
 export function isWavering(morale) { return morale != null && morale < WAVER_BELOW && morale > 0; }
 export function shouldRout(morale, isBoss, archetype) {

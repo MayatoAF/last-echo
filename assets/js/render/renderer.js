@@ -1095,7 +1095,9 @@ function drawAgent(b,dead){
     }
     if(b.isDecoy){ mk.stroke({width:2.4,color:0xa78bfa,alpha:.9}); mk.circle(0,0,b.r+9); mk.stroke(); }
     else if(b.isMinion){ mk.stroke({width:2.4,color:0xffb020,alpha:.9}); mk.circle(0,0,b.r+9); mk.stroke(); }
-    if(b.state==='engage'){ setText(bc.stateTxt,'!',true); bc.stateTxt.style.fill=game.settings.colorblind?'#fbbf24':'#ff3b4e'; }
+    if(b.routT>0){ setText(bc.stateTxt,'🏳',true); }
+    else if(b.morale!=null&&b.morale<40&&b.morale>0&&b.state==='engage'){ setText(bc.stateTxt,'~',true); bc.stateTxt.style.fill='#e2e8f0'; }
+    else if(b.state==='engage'){ setText(bc.stateTxt,'!',true); bc.stateTxt.style.fill=game.settings.colorblind?'#fbbf24':'#ff3b4e'; }
     else if(b.state==='alert'||(b.suspicion||0)>=0.35){ setText(bc.stateTxt,'?',true); bc.stateTxt.style.fill='#ffb020'; }
     else bc.stateTxt.visible=false;
     if(b.markT>0){ // marca do Lince: losango em volta do corpo (forma, não só cor)

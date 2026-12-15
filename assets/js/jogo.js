@@ -641,7 +641,7 @@ function damage(target,dmg,fromPlayer,source){
   else { showHit(); if(fromPlayer && !target.isMinion) game.score+=5; } // clone/minion não rende nem ponto de acerto
   if(target===game.player){ showDamageDirection(); haptic(game,'hurt'); }
   if(fromPlayer && target!==game.player && !target.isBoss){
-    target.morale=moraleAfterDamage(target.morale??100,rest); target._attackedT=performance.now();
+    target.morale=moraleAfterDamage(target.morale??100,rest,target.maxhp); target._attackedT=performance.now();
   }
   if(target.hp<=0) kill(target,fromPlayer);
 }
@@ -654,7 +654,7 @@ function kill(t,fromPlayer){
       if(Math.hypot(b.x-t.x,b.y-t.y)>520) continue;
       b._moraleLog=(b._moraleLog||[]).filter(e=>now-e.t<5000);
       const recent=b._moraleLog.reduce((a,e)=>a+e.v,0);
-      const r=moraleAfterAllyDeath(b.morale??100,recent,b.hp/(b.maxHp||b.hp||1),now-(b._attackedT||0)<6000);
+      const r=moraleAfterAllyDeath(b.morale??100,recent,b.hp/(b.maxhp||b.hp||1),now-(b._attackedT||0)<6000);
       b.morale=r.morale; if(r.applied>0) b._moraleLog.push({t:now,v:r.applied});
     }
   }

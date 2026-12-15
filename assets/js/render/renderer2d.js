@@ -654,7 +654,9 @@ function drawAgent(b,dead){
     if(b.isDecoy){ game.ctx.strokeStyle='rgba(167,139,250,.9)'; game.ctx.lineWidth=2.4; game.ctx.beginPath(); game.ctx.arc(b.x,b.y,b.r+9,0,TAU); game.ctx.stroke(); }
     else if(b.isMinion){ game.ctx.strokeStyle='rgba(255,176,32,.9)'; game.ctx.lineWidth=2.4; game.ctx.beginPath(); game.ctx.arc(b.x,b.y,b.r+9,0,TAU); game.ctx.stroke(); }
     if(b.markT>0) drawLinceMark(b.x,b.y,b.r+11,b.markT);
-    if(b.state==='engage'){ game.ctx.fillStyle=game.settings.colorblind?'#fbbf24':'#ff3b4e'; game.ctx.font='900 15px Inter'; game.ctx.textAlign='center'; game.ctx.fillText('!',b.x,b.y-52); }
+    if(b.routT>0){ game.ctx.font='900 15px Inter'; game.ctx.textAlign='center'; game.ctx.fillText('🏳',b.x,b.y-52); }
+    else if(b.morale!=null&&b.morale<40&&b.morale>0&&b.state==='engage'){ game.ctx.fillStyle='#e2e8f0'; game.ctx.font='900 15px Inter'; game.ctx.textAlign='center'; game.ctx.fillText('~',b.x,b.y-52); }
+    else if(b.state==='engage'){ game.ctx.fillStyle=game.settings.colorblind?'#fbbf24':'#ff3b4e'; game.ctx.font='900 15px Inter'; game.ctx.textAlign='center'; game.ctx.fillText('!',b.x,b.y-52); }
     else if(b.state==='alert'||(b.suspicion||0)>=0.35){ game.ctx.fillStyle='#ffb020'; game.ctx.font='900 15px Inter'; game.ctx.textAlign='center'; game.ctx.fillText('?',b.x,b.y-52); }
     // Portador do Keycard: brilho dourado discreto (🔑 pulsante) acima
     // do bot — é o único sinal de quem destrava a sala trancada.

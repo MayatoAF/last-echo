@@ -15,5 +15,5 @@ test('vacilante e fuga', () => {
   assert.ok(shouldRout(0, false, 'padrao'));
   assert.ok(!shouldRout(0, true, 'padrao'));
   assert.ok(!shouldRout(0, false, 'rusher'));
-  assert.equal(moraleAfterDamage(100, 20), 93);
+  assert.equal(moraleAfterDamage(100, 50, 100), 72.5); // metade do HP = -27,5
 });
