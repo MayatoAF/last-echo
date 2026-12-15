@@ -12,6 +12,7 @@ import { visibilityPolygon } from '../engine/physics.js';
 import { loadPixi } from './pixi-loader.js';
 import * as Renderer2D from './renderer2d.js';
 import { FX_SHEETS, fxFrameIndex, fxFrameRect } from './fx-sprites.js';
+import { squashScale } from '../engine/juice.js';
 let PIXI=null; // namespace do Pixi, preenchido em ensurePixi()
 
 /* ============ FALLBACK CANVAS 2D ============
@@ -1043,7 +1044,7 @@ function drawAgent(b,dead){
     bc.bodyKey=bodyKey;
   }
   bc.rotC.rotation=dead?b.angle+1.2:b.angle;
-  bc.rotC.scale.set(1);
+  const _sq=dead?{x:1,y:1}:squashScale(b,performance.now()); bc.rotC.scale.set(_sq.x,_sq.y);
   bc.rotC.alpha=1;
   c.alpha=b.isDecoy?0.55:1; // clone da Fantasma: translúcido de propósito
   const sh=bc.shadowG; sh.clear();
@@ -1228,7 +1229,7 @@ function updateBoss(bc,b){
     bc.bodyKey=bodyKey;
   }
   bc.rotC.rotation=b.angle;
-  bc.rotC.scale.set(b.phase2?1.14:(b.bossTier>0?1.05:1)); // fase 2 cresce; variante um pouco maior
+  const _bs=b.phase2?1.14:(b.bossTier>0?1.05:1); const _bsq=squashScale(b,performance.now()); bc.rotC.scale.set(_bs*_bsq.x,_bs*_bsq.y); // fase 2 cresce; squash ao tomar tiro
   const cloak=b.cloakT>0;
   bc.rotC.alpha=cloak?.28:1;
   bc.c.alpha=1;
@@ -1321,7 +1322,7 @@ function drawPlayer(){
   const vr=p.r*((hpal.r||34)/34);
   const sc=vr/(hpal.r||34);
   const _ht=heroTexture(p.hero||game.selectedHero); if(_ht) pc.bodySpr.texture=_ht;
-  pc.bodySpr.scale.set(sc);
+  const _psq=squashScale(p,performance.now()); pc.bodySpr.scale.set(sc*_psq.x,sc*_psq.y);
   const am=pc.armorG; am.clear();
   if(p.armor>0){ am.stroke({width:2,color:0x22d3ee,alpha:.75}); am.arc(0,0,vr-1.5,-.7,.7); am.stroke(); }
   /* Escudo hexagonal da Muralha: arco frontal de ~110° (3 segmentos com

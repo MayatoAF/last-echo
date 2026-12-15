@@ -6,6 +6,7 @@
 import { game } from '../store.js';
 import { visibilityPolygon } from '../engine/physics.js';
 import { FX_SHEETS, fxFrameIndex, fxFrameRect } from './fx-sprites.js';
+import { squashScale } from '../engine/juice.js';
 
 /* ============ CACHE DO CENÁRIO ESTÁTICO (performance) ============
    Chão, detalhes de piso, decalques, grade, paredes e coberturas NÃO
@@ -534,8 +535,8 @@ function drawAgent(b,dead){
       game.ctx.stroke();
     }
     const bScale=b.phase2?1.14:(b.bossTier>0?1.05:1);
-    game.ctx.scale(bScale,bScale);
     game.ctx.rotate(b.angle);
+    const _bsq=squashScale(b,performance.now()); game.ctx.scale(bScale*_bsq.x,bScale*_bsq.y);
     const bc=b.bossDef?(b.phase2?b.bossDef.phase2Color:b.bossDef.color):'#ff3b4e';
     game.ctx.fillStyle='#14100c'; game.ctx.beginPath(); game.ctx.ellipse(-4,-11,6,4,0,0,TAU); game.ctx.fill(); game.ctx.beginPath(); game.ctx.ellipse(-4,11,6,4,0,0,TAU); game.ctx.fill();
     game.ctx.fillStyle=bc; game.ctx.beginPath(); game.ctx.arc(0,0,23,0,TAU); game.ctx.fill();
@@ -550,7 +551,7 @@ function drawAgent(b,dead){
     // flash de dano do boss (só fora da camuflagem — o flash não pode
     // revelar a Fantasma escondida)
     if(b.cloakT<=0 && b._hitFlashT>performance.now()){ game.ctx.globalAlpha=.75; game.ctx.fillStyle='#ffffff'; game.ctx.beginPath(); game.ctx.arc(0,0,23,0,TAU); game.ctx.fill(); game.ctx.globalAlpha=1; }
-    game.ctx.rotate(-b.angle); game.ctx.scale(1/bScale,1/bScale);
+    game.ctx.scale(1/(bScale*_bsq.x),1/(bScale*_bsq.y)); game.ctx.rotate(-b.angle);
     if(b.bossTier>0 && b.cloakT<=0){ /* marcador de variante: losango(s) */
       game.ctx.strokeStyle=game.settings.colorblind?'#fbbf24':'#ffb020'; game.ctx.lineWidth=2.6; game.ctx.beginPath();
       game.ctx.moveTo(0,-66); game.ctx.lineTo(8,-58); game.ctx.lineTo(0,-50); game.ctx.lineTo(-8,-58); game.ctx.closePath(); game.ctx.stroke();
@@ -578,6 +579,7 @@ function drawAgent(b,dead){
   game.ctx.fillStyle='rgba(0,0,0,.42)'; game.ctx.beginPath(); game.ctx.ellipse(3,5,b.r+3,b.r-1,0,0,TAU); game.ctx.fill();
   if(dead){ game.ctx.rotate(b.angle+1.2); game.ctx.globalAlpha=.8; game.ctx.fillStyle='#3a1520'; game.ctx.beginPath(); game.ctx.arc(0,0,b.r+6,0,TAU); game.ctx.fill(); }
   game.ctx.rotate(b.angle);
+  if(!dead){ const _sq=squashScale(b,performance.now()); game.ctx.scale(_sq.x,_sq.y); }
   const step=Math.sin(b.stepPhase||0)*3.2;
   // botas (alternam ao andar)
   game.ctx.fillStyle='#14100c'; game.ctx.beginPath(); game.ctx.ellipse(-3,-7.5+step*.4,4.6,3.2,0,0,TAU); game.ctx.fill(); game.ctx.beginPath(); game.ctx.ellipse(-3,7.5-step*.4,4.6,3.2,0,0,TAU); game.ctx.fill();
@@ -704,6 +706,7 @@ function drawPlayer(){
   if(p.rollT>0){ game.ctx.rotate(p.rollT*18); if(p.camoT<=0) game.ctx.globalAlpha=.92; }
   if(game.spawnProt>0){ game.ctx.strokeStyle='rgba(34,211,238,.7)'; game.ctx.lineWidth=2; game.ctx.beginPath(); game.ctx.arc(0,0,p.r+7+Math.sin(performance.now()/120)*2,0,TAU); game.ctx.stroke(); }
   game.ctx.rotate(p.angle);
+  { const _psq=squashScale(p,performance.now()); game.ctx.scale(_psq.x,_psq.y); }
   const step=Math.sin(p.stepPhase||0)*3.2;
   // botas (alternam ao andar) — sob o corpo, como antes
   game.ctx.fillStyle='#0d1512'; game.ctx.beginPath(); game.ctx.ellipse(-3,-7.5+step*.4,4.6,3.2,0,0,TAU); game.ctx.fill(); game.ctx.beginPath(); game.ctx.ellipse(-3,7.5-step*.4,4.6,3.2,0,0,TAU); game.ctx.fill();

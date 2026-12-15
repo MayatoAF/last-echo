@@ -3,6 +3,7 @@
    de FPS ou uma troca de aba nunca vira um passo gigante de simulação —
    e pausa automática quando a aba/janela some (visibilitychange). */
 import { game } from '../store.js';
+import { hitStopActive } from './juice.js';
 
 export function clampDeltaSeconds(nowMs, lastMs){
   return Math.min((nowMs - lastMs) / 1000 || 0, 0.05);
@@ -14,7 +15,8 @@ export function startLoop(update, draw){
     const dt = clampDeltaSeconds(t, lastT);
     lastT = t;
     if (game.state === 'play'){
-      update(dt);
+      // hit-stop: simulação congela por milissegundos, desenho segue
+      if (!hitStopActive(game, t)) update(dt);
       if (typeof globalThis.syncCooldownButtons === 'function') globalThis.syncCooldownButtons();
       draw();
     }
