@@ -56,7 +56,7 @@ function triggerBreaker(p, silent){
   const now=performance.now();
   if(!p || p.offUntil>now || p.coolUntil>now) return false;
   p.offUntil=now+12000; p.coolUntil=now+15000;
-  if(!silent){ feed('⚡ Disjuntor desligado — cone dos bots reduzido nesta ala por 12s'); showBanner('⚡ Disjuntor desligado','Bots nesta ala enxergam bem menos por 12s — aproveite a janela'); noise(.2,.3,300); }
+  if(!silent){ feed('⚡ Disjuntor desligado — cone dos bots reduzido nesta ala por 12s'); showBanner('⚡ Disjuntor desligado','Bots nesta ala enxergam bem menos por 12s — aproveite a janela'); if(!sfx.play('shutdown',{volume:.85})) noise(.2,.3,300); else sfx.play('staticBurst',{volume:.4,delay:.15}); }
   spawnParts(p.x,p.y,10,'#22d3ee',180,320);
   return true;
 }
@@ -109,7 +109,7 @@ function spawnLootCrates(count, seedStr){
 }
 function openLootCrate(c){
   if(c.opened) return; c.opened=true;
-  sfx.pickup(); noise(.18,.28,900); spawnParts(c.x,c.y,16,'#ffb020',220,420); spawnParts(c.x,c.y,8,'#ffe9a8',160,300);
+  if(!sfx.play('crateBreak',{volume:.85})) noise(.18,.28,900); sfx.play('lootRare',{volume:.5,delay:.12}); spawnParts(c.x,c.y,16,'#ffb020',220,420); spawnParts(c.x,c.y,8,'#ffe9a8',160,300);
   if(c.kind==='weapon' && c.weapon){
     const p=makePickup('weapon:'+c.weapon,c.x,c.y+6); p.rarity=c.rarity||'comum'; p.attachment=c.attachment||'none'; game.pickups.push(p);
     feed('📦 Caixa de loot: '+WEAPONS[c.weapon].name+'!');
@@ -132,6 +132,7 @@ function openLootCrate(c){
 function playFootstep(vol, pan){
   if(game.settings.sound===false) return;
   const now=performance.now(); if(now-lastStepSfxT<120) return; lastStepSfxT=now; // throttle de passos: ~120ms
+  if(sfx.step(game.currentMapId, pan, .15+vol*1.4)) return; // plinkfx por tema, com pan
   const ac=audio(); if(!ac) return;
   try{
     const t=ac.currentTime, dur=.09, buf=getNoiseBuf(ac); if(!buf) return;
@@ -224,7 +225,7 @@ function unlockKeycardDoor(){
   const di=game.walls.indexOf(game.lockedRoom.door); if(di>=0) game.walls.splice(di,1);
   game.solidsCache=null; buildWallGrid(); // grid espacial precisa refletir a porta removida
   if(typeof buildWorldCache==='function') buildWorldCache(); // cenário recacheado sem a porta
-  feed('🔑 Keycard usado! A sala trancada foi aberta — dentro há uma arma Rara/Lendária e um colete pesado');
+  sfx.play('accessGranted',{volume:.85}); sfx.play('doorHeavy',{volume:.6,delay:.25}); feed('🔑 Keycard usado! A sala trancada foi aberta — dentro há uma arma Rara/Lendária e um colete pesado');
   showBanner('🔑 Sala trancada aberta!','Arma Rara/Lendária + colete pesado lá dentro');
   const rc=game.lockedRoom.room;
   const bw=makePickup('weapon:'+['smg','rifle','shotgun','dmr','dual'][randi(0,4)], rc.x+rc.w/2, rc.y+rc.h/2-20);
@@ -273,7 +274,7 @@ function unlockGate(g, announce){
   if(announce){
     feed('🚪 Nova área desbloqueada! O portão para a área '+(g.toZone+1)+' se abriu');
     showBanner('🚪 Nova área desbloqueada','A área '+(g.toZone+1)+' do mapa está aberta — avance com cuidado');
-    beep(520,.12,.14,'square'); setTimeout(()=>beep(780,.16,.14,'square'),130);
+    if(!sfx.play('doorHeavy',{volume:.8})){ beep(520,.12,.14,'square'); setTimeout(()=>beep(780,.16,.14,'square'),130); }
     spawnParts(g.x,g.y,18,'#22d3ee',240,460);
   }
   if(typeof refreshObjective==='function') refreshObjective();

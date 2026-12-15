@@ -12,15 +12,15 @@ import { buildWalzerSong } from './music-songs.js';
 
 /* ============ LÓGICA PURA (testável) ============ */
 /* Temas: raiz MIDI, andamento, progressão (raiz do acorde em semitons
-   relativos + qualidade) e timbres. Galpão = metálico lento; Rua =
-   synthwave escuro com arpejo; Lab = eletrônico frio e espaçado. */
+   relativos + qualidade) e timbres. Synthwave nos três (pedido do Mayato): galpão escuro e
+   pesado, rua clássico, lab frio — mesmos andamentos do Walzer. */
 export const MUSIC_THEMES = {
-  galpao: { bpm: 74, root: 38, prog: [[0,'min'],[0,'min'],[-4,'maj'],[-2,'maj']],
-            padWave: 'triangle', bassWave: 'square', arpWave: 'square', arp: 'metal' },
-  rua:    { bpm: 92, root: 45, prog: [[0,'min'],[-4,'maj'],[3,'maj'],[-2,'maj']],
+  galpao: { bpm: 88, root: 38, prog: [[0,'min'],[0,'min'],[-4,'maj'],[-2,'maj']],
+            padWave: 'sawtooth', bassWave: 'square', arpWave: 'square', arp: 'metal' },
+  rua:    { bpm: 104, root: 45, prog: [[0,'min'],[-4,'maj'],[3,'maj'],[-2,'maj']],
             padWave: 'sawtooth', bassWave: 'sawtooth', arpWave: 'square', arp: 'arp' },
-  lab:    { bpm: 68, root: 48, prog: [[0,'min'],[3,'maj'],[-2,'maj'],[-4,'maj']],
-            padWave: 'sine', bassWave: 'sine', arpWave: 'sine', arp: 'ping' },
+  lab:    { bpm: 96, root: 48, prog: [[0,'min'],[3,'maj'],[-2,'maj'],[-4,'maj']],
+            padWave: 'sawtooth', bassWave: 'sine', arpWave: 'sine', arp: 'ping' },
 };
 export function musicThemeFor(mapId){ return MUSIC_THEMES[mapId] || MUSIC_THEMES.galpao; }
 export function midiFreq(m){ return 440 * Math.pow(2, (m - 69) / 12); }

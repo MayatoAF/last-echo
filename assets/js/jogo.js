@@ -372,7 +372,7 @@ function explodeAt(x,y,radius,dmg,fromPlayer,source){
   game.radiusFx.push({x:x,y:y,r:radius,ttl:420,max:420});
   spawnParts(x,y,14,'#ffb020',340,520); spawnParts(x,y,8,'#ff7a45',240,420);
   if(game.settings.shake!==false) game.cam.shake=Math.min(game.cam.shake+7,12);
-  noise(.3,.45,700);
+  sfx.explosion(radius>100,x,y);
   if(fromPlayer){ for(const b of game.bots){ if(!b.dead && Math.hypot(b.x-x,b.y-y)<radius+b.r) damage(b,dmg,true,source); } }
   else if(game.player && !game.player.dead && Math.hypot(game.player.x-x,game.player.y-y)<radius+game.player.r){ if(game.player.rollT<=0 && game.player.shieldT<=0){ game.damageDirWorld=Math.atan2(y-game.player.y,x-game.player.x); damage(game.player,dmg,false); } }
 }
@@ -409,7 +409,7 @@ function doRoll(){
 }
 function useAbility(){
   if(!game.player||game.player.dead||game.state!=='play') return;
-  if(game.player.abilityCd>0){ beep(300,.06,.08); return; }
+  if(game.player.abilityCd>0){ if(!sfx.play('deny',{volume:.6})) beep(300,.06,.08); return; }
   const ab=ABILITIES[game.selectedAbility]; if(!ab) return;
   game.player.abilityCd=abilityCdTotal(); // recarga já com o aprimoramento de habilidade
   const eff=abilityEffect(); // efeito +15% por nível do aprimoramento
@@ -417,7 +417,7 @@ function useAbility(){
     game.radiusFx.push({x:game.player.x+Math.cos(game.player.angle)*250,y:game.player.y+Math.sin(game.player.angle)*250,r:105,ttl:480,max:480});
     game.grenades.push({x:game.player.x+Math.cos(game.player.angle)*22,y:game.player.y+Math.sin(game.player.angle)*22,vx:Math.cos(game.player.angle)*640,vy:Math.sin(game.player.angle)*640,fuse:620,fromPlayer:true,r:7,dmg:Math.round(95*eff)});
     beep(500,.07,.12);
-  } else if(game.selectedAbility==='shield'){ game.player.shieldT=Math.round(3000*eff); feed('🛡️ Escudo Tático ativo — '+(game.player.shieldT/1000).toFixed(1).replace('.',',')+'s invencível'); beep(720,.12,.13,'sine'); }
+  } else if(game.selectedAbility==='shield'){ game.player.shieldT=Math.round(3000*eff); sfx.play('shieldOn',{volume:.8}); feed('🛡️ Escudo Tático ativo — '+(game.player.shieldT/1000).toFixed(1).replace('.',',')+'s invencível'); beep(720,.12,.13,'sine'); }
   else if(game.selectedAbility==='emp'){
     const empR=Math.round(280*eff), empStun=Math.round(2800*eff);
     game.radiusFx.push({x:game.player.x,y:game.player.y,r:empR,ttl:520,max:520,type:'emp'});
@@ -426,14 +426,14 @@ function useAbility(){
     // Pulso EMP do Lince também apaga disjuntores no raio: a ala fica
     // com o cone dos bots reduzido por 12s (mesma regra do toque/tiro).
     let brk=0; for(const p of (typeof game.mapProps!=='undefined'?game.mapProps:[])){ if(p.type==='breaker' && Math.hypot(p.x-game.player.x,p.y-game.player.y)<empR+20 && triggerBreaker(p,true)) brk++; }
-    feed(hit?('⚡ EMP: '+hit+' inimigo(s) atordoado(s)'):'⚡ EMP lançado — ninguém no raio'); noise(.25,.3,2400,'highpass');
+    feed(hit?('⚡ EMP: '+hit+' inimigo(s) atordoado(s)'):'⚡ EMP lançado — ninguém no raio'); if(!sfx.play('zap',{volume:.85})) noise(.25,.3,2400,'highpass');
     if(brk) feed('⚡ EMP apagou '+brk+' disjuntor(es) — cone dos bots reduzido na ala por 12s');
-  } else if(game.selectedAbility==='adren'){ game.player.adrenT=Math.round(5000*eff); feed('💉 Adrenalina! Velocidade e cadência ↑ por '+(game.player.adrenT/1000).toFixed(1).replace('.',',')+'s'); beep(880,.1,.12,'sine'); }
+  } else if(game.selectedAbility==='adren'){ game.player.adrenT=Math.round(5000*eff); sfx.play('speedUp',{volume:.8}); feed('💉 Adrenalina! Velocidade e cadência ↑ por '+(game.player.adrenT/1000).toFixed(1).replace('.',',')+'s'); beep(880,.1,.12,'sine'); }
   else if(game.selectedAbility==='camo'){
     game.player.camoT=camoDurationFor(abilityUpgradeLvl());
     if(typeof aiBreakContact==='function') aiBreakContact(game.player.x,game.player.y);
     spawnParts(game.player.x,game.player.y,10,'#a3e635',120,320);
-    feed('🌫️ Camuflagem! Eles perderam você — atirar quebra o efeito'); beep(440,.12,.1,'sine');
+    sfx.play('whoosh',{volume:.7}); feed('🌫️ Camuflagem! Eles perderam você — atirar quebra o efeito'); beep(440,.12,.1,'sine');
   } else if(game.selectedAbility==='turret'){
     // Posiciona à frente do jogador (se o ponto estiver dentro de
     // parede/caixa, nasce no pé dele). Uma por vez: reusar reposiciona.
@@ -442,7 +442,7 @@ function useAbility(){
     const dur=turretDurationFor(abilityUpgradeLvl());
     game.turret={x:tx,y:ty,r:14,angle:game.player.angle,ttl:dur,max:dur,cd:0,scanT:0,target:null,dmg:turretDmgFor(abilityUpgradeLvl())};
     spawnParts(tx,ty,10,'#38bdf8',140,300);
-    feed('🤖 Torreta Sentinela posicionada — '+(dur/1000)+'s de cobertura'); beep(660,.1,.12,'square');
+    sfx.play('ratchet',{volume:.8}); feed('🤖 Torreta Sentinela posicionada — '+(dur/1000)+'s de cobertura'); beep(660,.1,.12,'square');
   }
   updateHUD();
 }
@@ -475,7 +475,7 @@ function fireBossShot(b){
   bl.from='b'; bl.wk='dmr'; bl.life=900; bl.expl=null; bl.fast=true;
   game.bullets.push(bl); spawnTracer(bl.x,bl.y,bl.vx,bl.vy,'b');
   game.flashes.push({x:b.x+Math.cos(a)*30,y:b.y+Math.sin(a)*30,r:120,ttl:60,max:60,angle:a,cone:.5});
-  sfx.eshot(); spawnParts(b.x+Math.cos(a)*26,b.y+Math.sin(a)*26,3,'#ff3b4e',200,240);
+  sfx.eshot(b.x,b.y); spawnParts(b.x+Math.cos(a)*26,b.y+Math.sin(a)*26,3,'#ff3b4e',200,240);
 }
 /* Projéteis especiais do boss (leque de supressão do Juggernaut na
    fase 2): direções e dano vêm da telegráfia já executada em
@@ -491,7 +491,7 @@ function fireBossProjectiles(b,angles,dmg,speed,wk){
     game.bullets.push(bl); spawnTracer(bl.x,bl.y,bl.vx,bl.vy,'b');
   }
   game.flashes.push({x:b.x+Math.cos(b.angle)*30,y:b.y+Math.sin(b.angle)*30,r:110,ttl:60,max:60,angle:b.angle,cone:.8});
-  sfx.eshot(); spawnParts(b.x+Math.cos(b.angle)*28,b.y+Math.sin(b.angle)*28,4,'#22d3ee',200,240);
+  sfx.eshot(b.x,b.y); spawnParts(b.x+Math.cos(b.angle)*28,b.y+Math.sin(b.angle)*28,4,'#22d3ee',200,240);
 }
 function shoot(e,isPlayer){
   const w=isPlayer?getEffWeapon(e.weapon):WEAPONS[e.weapon], now=performance.now();
@@ -518,7 +518,7 @@ function shoot(e,isPlayer){
   game.flashes.push({x:e.x+Math.cos(e.angle)*26,y:e.y+Math.sin(e.angle)*26,r:w.pellets>1?130:95,ttl:55,max:55,angle:e.angle,cone:.5});
   spawnParts(e.x+Math.cos(e.angle)*24,e.y+Math.sin(e.angle)*24,1,'#ffd27a',140,180);
   if(isPlayer){ if(game.settings.shake!==false) game.cam.shake=Math.min(game.cam.shake+w.kick,9); sfx.shot(e.weapon); alertBots(e.x,e.y,hearingRadiusFor(e)); if(e.mag===0) startReload(e); }
-  else if(dist(e,game.player)<560) sfx.eshot();
+  else if(dist(e,game.player)<560) sfx.eshot(e.x,e.y);
 }
 function playerMoving(){ return Math.hypot(inputVec().x,inputVec().y)>0.1; }
 function alertBots(x,y,r){
@@ -1157,7 +1157,7 @@ function updateTurret(dt){
       game.bullets.push(bl); spawnTracer(bl.x,bl.y,bl.vx,bl.vy,'p');
       game.flashes.push({x:t.x+Math.cos(t.angle)*20,y:t.y+Math.sin(t.angle)*20,r:70,ttl:50,max:50,angle:t.angle,cone:.5});
       alertBots(t.x,t.y,320);
-      if(dist(t,game.player)<560) sfx.shot('pistol');
+      if(dist(t,game.player)<560) sfx.eshot(t.x,t.y);
     }
   }
 }

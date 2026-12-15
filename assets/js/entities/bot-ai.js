@@ -205,7 +205,7 @@ function spawnBoss(){
   showBanner(enc.isVariant?('⚠ BOSS VARIANTE: '+enc.displayName):('⚠ BOSS: '+def.name),
     enc.isVariant?(def.variant.abilityName+' — '+def.variant.desc):(def.special+' — elimine-o para liberar a extração!'));
   feed('👑 BOSS apareceu: '+enc.displayName+(enc.isVariant?' (variante do ciclo '+enc.cycle+')':''));
-  beep(140,.35,.18,'sawtooth'); setTimeout(()=>beep(110,.4,.18,'sawtooth'),220);
+  if(!sfx.play('bossIntro',{volume:.9})){ beep(140,.35,.18,'sawtooth'); setTimeout(()=>beep(110,.4,.18,'sawtooth'),220); }
   updateHUD();
 }
 
@@ -457,7 +457,7 @@ function botUpdate(b,dt){
       if(bs) bs.textContent=b.bossDef.phase2.name+': '+b.bossDef.phase2.desc;
       spawnParts(b.x,b.y,24,b.bossDef.phase2Color,320,560);
       game.radiusFx.push({x:b.x,y:b.y,r:90,ttl:520,max:520});
-      beep(220,.25,.16,'sawtooth'); setTimeout(()=>beep(330,.3,.16,'sawtooth'),180);
+      if(!sfx.play('horrorSting',{volume:.85})){ beep(220,.25,.16,'sawtooth'); setTimeout(()=>beep(330,.3,.16,'sawtooth'),180); }
     }
     /* Telegráfia em andamento: boss parado, mira/área travada. Só
        executa quando o tempo acaba (executeBossTele). */

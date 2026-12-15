@@ -71,3 +71,13 @@ test('boss fase 2 vai a 1; camada desconhecida é 0', () => {
     assert.equal(musicIntensityFor('nada'), 0);
     for (const v of Object.values(LAYER_INTENSITY)) assert.ok(v >= 0 && v <= 1);
 });
+
+import { SYNTHWAVE_BPM, WALZER_THEMES } from '../assets/js/music-songs.js';
+test('synthwave nos 3 temas: andamentos do gênero, rua o clássico mais rápido', () => {
+  assert.deepEqual([...WALZER_THEMES].sort(), ['galpao', 'lab', 'rua']);
+  for (const id of WALZER_THEMES) {
+    assert.ok(SYNTHWAVE_BPM[id] >= 85 && SYNTHWAVE_BPM[id] <= 115, id);
+    assert.equal(MUSIC_THEMES[id].bpm, SYNTHWAVE_BPM[id], id + ' fallback no mesmo andamento');
+  }
+  assert.ok(SYNTHWAVE_BPM.rua > SYNTHWAVE_BPM.lab && SYNTHWAVE_BPM.lab > SYNTHWAVE_BPM.galpao);
+});

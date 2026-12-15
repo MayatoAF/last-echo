@@ -51,7 +51,7 @@ function renderHeroSkinGrid(){
     b.appendChild(sw);
     const ds=document.createElement('span'); ds.textContent=s.desc; b.appendChild(ds);
     const sm=document.createElement('small'); sm.textContent=locked?('🔒 Complete a Missão '+s.unlock):(s.id===game.selectedHeroSkin?'Equipada ✓':'Toque para equipar'); b.appendChild(sm);
-    b.addEventListener('click',()=>{ if(game.bestMission<s.unlock) return; game.selectedHeroSkin=s.id; persistRewards(); renderHeroSkinGrid(); beep(760,.07,.1,'sine'); });
+    b.addEventListener('click',()=>{ if(game.bestMission<s.unlock) return; game.selectedHeroSkin=s.id; persistRewards(); renderHeroSkinGrid(); if(!sfx.play('select',{volume:.6})) beep(760,.07,.1,'sine'); });
     el.appendChild(b);
   }
 }
@@ -65,7 +65,7 @@ function renderWeaponSkinGrid(){
     drawWeaponThumb(thumb,'rifle',s); b.appendChild(thumb);
     const sp=document.createElement('span'); sp.textContent=s.desc; b.appendChild(sp);
     const sm=document.createElement('small'); sm.textContent= locked?('🔒 Complete a Missão '+s.unlock):(s.id===game.selectedWeaponSkin?'Equipada ✓':'Toque para equipar'); b.appendChild(sm);
-    b.addEventListener('click',()=>{ if(game.bestMission<s.unlock) return; game.selectedWeaponSkin=s.id; persistRewards(); renderWeaponSkinGrid(); if(game.player) updateHUD(); beep(760,.07,.1,'sine'); });
+    b.addEventListener('click',()=>{ if(game.bestMission<s.unlock) return; game.selectedWeaponSkin=s.id; persistRewards(); renderWeaponSkinGrid(); if(game.player) updateHUD(); if(!sfx.play('select',{volume:.6})) beep(760,.07,.1,'sine'); });
     el.appendChild(b);
   }
 }
@@ -297,7 +297,7 @@ function selectHero(key){
   game.selectedHero=key; game.heroBrowseKey=key; syncAbilityToHero();
   try{ game.settings.hero=key; }catch(e){}
   persistProgression(); renderHeroCarousels(); syncCooldownButtons();
-  try{ beep(760,.07,.1,'sine'); }catch(e){}
+  try{ if(!sfx.play('clickSoft',{volume:.6})) beep(760,.07,.1,'sine'); }catch(e){}
 }
 function cycleHero(dir){
   const keys=Object.keys(HEROES); let idx=keys.indexOf(game.heroBrowseKey); if(idx<0) idx=keys.indexOf(game.selectedHero);
@@ -305,7 +305,7 @@ function cycleHero(dir){
   // Trocar pelas setas JÁ seleciona, se o herói estiver liberado
   if(game.playerLevel>=HEROES[game.heroBrowseKey].unlock){ game.selectedHero=game.heroBrowseKey; syncAbilityToHero(); try{ game.settings.hero=game.selectedHero; }catch(e){} persistProgression(); }
   renderHeroCarousels(); syncCooldownButtons();
-  try{ beep(520,.05,.08,'sine'); }catch(e){}
+  try{ if(!sfx.play('clickSoft',{volume:.5,rate:.9})) beep(520,.05,.08,'sine'); }catch(e){}
 }
 function renderHeroCarousels(){
   if(!HEROES[game.heroBrowseKey]) game.heroBrowseKey=game.selectedHero;
@@ -332,7 +332,7 @@ function renderUpgradeList(elId){
     info.appendChild(pips); row.appendChild(info);
     const upLocked=game.playerLevel<(def.unlock||1);
     const btn=document.createElement('button'); btn.className='up-btn'; btn.textContent=upLocked?('🔒 Nv. '+(def.unlock||1)):(lvl>=def.max?'MAX ✓':'⬆ 1 ponto'); btn.disabled=(upLocked||lvl>=def.max||game.upgradePoints<1);
-    btn.addEventListener('click',()=>{ if(game.upgradePoints<1|| (game.upgrades[def.key]||0)>=def.max) return; game.upgrades[def.key]++; game.upgradePoints--; beep(760,.08,.12,'sine'); renderAllUpgradeUI(); if(game.player){ const ew=getEffWeapon(game.player.weapon); if(game.player.mag>ew.mag) game.player.mag=ew.mag; updateHUD(); } });
+    btn.addEventListener('click',()=>{ if(game.upgradePoints<1|| (game.upgrades[def.key]||0)>=def.max) return; game.upgrades[def.key]++; game.upgradePoints--; if(!sfx.play('confirm',{volume:.7})) beep(760,.08,.12,'sine'); renderAllUpgradeUI(); if(game.player){ const ew=getEffWeapon(game.player.weapon); if(game.player.mag>ew.mag) game.player.mag=ew.mag; updateHUD(); } });
     row.appendChild(btn); el.appendChild(row); }
 }
 function renderAllUpgradeUI(){

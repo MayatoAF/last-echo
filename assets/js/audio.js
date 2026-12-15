@@ -54,18 +54,68 @@ function beep(freq,dur,vol,type){
   g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+dur);
   o.connect(g); g.connect(masterOut(ac)); o.start(); o.stop(t+dur);
 }
+/* ============ plinkfx (sons como código, CC0) ============
+   Carrega assíncrono do vendor; até lá (ou se falhar) os sons
+   sintetizados antigos assumem. Um só cooldown: o do plinkfx
+   (35 ms, o mesmo do throttle antigo) — sem os dois brigando. */
+let PF = null, pfFailed = false;
+function pfLoad(){
+  if(PF || pfFailed) return;
+  Promise.all([
+    import('../vendor/plinkfx/core.js'),
+    import('../vendor/plinkfx/sounds.js'),
+  ]).then(([core, sounds]) => {
+    const ac = audio(); if(!ac) { pfFailed = true; return; }
+    core.useContext(ac, masterOut(ac));
+    PF = { core, sounds };
+    try{ core.preload([sounds.gunshot, sounds.shotgun, sounds.enemyHit, sounds.enemyDie, sounds.hurt, sounds.reload], 2); }catch(e){ dbgWarn('plinkfx preload', e); }
+  }).catch(e => { pfFailed = true; dbgWarn('plinkfx falhou, sons antigos assumem', e); });
+}
+function pf(name, opts){
+  if(!PF) { pfLoad(); return false; }
+  const snd = PF.sounds[name]; if(!snd) return false;
+  if(game.settings && game.settings.sound===false) return true;
+  const ac = audio(); if(!ac) return true;
+  try{ PF.core.useContext(ac, masterOut(ac)); PF.core.play(snd, Object.assign({ cooldown: 0.035 }, opts||{})); return true; }
+  catch(e){ dbgWarn('plinkfx play', e); return false; }
+}
+export function sfxEngine(){ return PF ? 'plinkfx' : (pfFailed ? 'fallback' : 'loading'); }
+/* Pan/volume pela posição em relação ao jogador (tiros inimigos,
+   passos de bot): esquerda/direita na tela, some com a distância. */
+export function panVolFor(x, y, range){
+  const pl = game.player; if(!pl) return { pan: 0, volume: 0.5 };
+  const dx = x - pl.x, dy = y - pl.y, d = Math.hypot(dx, dy), r = range || 560;
+  return { pan: Math.max(-0.85, Math.min(0.85, dx / 300)), volume: Math.max(0, Math.min(1, 1 - d / r)) };
+}
+const SHOT_SOUND = { pistol:['gunshot',1.1], dual:['gunshot',1.15], rifle:['gunshot',0.95],
+  smg:['machineGun',1], shotgun:['shotgun',1], dmr:['cannon',1.2], launcher:['grenadeLaunch',1] };
+const STEP_SOUND = { galpao:'stepMetal', rua:'stepGravel', lab:'stepStone' };
 const sfx={
-  shot(w){ if(!sfxThrottle('shot:'+w,35)) return; noise(w==='shotgun'?.22:.11, w==='shotgun'?.5:.32, w==='dmr'?900:1500); },
-  eshot(){ if(!sfxThrottle('eshot',35)) return; noise(.1,.10,1100); },
-  hit(){ beep(220,.05,.12,'square'); },
-  kill(){ beep(520,.09,.14,'square'); setTimeout(()=>beep(780,.12,.14,'square'),70); },
-  hurt(){ noise(.15,.25,500); },
-  reload(){ beep(300,.05,.1); setTimeout(()=>beep(420,.05,.1),160); },
-  pickup(){ beep(660,.07,.12,'sine'); setTimeout(()=>beep(990,.09,.12,'sine'),60); },
-  empty(){ beep(1400,.04,.07); },
-  dry(){ beep(1350,.035,.06,'square'); }, // tique seco: inimigo entrou no cone / tiro automático engajou
-  extract(){ [523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.16,.13,'sine'),i*110)); }
+  play(name, opts){ return pf(name, opts); },
+  shot(w){ const m = SHOT_SOUND[w] || SHOT_SOUND.pistol;
+    if(pf(m[0], { rate: m[1], volume: 0.9 })) return;
+    if(!sfxThrottle('shot:'+w,35)) return; noise(w==='shotgun'?.22:.11, w==='shotgun'?.5:.32, w==='dmr'?900:1500); },
+  eshot(x, y){ const pv = (typeof x==='number') ? panVolFor(x, y, 620) : { pan:0, volume:0.45 };
+    if(pf('gunshot', { rate: 0.9, pan: pv.pan, volume: 0.25 + pv.volume*0.55 })) return;
+    if(!sfxThrottle('eshot',35)) return; noise(.1,.10,1100); },
+  hit(crit){ if(pf(crit ? 'crit' : 'enemyHit', { volume: 0.7 })) return; beep(220,.05,.12,'square'); },
+  kill(){ if(pf('enemyDie', { volume: 0.85 })){ pf('bodyFall', { volume: 0.35, delay: 0.08 }); return; }
+    beep(520,.09,.14,'square'); setTimeout(()=>beep(780,.12,.14,'square'),70); },
+  hurt(){ if(pf('hurt', { volume: 0.9 })) return; noise(.15,.25,500); },
+  reload(){ if(pf('reload', { volume: 0.8 })) return; beep(300,.05,.1); setTimeout(()=>beep(420,.05,.1),160); },
+  pickup(kind){ const n = kind==='ammo' ? 'ammo' : kind==='heal' ? 'heal' : kind==='key' ? 'key' : 'pickup';
+    if(pf(n, { volume: 0.8 })) return;
+    beep(660,.07,.12,'sine'); setTimeout(()=>beep(990,.09,.12,'sine'),60); },
+  empty(){ if(pf('dryFire', { volume: 0.7 })) return; beep(1400,.04,.07); },
+  dry(){ beep(1350,.035,.06,'square'); }, // tique seco mantido: telegráfia do cone
+  step(themeId, pan, volume){ const n = STEP_SOUND[themeId] || 'stepStone';
+    return pf(n, { pan: pan||0, volume: Math.max(0.05, Math.min(0.8, volume==null?0.4:volume)), cooldown: 0.09 }); },
+  explosion(big, x, y){ const pv = (typeof x==='number') ? panVolFor(x, y, 800) : { pan:0, volume:0.8 };
+    if(pf(big ? 'explosionBig' : 'explosion', { pan: pv.pan, volume: 0.3 + pv.volume*0.7 })) return;
+    noise(.3,.45,700); },
+  extract(){ if(pf('levelComplete', { volume: 0.85 })) return;
+    [523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.16,.13,'sine'),i*110)); }
 };
 
-Object.assign(globalThis,{audio,masterOut,getNoiseBuf,sfxThrottle,noise,beep,sfx});
+Object.assign(globalThis,{audio,masterOut,getNoiseBuf,sfxThrottle,noise,beep,sfx,panVolFor,sfxEngine});
 export { audio, masterOut, getNoiseBuf, noise, beep, sfx };
