@@ -300,7 +300,7 @@ function unlockZoneTo(zone, announce){
 /* Campanha/Contrato: portão abre ao limpar os bots da área atual.
    Chamado a cada abate (kill em jogo.js) — barato: 2 portões. */
 function checkZoneUnlocks(){
-  if(game.gameMode==='survival') return; // sobrevivência abre por onda
+  if(game.gameMode==='survival'){ unlockZoneTo(2,false); return; } // sobrevivência: tudo aberto
   for(const g of game.gates){
     if(!g.opened && gateShouldOpen(game.bots,g.fromZone)) unlockGate(g,true);
   }
