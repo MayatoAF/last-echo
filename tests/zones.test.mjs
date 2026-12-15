@@ -43,12 +43,9 @@ test('gateShouldOpen: só abre sem bot comum vivo da área', () => {
   assert.equal(gateShouldOpen([], 0), true);
 });
 
-test('survivalZonesUnlocked: áreas abrem nas ondas 3 e 6', () => {
-  assert.equal(survivalZonesUnlocked(1), 1);
-  assert.equal(survivalZonesUnlocked(2), 1);
-  assert.equal(survivalZonesUnlocked(3), 2);
-  assert.equal(survivalZonesUnlocked(5), 2);
-  assert.equal(survivalZonesUnlocked(6), 3);
+test('survivalZonesUnlocked: todos os portões abertos desde a onda 1', () => {
+  assert.equal(survivalZonesUnlocked(1), 3);
+  assert.equal(survivalZonesUnlocked(3), 3);
   assert.equal(survivalZonesUnlocked(20), 3);
 });
 

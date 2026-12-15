@@ -54,12 +54,12 @@ export function gateShouldOpen(bots, fromZone) {
   return true;
 }
 
-/* Sobrevivência: área 1 abre na onda 3, área 2 na onda 6 — o mapa
-   cresce junto com a pressão das ondas. */
+/* Sobrevivência: todos os portões abertos desde a onda 1 (decisão
+   do dono, 2026-12-15 — portão fechado travava a primeira área,
+   porque checkZoneUnlocks não roda nesse modo e a abertura por
+   onda só vinha nas ondas 3 e 6). */
 export function survivalZonesUnlocked(wave) {
-  if (wave >= 6) return 3;
-  if (wave >= 3) return 2;
-  return 1;
+  return 3;
 }
 
 /* Papéis das áreas (ideia do gerador de salas com papéis): a área 0 é

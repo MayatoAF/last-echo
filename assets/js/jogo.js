@@ -176,6 +176,7 @@ function spawnMission(n){
      atacantes precisam chegar ao terminal. */
   const isDefend = game.gameMode==='campaign' && game.missionType==='defend';
   if(isDefend && typeof unlockZoneTo==='function') unlockZoneTo(2,false);
+  if(game.gameMode==='survival' && typeof unlockZoneTo==='function') unlockZoneTo(2,false);
   const spawnSpread=(specs,hpMult)=>{
     if(isDefend){ for(const spec of specs) spawnBot(spec,hpMult,1,560,'any'); return; }
     const split=zoneSplit(specs.length); let idx=0;
@@ -268,8 +269,7 @@ function spawnSurvivalWave(){
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.remove('on');
   // Mesma composição da campanha (onda w ≈ missão w) com total maior;
   // vida mais suave que o antigo 1+onda×0,09 (ver archetypes.js).
-  /* Áreas da Sobrevivência abrem por onda (3 e 6): o mapa cresce
-     junto com a pressão. Bots da onda nascem só nas áreas abertas. */
+  /* Sobrevivência: portões sempre abertos (ver zones.js). */
   if(typeof unlockZoneTo==='function') unlockZoneTo(survivalZonesUnlocked(game.survivalWave)-1, true);
   const comp=waveComposition(game.survivalWave);
   const count=comp.length;
