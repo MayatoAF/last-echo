@@ -19,7 +19,7 @@ import { bossEncounterFor, bossHpFor, shouldEnterPhase2, TELEGRAPH_MS,
    estado da missão vive em game.ai e zera a cada spawnMission. */
 let _aiNextId=1;
 game.ai=createBrain(game.diffIdx||1);
-function resetSquadAI(){ game.ai=createBrain(game.diffIdx||1); }
+function resetSquadAI(){ game.ai=createBrain(game.diffIdx||1); game.flowField=null; }
 function aiBrain(){ if(!game.ai) resetSquadAI(); return game.ai; }
 
 /* Tiro do jogador ouvido (alertBots em jogo.js delega para cá): quem
@@ -404,7 +404,7 @@ function unstuckBot(b){
 function ensureFlowField(){
   const now=aiBrain().t;
   const cur=game.flowField;
-  if(cur && now-cur.t<FLOW_REBUILD_MS) return cur.field;
+  if(cur && now>=cur.t && now-cur.t<FLOW_REBUILD_MS) return cur.field;
   const sources=[];
   for(const o of game.bots){
     if(o.dead||o.isBoss||botSealed(o)) continue;
