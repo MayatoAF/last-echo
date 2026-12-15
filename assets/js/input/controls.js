@@ -4,6 +4,7 @@
    Os listeners discretos (rolar, habilidade, recarregar, pausar, Enter)
    continuam aqui, como sempre estiveram no bloco de input do jogo. */
 import { game } from '../store.js';
+import { pollGamepad } from './gamepad.js';
 
 /* ============ INPUT ============ */
 game.keys={}; game.mouse={x:game.W/2,y:game.H/3};
@@ -119,9 +120,17 @@ function inputVec(){
    resolvido (joystick direito ou mouse, conforme o aparelho) e o estado
    das ações. É a ÚNICA porta de entrada do input para a simulação. */
 export function getIntent(origin, camPos){
+  pollGamepad(game, {
+    roll:()=>{ if(game.state==='play') doRoll(); },
+    decoy:()=>{ if(game.state==='play') throwDecoy(); },
+    reload:()=>{ if(game.state==='play'&&game.player) startReload(game.player); },
+    swap:()=>{ if(game.state==='play') swapWeapon(); },
+    ability:()=>{ if(game.state==='play') useAbility(); },
+    pause:()=>{ if(game.state==='play') pauseGame(); else if(game.state==='pause') resumeGame(); },
+  });
   const moveVec=inputVec();
   const rMag=Math.hypot(game.joy.R.x,game.joy.R.y);
-  const aiming=!!game.keys['shift'] || (rMag>.25 && rMag<.75);
+  const aiming=!!game.keys['shift'] || !!game.padAim || (rMag>.25 && rMag<.75);
   let aimAngle=null;
   if(origin){
     if(rMag>.2) aimAngle=Math.atan2(game.joy.R.y,game.joy.R.x);

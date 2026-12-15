@@ -49,6 +49,8 @@ Nenhum código copiado; desenho estudado e reimplementado:
 - **game-dna** (acima) também — minimapa que se preenche explorando.
 - **glitchless** (The Glitchless authors, MIT) — diagnóstico por
   percentis de frame e travadas com contexto, versão local sem rede.
+- **engagefully** (MIT) — desenho de input unificado estudado para
+  o suporte a controle físico, implementação própria.
 
 ## O jogo
 

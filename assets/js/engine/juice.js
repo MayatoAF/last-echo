@@ -15,7 +15,12 @@ export const SQUASH_ROLL_AMP = 0.20; // jogador rolando
 /* Pede um hit-stop. Não empilha: vale o maior pedido dentro da
    janela, e um novo só entra depois do intervalo mínimo — rajada
    de abates (escopeta) vira um congelamento só, não gagueira. */
+export function motionScale(state){
+  const m = state && state.settings ? state.settings.motion : undefined;
+  return typeof m === 'number' ? Math.max(0, Math.min(1, m)) : 1;
+}
 export function requestHitStop(state, ms, nowMs){
+  ms = ms * motionScale(state);
   if(!state || !(ms > 0)) return false;
   const until = state.hitStopUntil || 0;
   if(nowMs < until){ // já congelando: só estende até o teto

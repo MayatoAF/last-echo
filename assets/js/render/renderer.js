@@ -642,7 +642,7 @@ function draw(){
   ensurePixi();
   syncSize();
   if(worldTexDirty) syncWorldTextures();
-  const shx=rand(-game.cam.shake,game.cam.shake), shy=rand(-game.cam.shake,game.cam.shake);
+  const _shk=game.cam.shake*(typeof game.settings.motion==='number'?game.settings.motion:1); const shx=rand(-_shk,_shk), shy=rand(-_shk,_shk);
   const ox=-game.cam.x+shx, oy=-game.cam.y+shy;
   worldLayer.position.set(ox,oy);
   memLayer.position.set(ox,oy);

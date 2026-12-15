@@ -8,7 +8,7 @@ import { missionComposition, missionHpMult, waveComposition, waveHpMult,
   reinforceComposition, DAILY_COMPOSITION_MISSION } from './entities/archetypes.js';
 import { mulberry32 } from './engine/rng.js';
 import { spawnSpriteFx, stepSpriteFx } from './render/fx-sprites.js';
-import { requestHitStop, squash, HITSTOP_KILL_MS, HITSTOP_BOSS_MS, SQUASH_HIT_AMP, SQUASH_ROLL_AMP } from './engine/juice.js';
+import { requestHitStop, squash, motionScale, HITSTOP_KILL_MS, HITSTOP_BOSS_MS, SQUASH_HIT_AMP, SQUASH_ROLL_AMP } from './engine/juice.js';
 import { zoneSplit, survivalZonesUnlocked, ELITE_HP_MULT, revealAround } from './systems/zones.js';
 import { haptic } from './engine/haptics.js';
 /* Last Echo — JOGO (módulo): estado da partida, jogador, spawn de missão,
@@ -438,7 +438,7 @@ function doRoll(){
   if(Math.hypot(dx,dy)<0.1){ dx=Math.cos(game.player.angle); dy=Math.sin(game.player.angle); }
   const l=Math.hypot(dx,dy)||1; game.player.rollDirX=dx/l; game.player.rollDirY=dy/l;
   game.player.rollT=0.34; game.player.rollCd=rollCdTotal();
-  if(game.settings.shake!==false) squash(game.player,SQUASH_ROLL_AMP,performance.now());
+  if(game.settings.shake!==false) squash(game.player,SQUASH_ROLL_AMP*motionScale(game),performance.now());
   // Flecha: rolar CONCLUI a recarga em andamento. Os outros heróis
   // cancelam a recarga ao rolar, como sempre foi.
   if(flechaRollFinishesReload(game.player.hero, game.player.reloading)){ finishReload(game.player); feed('💨 Rolamento concluiu a recarga!'); }
@@ -631,7 +631,7 @@ function damage(target,dmg,fromPlayer,source){
   // já existe (crítico, XP, etc.). Teto de 8 simultâneos para a
   // escopeta (7 projéteis) não poluir a tela a cada disparo.
   if(fromPlayer && target!==game.player){
-    if(game.settings.shake!==false) squash(target,SQUASH_HIT_AMP,performance.now());
+    if(game.settings.shake!==false) squash(target,SQUASH_HIT_AMP*motionScale(game),performance.now());
     let dmgCount=0; for(const f of game.floaters) if(f.dmg) dmgCount++;
     if(dmgCount<8) game.floaters.push({x:target.x+rand(-6,6),y:target.y-24,txt:String(Math.max(1,Math.round(rest))),ttl:650,color:'#ffd27a',dmg:true});
   }

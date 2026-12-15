@@ -198,6 +198,7 @@ function applyA11ySettings(){
 function syncSettingsUI(){
   const setT=(id,on)=>{ const el=$(id); if(!el)return; el.classList.toggle('on',!!on); el.textContent=on?'Ligado':'Desligado'; };
   setT('setSound',game.settings.sound!==false); setT('setShake',game.settings.shake!==false);
+  { const mo=Math.round((typeof game.settings.motion==='number'?game.settings.motion:1)*100); const mEl=$('motionRange'); if(mEl) mEl.value=mo; const mp=$('motionPct'); if(mp) mp.textContent=mo+'%'; }
   setT('setVibration',game.settings.vibration!==false); setT('setColorblind',!!game.settings.colorblind);
   setT('setMinimap',game.settings.minimap!==false);
   { const mv=Math.round((typeof game.settings.musicVolume==='number'?game.settings.musicVolume:.75)*100);
@@ -707,6 +708,7 @@ $('btnNextMission').addEventListener('click',goNextMission);
 $('btnCompleteMenu').addEventListener('click',toMenu);
 const bindToggle=(id,key)=>{ $(id).addEventListener('click',()=>{ game.settings[key]=!(game.settings[key]!==false); persistSettings(); syncSettingsUI(); if(key==='sound'){ if(game.settings.sound){ audio(); if(typeof musicSetVolume==='function') musicSetVolume(); } else if(typeof musicStop==='function') musicStop(); } }); };
 bindToggle('setSound','sound'); bindToggle('setShake','shake');
+  { const mEl=$('motionRange'); if(mEl) mEl.addEventListener('input',()=>{ game.settings.motion=mEl.value/100; persistSettings(); syncSettingsUI(); }); }
 bindToggle('setVibration','vibration'); bindToggle('setColorblind','colorblind');
 bindToggle('setMinimap','minimap');
 { const bindScale=(rowId,attr,key)=>{ const row=$(rowId); if(!row) return; row.addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b) return; game.settings[key]=parseFloat(b.dataset[attr]); persistSettings(); syncSettingsUI(); }); };

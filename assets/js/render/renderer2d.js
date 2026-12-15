@@ -143,7 +143,7 @@ function blitWorldCache(cache,scale){
 function inView(x,y,m){ const mm=(typeof m==='number')?m:80; return x>=game.cam.x-mm && x<=game.cam.x+game.W+mm && y>=game.cam.y-mm && y<=game.cam.y+game.H+mm; }
 function draw(){
   game.ctx.clearRect(0,0,game.W,game.H);
-  const shx=rand(-game.cam.shake,game.cam.shake), shy=rand(-game.cam.shake,game.cam.shake);
+  const _shk=game.cam.shake*(typeof game.settings.motion==='number'?game.settings.motion:1); const shx=rand(-_shk,_shk), shy=rand(-_shk,_shk);
   const ox=-game.cam.x+shx, oy=-game.cam.y+shy;
   game.ctx.save(); game.ctx.translate(ox,oy);
   // cenário estático (chão, detalhes, grade, paredes e coberturas):
