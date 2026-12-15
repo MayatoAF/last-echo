@@ -107,4 +107,45 @@ export function persistSaves(arr){
   return writeJSON(SAVES_KEY, list.length > MAX_SAVES ? list.slice(-MAX_SAVES) : list);
 }
 
-Object.assign(globalThis, { SAVE_SCHEMA_VERSION, MAX_SAVES, LE_DEBUG, dbgWarn, SETTINGS_KEY, SAVES_KEY, readJSON, writeJSON, loadSettings, persistSettings, loadSaves, persistSaves, migrateSaveRecord, validateSaveRecord, createSaveRecord, canSaveCampaignProgress });
+/* --- Backup exportável (ideia do bitwise-quest, MIT, estudado) ---
+   Arquivo JSON com magic, versão e CRC32 do conteúdo: arquivo
+   editado/danificado falha no checksum, versão futura é recusada
+   com erro claro, e nada toca o estado atual antes de validar tudo. */
+export const BACKUP_MAGIC = 'LASTECHO-BACKUP';
+export const BACKUP_VERSION = 1;
+export const MAX_BACKUP_BYTES = 512 * 1024;
+let _crcTable = null;
+export function crc32Text(text){
+  if (!_crcTable){ _crcTable = new Uint32Array(256);
+    for (let n=0;n<256;n++){ let c=n; for (let k=0;k<8;k++) c = c&1 ? 0xedb88320^(c>>>1) : c>>>1; _crcTable[n]=c>>>0; } }
+  const bytes = new TextEncoder().encode(text);
+  let crc = 0xffffffff;
+  for (const b of bytes) crc = _crcTable[(crc^b)&0xff] ^ (crc>>>8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+export function buildBackup(settings, saves){
+  const payload = JSON.stringify({ settings: settings||{}, saves: Array.isArray(saves)?saves:[] });
+  return JSON.stringify({ magic: BACKUP_MAGIC, version: BACKUP_VERSION,
+    exportedAt: new Date().toISOString(), crc: crc32Text(payload), payload }, null, 2);
+}
+export function parseBackup(text){
+  if (typeof text !== 'string' || text.length > MAX_BACKUP_BYTES)
+    return { ok:false, error:'Arquivo grande demais ou inválido.' };
+  let outer;
+  try { outer = JSON.parse(text); } catch(e){ return { ok:false, error:'Não é um backup do Last Echo (JSON inválido).' }; }
+  if (!isPlainObject(outer) || outer.magic !== BACKUP_MAGIC)
+    return { ok:false, error:'Não é um backup do Last Echo.' };
+  if (typeof outer.version !== 'number' || outer.version > BACKUP_VERSION)
+    return { ok:false, error:'Backup de versão mais nova que o jogo. Atualiza o jogo primeiro.' };
+  if (typeof outer.payload !== 'string' || crc32Text(outer.payload) !== outer.crc)
+    return { ok:false, error:'Backup danificado ou editado (checksum não bate).' };
+  let data;
+  try { data = JSON.parse(outer.payload); } catch(e){ return { ok:false, error:'Conteúdo do backup inválido.' }; }
+  if (!isPlainObject(data) || !isPlainObject(data.settings) || !Array.isArray(data.saves))
+    return { ok:false, error:'Conteúdo do backup inválido.' };
+  const saves = [];
+  for (const sv of data.saves){ const v = validateSaveRecord(sv); if (v) saves.push(v); }
+  return { ok:true, settings: data.settings, saves: saves.slice(-MAX_SAVES) };
+}
+
+Object.assign(globalThis, { SAVE_SCHEMA_VERSION, MAX_SAVES, LE_DEBUG, dbgWarn, SETTINGS_KEY, SAVES_KEY, readJSON, writeJSON, loadSettings, persistSettings, loadSaves, persistSaves, migrateSaveRecord, validateSaveRecord, createSaveRecord, canSaveCampaignProgress, BACKUP_MAGIC, buildBackup, parseBackup, crc32Text });

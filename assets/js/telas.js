@@ -702,6 +702,31 @@ function bindPixButton(){
   if(b) b.onclick=copyPixCode;
 }
 bindPixButton();
+/* Backup exportável: exporta settings+saves; importa validando tudo
+   antes de gravar, e recarrega para o estado novo valer inteiro. */
+{ const msg=t=>{ const el=$('backupMsg'); if(el) el.textContent=t; };
+  const exp=$('btnExportSave'), imp=$('btnImportSave'), file=$('importSaveFile');
+  if(exp) exp.onclick=()=>{
+    const text=buildBackup(game.settings, loadSaves());
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+    a.download='last-echo-save-'+new Date().toISOString().slice(0,10)+'.json';
+    a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    msg('Save exportado. Guarda o arquivo — ele restaura tudo neste ou noutro aparelho.');
+  };
+  if(imp&&file){ imp.onclick=()=>file.click();
+    file.onchange=async()=>{
+      const f=file.files&&file.files[0]; file.value='';
+      if(!f) return;
+      const parsed=parseBackup(await f.text());
+      if(!parsed.ok){ msg('⚠️ '+parsed.error); return; }
+      if(!writeJSON(SETTINGS_KEY,parsed.settings)||!persistSaves(parsed.saves)){
+        msg('⚠️ O aparelho recusou gravar (armazenamento cheio ou bloqueado).'); return; }
+      msg('Save importado. Recarregando…');
+      setTimeout(()=>location.reload(),700);
+    };
+  }
+}
 document.querySelectorAll('[data-back="menu"]').forEach(b=>b.addEventListener('click',()=>openScreen('menu')));
 $('btnSaveProgress').addEventListener('click',saveCurrentProgress);
 $('btnNextMission').addEventListener('click',goNextMission);

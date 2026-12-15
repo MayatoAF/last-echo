@@ -51,6 +51,8 @@ Nenhum código copiado; desenho estudado e reimplementado:
   percentis de frame e travadas com contexto, versão local sem rede.
 - **engagefully** (MIT) — desenho de input unificado estudado para
   o suporte a controle físico, implementação própria.
+- **bitwise-quest** (Francisco Rivero, MIT) — backup de save com
+  magic, versão e checksum, implementação própria em JSON.
 
 ## O jogo
 
