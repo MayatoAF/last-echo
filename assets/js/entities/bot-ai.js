@@ -638,6 +638,13 @@ function botUpdate(b,dt){
     if(b.suspicion>=1){ b.react=0; b.state='engage'; b.alertT=3500; }
   }
   else if(sees){
+    // Dead reckoning (overrun): guarda a velocidade vista do jogador
+    // para extrapolar a última posição quando perder contato.
+    if(b._seenT!=null && aiBrain().t>b._seenT){
+      const sdt=(aiBrain().t-b._seenT)/1000;
+      b._seenVx=(game.player.x-b._seenX)/sdt; b._seenVy=(game.player.y-b._seenY)/sdt;
+    }
+    b._seenX=game.player.x; b._seenY=game.player.y; b._seenT=aiBrain().t; b._dr=0;
     b.suspicion=1;
     b.state='engage'; b.lastSeen={x:game.player.x,y:game.player.y}; b.alertT=3500; b.react=(b.react||0)+dt*1000;
     // Rádio: relata a posição vista aos próximos (com atraso na
@@ -649,6 +656,15 @@ function botUpdate(b,dt){
       if(b.radioT<=0){ b.radioT=(b.archetype==='suporte'?550:900); queueReport(brain,b,game.player.x,game.player.y,1,'seen'); }
     }
   } else if(b.state==='engage'){
+    // Sem visão: persegue para onde o jogador IA (metade da velocidade
+    // vista, teto de 260px de extrapolação), não onde ele estava.
+    if(b.lastSeen && (b._seenVx||b._seenVy) && (b._dr||0)<260){
+      const step=Math.min(260-(b._dr||0), Math.hypot(b._seenVx,b._seenVy)*0.5*dt);
+      const vl=Math.hypot(b._seenVx,b._seenVy)||1;
+      b.lastSeen={x:clamp(b.lastSeen.x+b._seenVx/vl*step,40,game.WORLD.w-40),
+                  y:clamp(b.lastSeen.y+b._seenVy/vl*step,40,game.WORLD.h-40)};
+      b._dr=(b._dr||0)+step;
+    }
     b.alertT-=dt*1000;
     b.react=Math.max(0,(b.react||0)-dt*600); // decai gradualmente ao perder visão
     if(b.alertT<=0){ b.state='alert'; b.react=0; }
@@ -724,7 +740,9 @@ function botUpdate(b,dt){
       // Radial por arquétipo: rusher quase não recua (cola), atirador
       // recua forte para manter os ~460px, o resto como sempre.
       const back = b.archetype==='rusher'?-0.35 : b.archetype==='atirador'?-1.15 : -0.8;
-      const strafeAmt = b.archetype==='atirador'?0.35 : 0.55;
+      // Kite em arco (overrun): atirador pressionado recua DE LADO,
+      // não em linha reta para dentro da parede.
+      const strafeAmt = b.archetype==='atirador' ? (d<ideal-50?0.95:0.35) : 0.55;
       let radial = d>ideal+50?1 : d<ideal-50?back : 0;
       mx=Math.cos(desired)*radial + Math.cos(desired+Math.PI/2)*b.strafe*strafeAmt;
       my=Math.sin(desired)*radial + Math.sin(desired+Math.PI/2)*b.strafe*strafeAmt;
@@ -752,7 +770,11 @@ function botUpdate(b,dt){
     desired=Math.atan2(b.lastSeen.y-b.y,b.lastSeen.x-b.x);
     const d=Math.hypot(gx-b.x,gy-b.y);
     if(d>40){ const ga=Math.atan2(gy-b.y,gx-b.x); mx=Math.cos(ga); my=Math.sin(ga); }
-    else { b.waitT-=dt*1000; desired+=dt*.9; if(b.waitT<=0){ b.state='patrol'; b.waitT=0; } }
+    else { // chegou e não achou: varre o cone de um lado ao outro
+      // em vez de congelar olhando para o ponto vazio (overrun).
+      b.waitT-=dt*1000; b.searchA=(b.searchA||0)+dt*1.6*(b.strafe||1);
+      desired=Math.atan2(b.lastSeen.y-b.y,b.lastSeen.x-b.x)+Math.sin(b.searchA)*1.15;
+      if(b.waitT<=0){ b.state='patrol'; b.waitT=0; } }
     if(b._sepX||b._sepY){ mx+=b._sepX*0.8; my+=b._sepY*0.8; }
     b.alertT-=dt*1000; if(b.alertT<=0) b.state='patrol';
   } else { // patrulha

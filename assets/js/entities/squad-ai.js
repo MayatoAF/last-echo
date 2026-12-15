@@ -34,6 +34,16 @@ export const AI_TUNING = [
   { radio: 570, delay: 550, ttl: 7500, learn: 1.0,  coord: 0.7,  jitter: 90 },
   { radio: 710, delay: 300, ttl: 9000, learn: 1.6,  coord: 1.0,  jitter: 55 },
 ];
+/* Histerese de ordem (ideia do overrun): ordem nova só troca depois de
+   um tempo mínimo na atual, para o bot não oscilar entre avançar e
+   segurar a cada tick de decisão. Recuo é urgente e troca na hora;
+   sair do recuo também, quando ele expira. */
+export const ORDER_DWELL_MS = 900;
+export function orderWithHysteresis(prev, next, now) {
+  if (!prev || !prev.order || prev.order === next) return next;
+  if (next === 'retreat' || prev.order === 'retreat') return next;
+  return (now - (prev.orderSince || 0) < ORDER_DWELL_MS) ? prev.order : next;
+}
 export function tuningFor(diffIdx) {
   return AI_TUNING[Math.max(0, Math.min(2, diffIdx | 0))] || AI_TUNING[1];
 }
@@ -292,6 +302,7 @@ export function assignSquad(brain, squad, target, opts) {
       tx: target.x, ty: target.y,
       ideal: idealDistance(role, b.weapon, adapt, b.archetype),
       retreatUntil: prev.retreatUntil || 0,
+      orderSince: prev.orderSince || 0,
     };
     if (role === 'rush' || role === 'std') { ai.side = flankSide; flankSide = -flankSide; }
     else ai.side = (ai.slot % 2 === 0) ? 1 : -1;
@@ -334,6 +345,9 @@ export function assignSquad(brain, squad, target, opts) {
       }
       if (role === 'sniper' && n >= 2) ai.order = 'hold';
     }
+    const kept = orderWithHysteresis(prev, ai.order, brain.t);
+    if (kept !== ai.order) ai.order = kept;
+    else if (prev.order !== ai.order) ai.orderSince = brain.t;
     b.ai = ai;
   }
   return squad;

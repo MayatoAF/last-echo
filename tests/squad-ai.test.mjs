@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   AI_TUNING, tuningFor, roleForWeapon, idealDistance, createBrain,
   queueReport, deliverReports, ageBrain, clusterSquads,
-  adaptations, observePlayer, assignSquad,
+  adaptations, observePlayer, assignSquad, orderWithHysteresis, ORDER_DWELL_MS,
 } from '../assets/js/entities/squad-ai.js';
 
 let nextId = 1;
@@ -212,5 +212,16 @@ describe('aprendizado dentro da missão', () => {
     const ad = adaptations(fresh);
     assert.deepEqual([ad.camp, ad.roll, ad.shortRange, ad.flee, ad.fleeOctant], [0, 0, 0, 0, -1]);
     assert.equal(fresh.reports.length, 0);
+  });
+});
+
+describe('histerese de ordem (overrun)', () => {
+  it('ordem nova espera o tempo mínimo; recuo troca na hora', () => {
+    const prev = { order: 'advance', orderSince: 1000 };
+    assert.equal(orderWithHysteresis(prev, 'hold', 1000 + ORDER_DWELL_MS - 1), 'advance');
+    assert.equal(orderWithHysteresis(prev, 'hold', 1000 + ORDER_DWELL_MS), 'hold');
+    assert.equal(orderWithHysteresis(prev, 'retreat', 1001), 'retreat');
+    assert.equal(orderWithHysteresis({ order: 'retreat', orderSince: 1000 }, 'advance', 1001), 'advance');
+    assert.equal(orderWithHysteresis(null, 'flank', 0), 'flank');
   });
 });
