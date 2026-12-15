@@ -235,7 +235,7 @@
   <div class="overlay hidden" id="aboutScreen" style="display:none">
     <div class="card">
       <div class="screen-head"><button class="back-btn" data-back="menu" aria-label="Voltar">←</button><div><h2>Sobre</h2><p>Last Echo — recriação para um jogador, sem PvP.</p></div></div>
-      <p class="sub" id="appVersion" style="margin:0 0 8px">Versão v43</p>
+      <p class="sub" id="appVersion" style="margin:0 0 8px">Versão v44</p>
       <p class="sub">Você só enxerga dentro do <strong>cone de tiro</strong> da sua arma — e os bots também só enxergam (e só atiram) dentro do cone das armas deles, então o cone deles entrega a posição de cada um. Trocar de arma muda o seu campo de visão: a escopeta abre um cone curto e largo, a DMR fecha num cone estreito e comprido. Limpe o mapa, pegue as armas dropadas pelos inimigos (e as das caixas de loot) e os suprimentos no chão, e chegue à extração. Ao fim de cada missão você pode <strong>salvar o progresso</strong> e retomar depois em <strong>Continuar</strong>.</p>
 
       <div class="coffee">
@@ -245,6 +245,8 @@
         <p class="sub" id="pixFeedback" style="display:none;margin:6px 0 0">✓ Código Pix copiado! Cole no app do seu banco. Valeu demais!</p>
         <textarea id="pixCodeBox" readonly rows="3" style="display:none;width:100%;margin-top:8px;background:rgba(255,255,255,.06);color:#d7dee8;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:8px;font-size:11px;word-break:break-all" aria-label="Código Pix para copiar manualmente"></textarea>
       </div>
+      <p class="sub" style="margin:14px 0 4px"><strong>Créditos</strong></p>
+      <p class="sub" style="margin:0 0 8px">Feito com ferramentas abertas: <strong>PixiJS</strong> (renderer), <strong>Walzer</strong> de Dominik Scholz (música), <strong>plinkfx</strong> de Maximilian Feix (efeitos sonoros CC0), <strong>Pixelbolt</strong> (efeitos pixel) e as fontes Chakra Petch e Inter. Ideias de IA e game feel estudadas de game-dna, overrun e make-it-juicy, reimplementadas. Licenças e procedência completas no <strong>CREDITS.md</strong> do repositório.</p>
       <button class="ghost" data-back="menu" style="margin-top:8px">Voltar ao menu</button>
     </div>
   </div>
@@ -395,6 +397,46 @@ document.addEventListener('click',function(e){
     });
   }catch(err){ /* aba nunca pode quebrar o clique */ }
 });
+</script>
+<script>
+/* RECUPERAÇÃO DE ERRO: captura erro não tratado e promessa rejeitada,
+   guarda o último erro neste aparelho (le_last_error, só diagnóstico
+   local — nada sai do celular) e mostra overlay com recarregar ou
+   continuar. Inline antes do módulo principal de propósito: funciona
+   mesmo se o grafo de módulos falhar ao carregar. */
+(function(){
+  var lastShown=0;
+  function show(msg){
+    var now=Date.now();
+    if(now-lastShown<5000) return; // rajada de erro vira um overlay só
+    lastShown=now;
+    try{
+      var v=document.getElementById('appVersion');
+      localStorage.setItem('le_last_error',JSON.stringify({msg:String(msg).slice(0,300),at:new Date(now).toISOString(),version:v?v.textContent:''}));
+    }catch(e){}
+    if(document.getElementById('errOverlay')) return;
+    var d=document.createElement('div');
+    d.id='errOverlay';
+    d.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(4,8,16,.92);display:flex;align-items:center;justify-content:center;padding:20px;font-family:Inter,system-ui,sans-serif';
+    d.innerHTML='<div style="max-width:360px;text-align:center;color:#e2e8f0">'
+      +'<div style="font-size:40px">⚠️</div>'
+      +'<h2 style="margin:8px 0">Algo quebrou</h2>'
+      +'<p style="color:#94a3b8;font-size:14px;line-height:1.5">O jogo encontrou um erro. Seu progresso salvo está guardado neste aparelho. Recarregar costuma resolver.</p>'
+      +'<button id="errReload" style="display:block;width:100%;margin:14px 0 8px;padding:13px;border:0;border-radius:12px;background:#22d3ee;color:#04222b;font-weight:700;font-size:15px">Recarregar o jogo</button>'
+      +'<button id="errContinue" style="display:block;width:100%;padding:12px;border:1px solid #334155;border-radius:12px;background:transparent;color:#cbd5e1;font-size:14px">Continuar mesmo assim</button>'
+      +'</div>';
+    document.body.appendChild(d);
+    document.getElementById('errReload').onclick=function(){ location.reload(); };
+    document.getElementById('errContinue').onclick=function(){ d.remove(); };
+  }
+  window.addEventListener('error',function(e){
+    if(e.message && /ResizeObserver loop/.test(e.message)) return; // ruído conhecido, não é quebra
+    show(e.message||'erro desconhecido');
+  });
+  window.addEventListener('unhandledrejection',function(e){
+    show((e.reason&&e.reason.message)||e.reason||'promessa rejeitada');
+  });
+})();
 </script>
 <script type="module" src="assets/js/main.js"></script>
 <script>
