@@ -53,6 +53,8 @@ Nenhum código copiado; desenho estudado e reimplementado:
   o suporte a controle físico, implementação própria.
 - **bitwise-quest** (Francisco Rivero, MIT) — backup de save com
   magic, versão e checksum, implementação própria em JSON.
+- **xuner-armor** (kocredaka, sem licença — só estudo) — fórmula de
+  liderança de mira, implementada com fator parcial próprio.
 
 ## O jogo
 

@@ -7,6 +7,7 @@ import { createBrain, tuningFor, queueReport, deliverReports, ageBrain,
   clusterSquads, assignSquad, observePlayer, adaptations, idealDistance, roleForBot } from './squad-ai.js';
 import { ARCHETYPES, archetypeOf, BOT_SPEED_CAP, GRENADE, grenadierCanThrow, suspicionFillSeconds, SUSPICION_DECAY_PER_SEC, SHADOW_RANGE_MULT, SHADOW_SUSPICION_MULT, inShadowZone } from './archetypes.js';
 import { buildFlowField, sampleFlow, FLOW_CELL, FLOW_REBUILD_MS } from './flow-field.js';
+import { leadFactor, leadPoint } from './lead.js';
 import { bossEncounterFor, bossHpFor, shouldEnterPhase2, TELEGRAPH_MS,
   summonCountFor, summonCapFor, SHOCKWAVE, inShockwaveBand, VENOM, BOSS_HIT_DMG } from './bosses.js';
 
@@ -646,7 +647,9 @@ function botUpdate(b,dt){
     // para extrapolar a última posição quando perder contato.
     if(b._seenT!=null && aiBrain().t>b._seenT){
       const sdt=(aiBrain().t-b._seenT)/1000;
-      b._seenVx=(game.player.x-b._seenX)/sdt; b._seenVy=(game.player.y-b._seenY)/sdt;
+      const ivx=(game.player.x-b._seenX)/sdt, ivy=(game.player.y-b._seenY)/sdt;
+      b._seenVx=b._seenVx==null?ivx:b._seenVx+(ivx-b._seenVx)*0.35;
+      b._seenVy=b._seenVy==null?ivy:b._seenVy+(ivy-b._seenVy)*0.35;
     }
     b._seenX=game.player.x; b._seenY=game.player.y; b._seenT=aiBrain().t; b._dr=0;
     b.suspicion=1;
@@ -710,7 +713,7 @@ function botUpdate(b,dt){
     }
   }
 
-  let mx=0,my=0,desired=null,moveTarget=null;
+  let mx=0,my=0,desired=null,aimDesired=null,moveTarget=null;
   if(b.state==='engage' && b.lastSeen){
     // Alvo do movimento: posição VISTA ou última conhecida (intel) —
     // sem visão, o bot persegue a informação, não o jogador real.
@@ -720,9 +723,17 @@ function botUpdate(b,dt){
     // Aprendizado: rolamento frequente vira mira antecipada na
     // direção do rolamento (teto pelo nível aprendido; o disparo
     // continua exigindo o jogador dentro do cone).
+    // Liderança parcial: mira no ponto previsto, movimento continua
+    // radial ao jogador real. Boss e granadeiro fora (ponto travado
+    // é o desenho deles); trava de disparo segue no jogador real.
+    if(sees&&!b.isBoss&&b.archetype!=='granadeiro'&&(b._seenVx||b._seenVy)){
+      const lp=leadPoint(b.x,b.y,game.player.x,game.player.y,b._seenVx||0,b._seenVy||0,
+        (WEAPONS[b.weapon]||{}).speed, leadFactor(game.diffIdx));
+      aimDesired=Math.atan2(lp.y-b.y,lp.x-b.x);
+    }
     if(sees&&game.player.rollT>0&&!b.isBoss){
       const ad=adaptations(aiBrain());
-      if(ad.roll>0.4) desired=Math.atan2(game.player.y+game.player.rollDirY*120*ad.roll-b.y,
+      if(ad.roll>0.4) aimDesired=Math.atan2(game.player.y+game.player.rollDirY*120*ad.roll-b.y,
                                          game.player.x+game.player.rollDirX*120*ad.roll-b.x);
     }
     b.strafeT-=dt*1000; if(b.strafeT<=0){ b.strafe*=-1; b.strafeT=rand(600,1400); }
@@ -792,7 +803,7 @@ function botUpdate(b,dt){
   }
   if(sees && b.state!=='engage' && (b.suspicion||0)>=0.35) desired=Math.atan2(game.player.y-b.y,game.player.x-b.x);
   if(grenadeHold){ mx=0; my=0; desired=Math.atan2(b.grenadeTy-b.y,b.grenadeTx-b.x); }
-  if(desired!==null) b.angle+=clamp(angDiff(desired,b.angle),-dt*4.2,dt*4.2);
+  { const face=aimDesired!==null?aimDesired:desired; if(face!==null) b.angle+=clamp(angDiff(face,b.angle),-dt*4.2,dt*4.2); }
   if(b.avoidT>0) b.avoidT-=dt*1000;
   const ml=Math.hypot(mx,my);
   const wantsMove = ml>0.05 || b.avoidT>0;
