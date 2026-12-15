@@ -338,3 +338,14 @@ describe('granadeiro espera o medidor de suspeita', () => {
     assert.equal(grenadierCanThrow({ ...base, suspicion: 0, engaged: true }), true);
   });
 });
+
+import { inShadowZone, SHADOW_RANGE_MULT, DECOY } from '../assets/js/entities/archetypes.js';
+describe('zonas de sombra e isca (game-dna)', () => {
+  it('inShadowZone acerta dentro/fora e tolera ausência', () => {
+    const zones = [{ x: 100, y: 100, w: 200, h: 150 }];
+    assert.equal(inShadowZone(zones, 150, 150), true);
+    assert.equal(inShadowZone(zones, 50, 150), false);
+    assert.equal(inShadowZone(null, 150, 150), false);
+    assert.ok(SHADOW_RANGE_MULT < 1 && DECOY.perMission === 2);
+  });
+});

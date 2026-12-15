@@ -94,7 +94,7 @@ function makePlayer(){
   return {x:game.WORLD.w/2,y:game.WORLD.h-260,r:15,hp:maxhp,maxhp:maxhp,armor:hero.armor||0,angle:-Math.PI/2,
     weapon:startWeapon, mag:fullMag, reserve:baseW.reserve, reloading:0, lastShot:0,
     aiming:false, aimBlend:0, speed:Math.round(235*(hero.speedMult||1)), dead:false, stepT:0, stepPhase:0, swapCd:0, autoTarget:null,
-    rollT:0,rollCd:0,rollDirX:0,rollDirY:-1,abilityCd:0,shieldT:0,adrenT:0,camoT:0,_lastDmgT:-99,_stillT:0,_stepNoiseT:0,rarity:startRarity,attachment:startAtt,hero:game.selectedHero};
+    decoysLeft:2,rollT:0,rollCd:0,rollDirX:0,rollDirY:-1,abilityCd:0,shieldT:0,adrenT:0,camoT:0,_lastDmgT:-99,_stillT:0,_stepNoiseT:0,rarity:startRarity,attachment:startAtt,hero:game.selectedHero};
 }
 function newWeaponState(key){ const w=getEffWeapon(key); return {mag:w.mag, reserve:w.reserve}; }
 
@@ -149,7 +149,7 @@ function spawnMission(n){
   else { game.missionType=missionTypeFor(n); game.activeModifier=modifierForMission(n); }
   game.player=null; game.player=makePlayer(); // null antes: getEffWeapon não pode ler a raridade da missão anterior
   if(hasModifier('novest')) game.player.armor=0;
-  game.turret=null; game.bots=[]; if(typeof resetSquadAI==='function') resetSquadAI(); for(const ob of game.bullets) releaseBullet(ob); game.bullets=[]; for(const op of game.parts) releasePart(op); game.parts=[]; game.tracers=[]; game.pickups=[]; game.flashes=[]; game.floaters=[]; game.spriteFx=[]; game.grenades=[]; game.bossRef=null; game.bossPools=[]; game.missionPhase='clear'; game.footstepRipples=[]; for(const s of game.afterimages) s.ttl=0;
+  game.turret=null; game.bots=[]; if(typeof resetSquadAI==='function') resetSquadAI(); for(const ob of game.bullets) releaseBullet(ob); game.bullets=[]; for(const op of game.parts) releasePart(op); game.parts=[]; game.tracers=[]; game.pickups=[]; game.flashes=[]; game.floaters=[]; game.spriteFx=[]; game.grenades=[]; game.decoys=[]; game.bossRef=null; game.bossPools=[]; game.missionPhase='clear'; game.footstepRipples=[]; for(const s of game.afterimages) s.ttl=0;
   game.hostage=null; game.defendPoint=null; game.defendTimer=0; game.defendReinforceT=0; game.collectItems=[]; game.collectTotal=0; game.collectGot=0; game.survivalBetweenT=0;
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.remove('on');
   resetMissionStats(); game.recentUnlocks=[]; // estatísticas e conquistas DESTA missão/onda começam do zero
@@ -412,6 +412,23 @@ function doRoll(){
   alertBots(game.player.x,game.player.y,Math.round(stepHearingRadius(game.player.hero,false)*1.5));
   sfx.pickup(); spawnParts(game.player.x,game.player.y,8,'#22d3ee',140,260);
   spawnSpriteFx(game.spriteFx,'dust',game.player.x,game.player.y,{size:88,h:33,duration:430,alpha:.8,rot:Math.atan2(game.player.rollDirY,game.player.rollDirX)});
+}
+/* Isca sonora (game-dna): consumível, 2 por missão. Arremessa na
+   direção da mira; ao pousar pulsa ruído 4x e quem ouve investiga
+   o ponto da isca (aiHearShot), não o jogador. Bot em engage não
+   abandona o combate por isca — ela é ferramenta de stealth. */
+function throwDecoy(){
+  if(!game.player||game.player.dead||game.state!=='play') return;
+  if((game.player.decoysLeft||0)<=0){ if(!sfx.play('deny',{volume:.6})) beep(300,.06,.08); feed('🔊 Sem iscas sonoras'); return; }
+  game.player.decoysLeft--;
+  const a=game.player.angle;
+  const tx=clamp(game.player.x+Math.cos(a)*340,50,game.WORLD.w-50);
+  const ty=clamp(game.player.y+Math.sin(a)*340,50,game.WORLD.h-50);
+  const free=(typeof freeNear==='function')?freeNear(tx,ty,14):null;
+  game.decoys=game.decoys||[];
+  game.decoys.push({x:free?free.x:tx,y:free?free.y:ty,pulses:4,pulseT:0,ttl:4200});
+  feed('🔊 Isca sonora arremessada ('+game.player.decoysLeft+' restantes)');
+  beep(880,.07,.1,'sine');
 }
 function useAbility(){
   if(!game.player||game.player.dead||game.state!=='play') return;
@@ -1113,6 +1130,12 @@ function updateFx(dt){
   for(let i=game.parts.length-1;i>=0;i--){ const p=game.parts[i]; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vx*=.92; p.vy*=.92; p.ttl-=dt*1000; if(p.ttl<=0){ swapPop(game.parts,i); releasePart(p); } }
   for(let i=game.flashes.length-1;i>=0;i--){ game.flashes[i].ttl-=dt*1000; if(game.flashes[i].ttl<=0) swapPop(game.flashes,i); }
   stepSpriteFx(game.spriteFx, dt*1000);
+  if(game.decoys) for(let i=game.decoys.length-1;i>=0;i--){ const d=game.decoys[i];
+    d.ttl-=dt*1000; d.pulseT-=dt*1000;
+    if(d.pulses>0&&d.pulseT<=0){ d.pulses--; d.pulseT=900;
+      alertBots(d.x,d.y,620); beep(1180,.09,.14,'square');
+      game.footstepRipples.push({x:d.x,y:d.y,r:10,ttl:700,max:700}); }
+    if(d.ttl<=0) swapPop(game.decoys,i); }
   for(let i=game.floaters.length-1;i>=0;i--){ game.floaters[i].ttl-=dt*1000; game.floaters[i].y-=22*dt; if(game.floaters[i].ttl<=0) swapPop(game.floaters,i); }
   for(const p of game.pickups){ p.bob+=dt*3; if(p.lockT>0) p.lockT-=dt*1000; }
   for(let i=game.grenades.length-1;i>=0;i--){ const g=game.grenades[i];
@@ -1201,6 +1224,7 @@ function setLabel2(el,line1,line2){
   el.appendChild(document.createTextNode(line2));
 }
 function syncCooldownButtons(){
+  const dc=$('decoyCount'); if(dc){ const n=game.player?(game.player.decoysLeft||0):2; if(dc._n!==n){ dc._n=n; dc.textContent=n; } }
   const ab=ABILITIES[game.selectedAbility];
   const ba=$('btnAbility'), af=$('abilityFill'), al=$('abilityLabel');
   if(ba&&ab){
@@ -1283,5 +1307,5 @@ setInterval(()=>{ if(game.state==='play') updateHUD(); },200);
 /* Publica a API deste módulo para os demais (telas, IA, renderer, controls)
    e arranca o loop principal (engine/loop.js: rAF + dt com clamp de 0.05 +
    pausa automática ao trocar de aba). */
-Object.assign(globalThis,{heroStatEvent,finishReload,updateTurret,snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,clearDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,fireBossProjectiles,doRoll,useAbility,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,scheduleBossSpawn,scheduleGameOver,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,swapWeapon,syncSwapButton,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
+Object.assign(globalThis,{heroStatEvent,finishReload,updateTurret,snapshotCarriedLoadout,decodeCarriedLoadout,makePlayer,newWeaponState,freeSpot,openExtraction,spawnMission,spawnSurvivalWave,startSurvivalGame,startDailyRun,clearDailyRun,refreshObjective,makePickup,makeDroppedWeapon,explodeAt,fireBossShot,fireBossProjectiles,doRoll,useAbility,throwDecoy,startReload,shoot,playerMoving,alertBots,damage,kill,defendSuccess,checkSurvivalWaveClear,showDamageDirection,showHit,feed,clearFeed,spawnParts,showBanner,clearBanner,scheduleBossSpawn,scheduleGameOver,playerCone,enemyInView,findAutoTarget,playerUpdate,applyPickup,swapWeapon,syncSwapButton,update,updateTimers,updateAudioCues,updateMissionTimers,updateBullets,updateFx,hearEls,syncCooldownButtons,updateHUD});
 startLoop(update, draw);

@@ -20,6 +20,7 @@ addEventListener('keydown',e=>{
   if(game.state==='play'){
     if(k===' '||code==='space'){ doRoll(); }
     if(k==='q'||code==='keyq'){ useAbility(); }
+    if(k==='e'||code==='keye'){ throwDecoy(); }
     if(k==='r') startReload(game.player);
     if(k==='p'||e.key==='Escape') pauseGame();
   } else if(game.state==='pause' && (k==='p'||e.key==='Escape')) resumeGame();
@@ -100,6 +101,7 @@ function bindStick(id,key){
 bindStick('stickL','L'); bindStick('stickR','R');
 document.getElementById('btnReload').addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); if(game.player) startReload(game.player); },{passive:false});
 document.getElementById('btnRoll').addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); doRoll(); },{passive:false});
+document.getElementById('btnDecoy').addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); throwDecoy(); },{passive:false});
 document.getElementById('btnAbility').addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); useAbility(); },{passive:false});
 document.getElementById('btnSwap').addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); swapWeapon(); },{passive:false});
 

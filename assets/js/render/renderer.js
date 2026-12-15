@@ -102,6 +102,12 @@ function buildWorldCache(){
     g.strokeStyle='rgba(255,176,32,.07)'; g.lineWidth=3; g.setLineDash([26,18]);
     g.beginPath(); g.moveTo(0,game.WORLD.h-180); g.lineTo(game.WORLD.w,game.WORLD.h-180); g.stroke(); g.setLineDash([]);
   }
+  // Zonas de sombra: mancha escura legível no chão (game-dna)
+  for(const z of game.shadowZones||[]){
+    g.fillStyle='rgba(2,6,16,.55)'; g.fillRect(z.x,z.y,z.w,z.h);
+    g.strokeStyle='rgba(125,215,245,.18)'; g.lineWidth=2; g.setLineDash([10,8]);
+    g.strokeRect(z.x+1,z.y+1,z.w-2,z.h-2); g.setLineDash([]);
+  }
   for(const d of game.decals){
     g.fillStyle='rgba(0,0,0,'+(d.a*.35)+')';
     if(d.k===0){ g.beginPath(); g.arc(d.x,d.y,d.r,0,TAU); g.fill(); }
@@ -678,6 +684,10 @@ function draw(){
 }
 function updateRipples(){
   const g=ripplesG; g.clear();
+  for(const d of game.decoys||[]){
+    g.fill({color:0x7dd7f5,alpha:1}); g.circle(d.x,d.y,6); g.fill();
+    g.stroke({width:2,color:0x7dd7f5,alpha:.5}); g.circle(d.x,d.y,12+((4200-d.ttl)%900)/900*26); g.stroke();
+  }
   for(const r of game.footstepRipples){
     const a=clamp(r.ttl/r.max,0,1)*.4;
     g.stroke({width:2,color:0x7dd7f5,alpha:a}); g.circle(r.x,r.y,r.r); g.stroke();

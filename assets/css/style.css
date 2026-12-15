@@ -242,6 +242,7 @@
      raridade da arma do chão (borda na cor da raridade, via JS). */
   #btnSwap{left:50%;transform:translateX(-50%);bottom:calc(104px + 138px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:auto;height:auto;min-width:132px;padding:10px 16px;border-radius:16px;border:2px solid rgba(255,255,255,.35);background:rgba(10,16,24,.92);font-size:13px;font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-weight:700;line-height:1.25;white-space:pre-line;display:none;box-shadow:0 4px 18px rgba(0,0,0,.55)}
   #btnSwap.on{display:block}
+  #btnDecoy{right:calc(102px + 74px * var(--hud-scale));bottom:calc(80px + 124px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:calc(54px * var(--hud-scale));height:calc(54px * var(--hud-scale));border-color:rgba(125,215,245,.55);background:rgba(8,24,36,.85);font-size:12px;line-height:1.1}
   #btnAbility{right:102px;bottom:calc(80px + 124px * var(--stick-scale) + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));width:calc(66px * var(--hud-scale));height:calc(66px * var(--hud-scale));border-color:rgba(255,176,32,.65);background:rgba(40,28,4,.85);font-size:12px;font-family:"Chakra Petch","Inter",system-ui,sans-serif;font-weight:700;line-height:1.1;overflow:hidden}
   /* Recarga dentro do próprio botão: preenchimento de baixo para cima.
      Enquanto enche, o botão fica esmaecido/desbotado; cheio, volta a

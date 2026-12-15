@@ -291,3 +291,16 @@ export function suspicionFillSeconds(distFrac, angleFrac) {
 }
 export const SUSPICION_BADGE_AT = 0.35;
 export const SUSPICION_DECAY_PER_SEC = 0.5;
+
+/* Zonas de sombra (ideia do game-dna): jogador dentro de uma zona de
+   sombra é visto de mais perto e a suspeita enche mais devagar.
+   Boss não é enganado (mesma regra da camuflagem). */
+export const SHADOW_RANGE_MULT = 0.62;
+export const SHADOW_SUSPICION_MULT = 1.8;
+export function inShadowZone(zones, x, y) {
+  if (!zones) return false;
+  for (const z of zones) if (x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h) return true;
+  return false;
+}
+/* Isca sonora (game-dna): consumível que atrai investigação. */
+export const DECOY = { perMission: 2, throwPx: 340, hearRadius: 620, pulses: 4, pulseMs: 900 };

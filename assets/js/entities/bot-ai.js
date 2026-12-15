@@ -5,7 +5,7 @@
 import { game } from '../store.js';
 import { createBrain, tuningFor, queueReport, deliverReports, ageBrain,
   clusterSquads, assignSquad, observePlayer, adaptations, idealDistance, roleForBot } from './squad-ai.js';
-import { ARCHETYPES, archetypeOf, BOT_SPEED_CAP, GRENADE, grenadierCanThrow, suspicionFillSeconds, SUSPICION_DECAY_PER_SEC } from './archetypes.js';
+import { ARCHETYPES, archetypeOf, BOT_SPEED_CAP, GRENADE, grenadierCanThrow, suspicionFillSeconds, SUSPICION_DECAY_PER_SEC, SHADOW_RANGE_MULT, SHADOW_SUSPICION_MULT, inShadowZone } from './archetypes.js';
 import { buildFlowField, sampleFlow, FLOW_CELL, FLOW_REBUILD_MS } from './flow-field.js';
 import { bossEncounterFor, bossHpFor, shouldEnterPhase2, TELEGRAPH_MS,
   summonCountFor, summonCapFor, SHOCKWAVE, inShockwaveBand, VENOM, BOSS_HIT_DMG } from './bosses.js';
@@ -438,6 +438,9 @@ function damageDefendPoint(dmg){
 function botCone(b){
   const cone=coneFor(b.weapon,false);
   if(typeof breakerSuppresses==='function' && breakerSuppresses(b.x,b.y)) cone.range*=0.55;
+  // Zona de sombra: jogador dentro dela só é visto de mais perto
+  // (boss não é enganado, como na camuflagem).
+  if(!b.isBoss && game.player && inShadowZone(game.shadowZones,game.player.x,game.player.y)) cone.range*=SHADOW_RANGE_MULT;
   return cone;
 }
 function botSeesPlayer(b){
@@ -633,7 +636,8 @@ function botUpdate(b,dt){
     const cone=botCone(b), d=dist(b,game.player);
     const toP=Math.atan2(game.player.y-b.y,game.player.x-b.x);
     const angleFrac=cone.half>0?Math.abs(angDiff(toP,b.angle))/cone.half:0;
-    b.suspicion=Math.min(1,(b.suspicion||0)+dt/suspicionFillSeconds(d/cone.range,angleFrac));
+    const shadowMult=(!b.isBoss&&inShadowZone(game.shadowZones,game.player.x,game.player.y))?SHADOW_SUSPICION_MULT:1;
+    b.suspicion=Math.min(1,(b.suspicion||0)+dt/(suspicionFillSeconds(d/cone.range,angleFrac)*shadowMult));
     b.lastSeen={x:game.player.x,y:game.player.y};
     if(b.suspicion>=1){ b.react=0; b.state='engage'; b.alertT=3500; }
   }

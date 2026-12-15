@@ -74,6 +74,8 @@ function breakerSuppresses(bx,by){
   for(const p of game.mapProps){ if(p.type==='breaker' && p.offUntil>now && Math.hypot(bx-p.x,by-p.y)<430) return true; }
   return false;
 }
+game.shadowZones=[];
+function shadowAt(x,y){ for(const z of game.shadowZones||[]) if(x>=z.x&&x<=z.x+z.w&&y>=z.y&&y<=z.y+z.h) return true; return false; }
 game.footstepRipples=[]; // {x,y,r,ttl,max}
 let lastStepSfxT=0;
 function rollLootKind(){
@@ -372,6 +374,16 @@ function genMap(themeId, seedStr){
     if(!rectFree(x,y,w2,h2,26)) continue;
     game.crates.push({x:x,y:y,w:w2,h:h2,hp:60,kind:themeId});
   }
+  // Zonas de sombra: manchas escuras onde o jogador é visto de mais
+  // perto e a suspeita enche devagar (game-dna). Longe do spawn.
+  game.shadowZones=[];
+  for(let i=0,tries2=0;i<5&&tries2<120;tries2++){
+    const w=rand(260,430), h=rand(190,310);
+    const x=rand(90,game.WORLD.w-90-w), y=rand(90,game.WORLD.h-90-h);
+    if(Math.hypot(x+w/2-cx,y+h/2-cy)<380) continue;
+    if(solidAt(x+w/2,y+h/2,30)) continue;
+    game.shadowZones.push({x,y,w,h}); i++;
+  }
   // Validação de conectividade (grade 80x80 a partir do spawn, cx/cy):
   // remove paredes internas que isolam setores inteiros do mapa.
   // Nunca remove paredes de borda; se a BFS já alcança >90% das células
@@ -435,4 +447,4 @@ function genMap(themeId, seedStr){
   }finally{ setRng(null); } // devolve a fonte padrão (Math.random) sempre, mesmo com exceção
 }
 
-Object.assign(globalThis,{buildZones,unlockGate,unlockZoneTo,checkZoneUnlocks,zoneUnlockedCount,MAP_THEMES,MAP_ORDER,mapTheme,mapForMission,proceduralTheme,rollLootKind,spawnLootCrates,openLootCrate,playFootstep,rectFree,paintWeapon,drawWeaponThumb,genMap,spawnMapProps,triggerBreaker,triggerSteam,breakerSuppresses,spawnLockedRoom,unlockKeycardDoor});
+Object.assign(globalThis,{buildZones,unlockGate,unlockZoneTo,checkZoneUnlocks,zoneUnlockedCount,MAP_THEMES,MAP_ORDER,mapTheme,mapForMission,proceduralTheme,rollLootKind,spawnLootCrates,openLootCrate,playFootstep,rectFree,paintWeapon,drawWeaponThumb,genMap,spawnMapProps,triggerBreaker,triggerSteam,breakerSuppresses,shadowAt,spawnLockedRoom,unlockKeycardDoor});
