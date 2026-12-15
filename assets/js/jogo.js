@@ -385,6 +385,20 @@ function makeDroppedWeapon(wk,px,py,faceAngle,rarity,attachment){
 }
 
 /* ============ BOSS / ROLAMENTO / HABILIDADES ============ */
+/* Caixote destrutível: dano acumulado quebra e abre a cobertura.
+   Usado por bala e explosão — invalida caches uma vez por quebra. */
+function damageCrate(ci,dmg,fromPlayer){
+  const c=game.crates[ci]; if(!c) return false;
+  c.hp=(c.hp==null?60:c.hp)-dmg;
+  if(c.hp>0) return false;
+  game.crates.splice(ci,1); game.solidsCache=null;
+  if(typeof buildWallGrid==='function') buildWallGrid();
+  if(typeof buildWorldCache==='function') buildWorldCache();
+  spawnParts(c.x+c.w/2,c.y+c.h/2,16,'#c9a86a',160,420);
+  spawnSpriteFx(game.spriteFx,'dust',c.x+c.w/2,c.y+c.h/2,{size:110,h:41,duration:460,alpha:.7});
+  if(fromPlayer) game.score+=15;
+  return true;
+}
 function explodeAt(x,y,radius,dmg,fromPlayer,source){
   if(game.player && Math.hypot(game.player.x-x,game.player.y-y)<520) haptic(game,'explode');
   game.flashes.push({x:x,y:y,r:radius*1.5,ttl:160,max:160,angle:0,cone:6});
@@ -396,6 +410,8 @@ function explodeAt(x,y,radius,dmg,fromPlayer,source){
   spawnSpriteFx(game.spriteFx,'smoke',x,y,{size:radius*1.7,duration:950,delay:280,alpha:.55});
   if(game.settings.shake!==false) game.cam.shake=Math.min(game.cam.shake+7,12);
   sfx.explosion(radius>100,x,y);
+  for(let ci=game.crates.length-1;ci>=0;ci--){ const c=game.crates[ci];
+    if(Math.hypot(c.x+c.w/2-x,c.y+c.h/2-y)<radius+Math.max(c.w,c.h)/2) damageCrate(ci,dmg,fromPlayer); }
   if(fromPlayer){ for(const b of game.bots){ if(!b.dead && Math.hypot(b.x-x,b.y-y)<radius+b.r) damage(b,dmg,true,source); } }
   else if(game.player && !game.player.dead && Math.hypot(game.player.x-x,game.player.y-y)<radius+game.player.r){ if(game.player.rollT<=0 && game.player.shieldT<=0){ game.damageDirWorld=Math.atan2(y-game.player.y,x-game.player.x); damage(game.player,dmg,false); } }
 }
@@ -1124,15 +1140,9 @@ function updateBullets(dt){
       // abrindo linha de tiro/movimento. Parede continua indestrutível.
       for(let ci=game.crates.length-1;ci>=0;ci--){ const c=game.crates[ci];
         if(bl.x>c.x&&bl.x<c.x+c.w&&bl.y>c.y&&bl.y<c.y+c.h){
-          c.hp=(c.hp==null?60:c.hp)-bl.dmg; dead=true; hitWall=true;
+          dead=true; hitWall=true;
           spawnParts(bl.x,bl.y,4,'#c9a86a',90,300);
-          if(c.hp<=0){ game.crates.splice(ci,1); game.solidsCache=null;
-            if(typeof buildWallGrid==='function') buildWallGrid();
-            if(typeof buildWorldCache==='function') buildWorldCache();
-            spawnParts(c.x+c.w/2,c.y+c.h/2,16,'#c9a86a',160,420);
-            spawnSpriteFx(game.spriteFx,'dust',c.x+c.w/2,c.y+c.h/2,{size:110,h:41,duration:460,alpha:.7});
-            if(bl.from==='p') game.score+=15;
-          }
+          damageCrate(ci,bl.dmg,bl.from==='p');
           break;
         }
       }

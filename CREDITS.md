@@ -40,6 +40,13 @@ Nenhum código copiado; desenho estudado e reimplementado:
   apontou hit-stop e squash.
 - **game-balance-audit** (Chugli Games, MIT) — auditoria de
   balanceamento por simulação, fora do jogo.
+- **threejs-procedural-dungeon** (Majid Manzarpour, MIT) — salas com
+  papéis por grafo; adaptado aos papéis das áreas do mapa.
+- **steel-siege** (STEEL SIEGE contributors, MIT) — cobertura
+  destrutível; caixotes quebráveis, paredes indestrutíveis.
+- **web-haptics** (Lochie Axon, MIT) — vocabulário de padrões de
+  vibração com intensidade simulada.
+- **game-dna** (acima) também — minimapa que se preenche explorando.
 
 ## O jogo
 
