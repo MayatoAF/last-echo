@@ -1026,7 +1026,7 @@ function drawMinimap(){
     if(age>6000) continue;
     g.globalAlpha = age<4000 ? .95 : Math.max(.15, .95*(1-(age-4000)/2000));
     if(b.isBoss){
-      g.fillStyle='#ffb020'; g.beginPath(); g.arc(X(b.x),Y(b.y),5,0,TAU); g.fill();
+      g.fillStyle=game.settings.colorblind?'#ffffff':'#ffb020'; g.beginPath(); g.arc(X(b.x),Y(b.y),5,0,TAU); g.fill();
       g.strokeStyle=enemyCol; g.lineWidth=1.6; g.beginPath(); g.arc(X(b.x),Y(b.y),5,0,TAU); g.stroke();
     } else {
       g.fillStyle=enemyCol; g.beginPath(); g.arc(X(b.x),Y(b.y),3,0,TAU); g.fill();

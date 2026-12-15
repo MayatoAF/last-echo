@@ -61,7 +61,7 @@ const WEAPONS={
    você larga no chão guarda a raridade dela para quando pegar de volta. */
 const RARITIES={
   comum:{name:'Comum',color:'#9fb2c8',dmg:1,mag:1,rof:1,reload:1},
-  rara:{name:'Rara',color:'#38bdf8',dmg:1.18,mag:1.2,rof:.94,reload:.92},
+  rara:{name:'Rara',color:'#2563eb',dmg:1.18,mag:1.2,rof:.94,reload:.92},
   lendaria:{name:'Lendária',color:'#ffb020',dmg:1.42,mag:1.35,rof:.86,reload:.85},
 };
 /* rollRarity/rollAttachment leem rngNow() (não Math.random direto):
