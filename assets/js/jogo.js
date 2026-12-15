@@ -9,7 +9,8 @@ import { missionComposition, missionHpMult, waveComposition, waveHpMult,
 import { mulberry32 } from './engine/rng.js';
 import { spawnSpriteFx, stepSpriteFx } from './render/fx-sprites.js';
 import { requestHitStop, squash, HITSTOP_KILL_MS, HITSTOP_BOSS_MS, SQUASH_HIT_AMP, SQUASH_ROLL_AMP } from './engine/juice.js';
-import { zoneSplit, survivalZonesUnlocked, ELITE_HP_MULT } from './systems/zones.js';
+import { zoneSplit, survivalZonesUnlocked, ELITE_HP_MULT, revealAround } from './systems/zones.js';
+import { haptic } from './engine/haptics.js';
 /* Last Echo — JOGO (módulo): estado da partida, jogador, spawn de missão,
    sobrevivência, combate, fluxo de objetivos e HUD. O loop principal vive
    em engine/loop.js, a IA em entities/bot-ai.js, a renderização em
@@ -160,6 +161,7 @@ function spawnMission(n){
   game._runHero=game.player.hero; game._runEnded=false;
   recordHeroStat(game.heroStats, game._runHero, 'played'); persistHeroStats();
   game.extract=null; game.missionDone=false; game.spawnProt=2.2;
+  game.explored=new Set();
   // Composição por arquétipos (Frente 2, entities/archetypes.js):
   // quantos e quais bots vêm da curva de missão — arquétipos novos
   // entram um por vez e a vida escala mais suave que o linear antigo.
@@ -384,6 +386,7 @@ function makeDroppedWeapon(wk,px,py,faceAngle,rarity,attachment){
 
 /* ============ BOSS / ROLAMENTO / HABILIDADES ============ */
 function explodeAt(x,y,radius,dmg,fromPlayer,source){
+  if(game.player && Math.hypot(game.player.x-x,game.player.y-y)<520) haptic(game,'explode');
   game.flashes.push({x:x,y:y,r:radius*1.5,ttl:160,max:160,angle:0,cone:6});
   game.radiusFx.push({x:x,y:y,r:radius,ttl:420,max:420});
   spawnParts(x,y,14,'#ffb020',340,520); spawnParts(x,y,8,'#ff7a45',240,420);
@@ -556,7 +559,7 @@ function shoot(e,isPlayer){
   }
   game.flashes.push({x:e.x+Math.cos(e.angle)*26,y:e.y+Math.sin(e.angle)*26,r:w.pellets>1?130:95,ttl:55,max:55,angle:e.angle,cone:.5});
   spawnParts(e.x+Math.cos(e.angle)*24,e.y+Math.sin(e.angle)*24,1,'#ffd27a',140,180);
-  if(isPlayer){ if(game.settings.shake!==false) game.cam.shake=Math.min(game.cam.shake+w.kick,9); sfx.shot(e.weapon); alertBots(e.x,e.y,hearingRadiusFor(e)); if(e.mag===0) startReload(e); }
+  if(isPlayer){ if(game.settings.shake!==false) game.cam.shake=Math.min(game.cam.shake+w.kick,9); sfx.shot(e.weapon); haptic(game,'shot'); alertBots(e.x,e.y,hearingRadiusFor(e)); if(e.mag===0) startReload(e); }
   else if(dist(e,game.player)<560) sfx.eshot(e.x,e.y);
 }
 function playerMoving(){ return Math.hypot(inputVec().x,inputVec().y)>0.1; }
@@ -619,7 +622,7 @@ function damage(target,dmg,fromPlayer,source){
   if(target===game.player){ sfx.hurt(); document.getElementById('dmgVin').style.boxShadow='inset 0 0 120px rgba(255,30,50,.30)';
     cancelUiTimer(_dmgVinTimer); _dmgVinTimer=newUiTimer(()=>{ _dmgVinTimer=null; document.getElementById('dmgVin').style.boxShadow='inset 0 0 120px rgba(255,30,50,0)'; },130); if(game.settings.shake!==false) game.cam.shake=Math.min(game.cam.shake+4,10); }
   else { showHit(); if(fromPlayer && !target.isMinion) game.score+=5; } // clone/minion não rende nem ponto de acerto
-  if(target===game.player){ showDamageDirection(); if(game.settings.vibration!==false && navigator.vibrate){ try{ navigator.vibrate(25); }catch(e){} } }
+  if(target===game.player){ showDamageDirection(); haptic(game,'hurt'); }
   if(target.hp<=0) kill(target,fromPlayer);
 }
 function kill(t,fromPlayer){
@@ -639,6 +642,7 @@ function kill(t,fromPlayer){
      fim de área — quem manda no objetivo continua sendo o boss. Na
      Sobrevivência, a onda só limpa quando eles também caem. */
   if(fromPlayer && game.settings.shake!==false) requestHitStop(game,t.isBoss?HITSTOP_BOSS_MS:HITSTOP_KILL_MS,performance.now());
+  if(fromPlayer) haptic(game,t.isBoss?'bossKill':'kill');
   if(t.isMinion){
     spawnParts(t.x,t.y,10,t.isDecoy?'#a78bfa':'#ffb020',240,420);
     feed(t.isDecoy?'👻 Clone dissipado':'👑 Minion eliminado');
@@ -956,6 +960,7 @@ function swapWeapon(){
   syncSwapButton();
 }
 function applyPickup(p){
+  haptic(game,'pickup');
   sfx.pickup();
   spawnSpriteFx(game.spriteFx,'sparkle',game.player.x,game.player.y,{size:76,duration:440});
   if(p.kind==='medkit'){ if(game.player.hp>=game.player.maxhp) { game.floaters.push({x:p.x,y:p.y-18,txt:'VIDA CHEIA',ttl:900,color:'#8b9bb0'}); return; } game.player.hp=Math.min(game.player.maxhp,game.player.hp+40); feed('✚ Kit médico +40'); }
@@ -1115,6 +1120,24 @@ function updateBullets(dt){
       }
     }
     if(!dead){
+      // Cobertura destrutível (steel-siege): caixote tem hp e quebra,
+      // abrindo linha de tiro/movimento. Parede continua indestrutível.
+      for(let ci=game.crates.length-1;ci>=0;ci--){ const c=game.crates[ci];
+        if(bl.x>c.x&&bl.x<c.x+c.w&&bl.y>c.y&&bl.y<c.y+c.h){
+          c.hp=(c.hp==null?60:c.hp)-bl.dmg; dead=true; hitWall=true;
+          spawnParts(bl.x,bl.y,4,'#c9a86a',90,300);
+          if(c.hp<=0){ game.crates.splice(ci,1); game.solidsCache=null;
+            if(typeof buildWallGrid==='function') buildWallGrid();
+            if(typeof buildWorldCache==='function') buildWorldCache();
+            spawnParts(c.x+c.w/2,c.y+c.h/2,16,'#c9a86a',160,420);
+            spawnSpriteFx(game.spriteFx,'dust',c.x+c.w/2,c.y+c.h/2,{size:110,h:41,duration:460,alpha:.7});
+            if(bl.from==='p') game.score+=15;
+          }
+          break;
+        }
+      }
+    }
+    if(!dead){
       // Colisão com parede: projéteis rápidos (DMR/boss) testam o
       // SEGMENTO posição anterior -> atual contra as paredes (via grid
       // espacial em losBlocked) — numa queda de frame eles andam dezenas
@@ -1137,6 +1160,7 @@ function updateBullets(dt){
   }
 }
 function updateFx(dt){
+  if(game.player && !game.player.dead){ if(!game.explored) game.explored=new Set(); revealAround(game.explored,game.player.x,game.player.y); }
   /* Poças de veneno da Víbora variante: dano por tick em quem pisar
      (rolar/escudo evitam o tick, via damage()). Vida curta e teto de
      poças em bot-ai.js — sem custo relevante por frame. */

@@ -83,3 +83,28 @@ export function zoneRoleFor(roll) {
   return 'combate';
 }
 export const ELITE_HP_MULT = 1.25;
+
+/* Minimapa explorado: grade de células reveladas ao redor do jogador.
+   O minimapa só mostra geometria onde o jogador já esteve perto —
+   combina com o escuro: o mapa se preenche andando. */
+export const EXPLORE_CELL = 160;
+export const EXPLORE_RADIUS = 460;
+export function exploreKey(cx, cy) { return cx + ',' + cy; }
+export function revealAround(set, x, y, radius = EXPLORE_RADIUS) {
+  const c = EXPLORE_CELL;
+  const x0 = Math.floor((x - radius) / c), x1 = Math.floor((x + radius) / c);
+  const y0 = Math.floor((y - radius) / c), y1 = Math.floor((y + radius) / c);
+  let added = 0;
+  for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+    const px = cx * c + c / 2, py = cy * c + c / 2;
+    if (Math.hypot(px - x, py - y) <= radius + c * 0.4) {
+      const k = exploreKey(cx, cy);
+      if (!set.has(k)) { set.add(k); added++; }
+    }
+  }
+  return added;
+}
+export function isExplored(set, x, y) {
+  if (!set) return true;
+  return set.has(exploreKey(Math.floor(x / EXPLORE_CELL), Math.floor(y / EXPLORE_CELL)));
+}

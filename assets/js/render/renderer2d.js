@@ -988,6 +988,15 @@ function drawMinimap(){
   for(const z of game.shadowZones||[]) g.fillRect(X(z.x),Y(z.y),Math.max(2,z.w*sc),Math.max(2,z.h*sc));
   g.fillStyle='rgba(255,205,105,.28)';
   for(const c of game.crates) g.fillRect(X(c.x),Y(c.y),Math.max(1,c.w*sc),Math.max(1,c.h*sc));
+  // exploração: geometria só onde o jogador já esteve perto (véu no resto)
+  if(game.explored && game.explored.size){
+    const EC=160;
+    g.fillStyle='rgba(2,4,8,.88)';
+    for(let cy=0;cy*EC<game.WORLD.h;cy++) for(let cx=0;cx*EC<game.WORLD.w;cx++){
+      if(game.explored.has(cx+','+cy)) continue;
+      g.fillRect(X(cx*EC),Y(cy*EC),EC*sc+1,EC*sc+1);
+    }
+  }
   // áreas ainda bloqueadas: véu escuro + portão ciano marcado
   if(typeof game.zones!=='undefined') for(const z of game.zones){
     if(z.unlocked) continue;
