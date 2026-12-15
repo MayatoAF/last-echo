@@ -157,3 +157,20 @@ describe('bosses: telegráfia padronizada', () => {
     assert.ok(VENOM.tickDmg * (VENOM.ttlMs / VENOM.tickMs) < 40);
   });
 });
+
+import { lintTelegraphs, escapeTimeMs, ESCAPE } from '../assets/js/entities/bosses.js';
+import { GRENADE } from '../assets/js/entities/archetypes.js';
+describe('checker de telegráfia (game-dna)', () => {
+  it('nenhuma violação em boss, variante ou fase 2', () => {
+    assert.deepEqual(lintTelegraphs(), []);
+  });
+  it('quem reage e rola sai da maior área antes do impacto mais rápido', () => {
+    const fastest = Math.min(...Object.values(TELEGRAPH_MS));
+    assert.ok(escapeTimeMs(ESCAPE.biggestCircleR) < fastest,
+      'fuga em ' + Math.round(escapeTimeMs(ESCAPE.biggestCircleR)) + ' ms vs telegráfia de ' + fastest + ' ms');
+    assert.ok(escapeTimeMs(0) === ESCAPE.reactionMs);
+  });
+  it('granadeiro comum também respeita o mínimo', () => {
+    assert.ok(GRENADE.windupMs >= TELEGRAPH_MIN_MS);
+  });
+});

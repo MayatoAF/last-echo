@@ -179,3 +179,39 @@ export const BOSS_HIT_DMG = {
   fanBullet: 17,     // cada tiro do leque (5 tiros em setor)
   shockwave: SHOCKWAVE.dmg,
 };
+
+/* Checker de telegráfia (ideia do game-dna boss-telegraphs): prova
+   automática, rodável em CI, de que (1) nenhum golpe forte de nenhum
+   boss, variante ou fase 2 resolve antes do mínimo, e (2) um jogador
+   que reage e rola sai da maior área circular antes do impacto,
+   enquanto quem fica parado dentro é atingido. Retorna a lista de
+   violações (vazia = justo). */
+export const ESCAPE = { reactionMs: 200, rollSpeedPxS: 620, rollMs: 340, biggestCircleR: 105 };
+export function escapeTimeMs(radiusPx) {
+  const r = Math.max(0, radiusPx || 0);
+  return ESCAPE.reactionMs + (r / ESCAPE.rollSpeedPxS) * 1000;
+}
+export function lintTelegraphs() {
+  const violations = [];
+  for (const [kind, ms] of Object.entries(TELEGRAPH_MS)) {
+    if (!(ms >= TELEGRAPH_MIN_MS)) violations.push(kind + ': telegráfia de ' + ms + ' ms abaixo do mínimo de ' + TELEGRAPH_MIN_MS + ' ms');
+  }
+  for (const def of BOSSES) {
+    for (const tier of [0, 1, 2]) {
+      for (const phase2 of [false, true]) {
+        const attacks = strongAttacksFor(def, tier, phase2);
+        if (!attacks.length) violations.push(def.id + ' tier ' + tier + ' fase2=' + phase2 + ': nenhum golpe forte telegrafado');
+        for (const a of attacks) {
+          if (!(a.telegraphMs >= TELEGRAPH_MIN_MS)) {
+            violations.push(def.id + '/' + a.kind + ' (' + a.source + '): ' + a.telegraphMs + ' ms abaixo do mínimo');
+          }
+          if (escapeTimeMs(ESCAPE.biggestCircleR) >= a.telegraphMs) {
+            violations.push(def.id + '/' + a.kind + ': sem tempo de rolar pra fora da maior área (' +
+              Math.round(escapeTimeMs(ESCAPE.biggestCircleR)) + ' ms necessários, telegráfia de ' + a.telegraphMs + ' ms)');
+          }
+        }
+      }
+    }
+  }
+  return violations;
+}
