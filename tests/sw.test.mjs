@@ -43,7 +43,7 @@ function listGameFiles() {
    cálculo daqui: arquivos da lista ASSETS (exceto './'), ordem
    alfabética, caminho + '\0' + bytes + '\0' no hash. */
 const FINGERPRINTS = {
-  v44: '123b2e8a725cc5ec82ac84d08c2ffc0647797ac620a14b7f549a61a9a16d81ac',
+  v45: '339950b0ac9e27022dc362456527893b536863881d6e8739a6401899b0d82554',
 };
 function precacheFingerprint() {
   const h = createHash('sha256');

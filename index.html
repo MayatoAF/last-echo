@@ -235,7 +235,7 @@
   <div class="overlay hidden" id="aboutScreen" style="display:none">
     <div class="card">
       <div class="screen-head"><button class="back-btn" data-back="menu" aria-label="Voltar">←</button><div><h2>Sobre</h2><p>Last Echo — recriação para um jogador, sem PvP.</p></div></div>
-      <p class="sub" id="appVersion" style="margin:0 0 8px">Versão v44</p>
+      <p class="sub" id="appVersion" style="margin:0 0 8px">Versão v45</p>
       <p class="sub">Você só enxerga dentro do <strong>cone de tiro</strong> da sua arma — e os bots também só enxergam (e só atiram) dentro do cone das armas deles, então o cone deles entrega a posição de cada um. Trocar de arma muda o seu campo de visão: a escopeta abre um cone curto e largo, a DMR fecha num cone estreito e comprido. Limpe o mapa, pegue as armas dropadas pelos inimigos (e as das caixas de loot) e os suprimentos no chão, e chegue à extração. Ao fim de cada missão você pode <strong>salvar o progresso</strong> e retomar depois em <strong>Continuar</strong>.</p>
 
       <div class="coffee">
@@ -451,18 +451,29 @@ if('serviceWorker' in navigator){
      novo assume o controle, recarrega UMA vez para casar as versões.
      Só se já havia um controlador (update, não primeira instalação)
      e com trava em sessionStorage contra loop de reload. */
+  /* AVISO DE NOVA VERSÃO: em vez de recarregar em silêncio (podia
+     cair no meio de uma missão), mostra um aviso discreto e quem
+     decide é o jogador. Até ele tocar em Atualizar, a página segue
+     na versão carregada; o SW novo já assumiu o cache, então o
+     reload casa HTML e JS na mesma versão. */
+  function showUpdateToast(){
+    if(document.getElementById('updateToast')) return;
+    try{ if(sessionStorage.getItem('le-update-dismissed')) return; }catch(e){}
+    var d=document.createElement('div');
+    d.id='updateToast';
+    d.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));z-index:9998;display:flex;align-items:center;gap:10px;background:rgba(8,15,26,.95);border:1px solid #164e63;border-radius:14px;padding:10px 12px;font-family:Inter,system-ui,sans-serif;color:#e2e8f0;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:calc(100vw - 24px)';
+    d.innerHTML='<span style="font-size:14px;white-space:nowrap">✨ Nova versão disponível</span>'
+      +'<button id="updateNow" style="border:0;border-radius:10px;background:#22d3ee;color:#04222b;font-weight:700;font-size:14px;padding:9px 14px">Atualizar</button>'
+      +'<button id="updateLater" style="border:1px solid #334155;border-radius:10px;background:transparent;color:#cbd5e1;font-size:14px;padding:8px 12px">Depois</button>';
+    document.body.appendChild(d);
+    document.getElementById('updateNow').onclick=function(){ window.location.reload(); };
+    document.getElementById('updateLater').onclick=function(){
+      try{ sessionStorage.setItem('le-update-dismissed','1'); }catch(e){}
+      d.remove();
+    };
+  }
   if(navigator.serviceWorker.controller){
-    navigator.serviceWorker.addEventListener('controllerchange',function(){
-      try{
-        /* Trava por TEMPO, não por sessão: no máximo 1 reload a cada
-           60s. A trava antiga ('1' pra sessão inteira) impedia o
-           reload de deploys seguintes na mesma sessão/PWA aberto. */
-        var last=+sessionStorage.getItem('le-sw-reloaded')||0;
-        if(Date.now()-last<60000) return;
-        sessionStorage.setItem('le-sw-reloaded',String(Date.now()));
-      }catch(e){}
-      window.location.reload();
-    });
+    navigator.serviceWorker.addEventListener('controllerchange',showUpdateToast);
   }
   /* FIM CACHE-MISTO */
   window.addEventListener('load',function(){
@@ -473,7 +484,15 @@ if('serviceWorker' in navigator){
       /* Força a checagem de atualização do sw.js a cada carga — sem
          isso o navegador só checaria 1x a cada 24h e um deploy novo
          poderia demorar um dia para chegar. */
-      if(reg && reg.update) reg.update();
+      if(reg && reg.update){
+        reg.update();
+        /* PWA aberto por horas também descobre deploy novo: checa a
+           cada 30 min e ao voltar pra aba. */
+        setInterval(function(){ reg.update(); },30*60*1000);
+        document.addEventListener('visibilitychange',function(){
+          if(!document.hidden) reg.update();
+        });
+      }
     }).catch(function(){ /* sem SW: jogo segue normal, sem offline */ });
   });
 }
