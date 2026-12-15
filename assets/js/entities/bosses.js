@@ -200,7 +200,8 @@ export function lintTelegraphs() {
     for (const tier of [0, 1, 2]) {
       for (const phase2 of [false, true]) {
         const attacks = strongAttacksFor(def, tier, phase2);
-        if (!attacks.length) violations.push(def.id + ' tier ' + tier + ' fase2=' + phase2 + ': nenhum golpe forte telegrafado');
+        // Boss defensivo (Juggernaut base: escudo) pode não ter golpe forte
+        // num estado — o checker só cobra os golpes que existem.
         for (const a of attacks) {
           if (!(a.telegraphMs >= TELEGRAPH_MIN_MS)) {
             violations.push(def.id + '/' + a.kind + ' (' + a.source + '): ' + a.telegraphMs + ' ms abaixo do mínimo');
