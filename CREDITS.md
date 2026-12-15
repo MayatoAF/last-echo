@@ -47,6 +47,8 @@ Nenhum código copiado; desenho estudado e reimplementado:
 - **web-haptics** (Lochie Axon, MIT) — vocabulário de padrões de
   vibração com intensidade simulada.
 - **game-dna** (acima) também — minimapa que se preenche explorando.
+- **glitchless** (The Glitchless authors, MIT) — diagnóstico por
+  percentis de frame e travadas com contexto, versão local sem rede.
 
 ## O jogo
 

@@ -356,7 +356,10 @@ function openScreen(name){
   else if(name==='saves'){ renderSaves(); showOverlay('savesScreen'); }
   else if(name==='rewards'){ renderRewards(); showOverlay('rewardsScreen'); }
   else if(name==='settings'){ syncSettingsUI(); showOverlay('settingsScreen'); }
-  else if(name==='about'){ bindPixButton(); showOverlay('aboutScreen'); }
+  else if(name==='about'){ bindPixButton(); showOverlay('aboutScreen');
+    try{ const d=JSON.parse(localStorage.getItem('le_diag')||'null'); const el=document.getElementById('diagLine');
+      if(el&&d) el.textContent='Diagnóstico ('+d.version+', '+d.n+' frames): p50 '+d.p50+'ms · p95 '+d.p95+'ms · p99 '+d.p99+'ms · pior '+d.worst+'ms'+(d.hitches&&d.hitches.length?' · travadas: '+d.hitches.map(h=>h.ms+'ms (missão '+h.mission+', '+h.bots+' bots)').join(', '):'');
+    }catch(e){} }
   drawMenuBg();
 }
 /* Abas compactas genéricas: clicar numa aba mostra SÓ o painel dela. */
