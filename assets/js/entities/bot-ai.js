@@ -654,7 +654,7 @@ function botUpdate(b,dt){
           blastR:GRENADE.blastR,dmg:Math.round(GRENADE.dmg*D.eDmg),enemyGrenade:true});
         if(dist(b,game.player)<620) beep(520,.09,.12);
       }
-    } else if(grenadierCanThrow({archetype:b.archetype,sees:sees,dist:dist(b,game.player),
+    } else if(grenadierCanThrow({archetype:b.archetype,sees:sees,suspicion:b.suspicion||0,engaged:b.state==='engage',dist:dist(b,game.player),
         cdMs:b.grenadeCd,windupMs:b.grenadeWindupT,stunned:b.stunT>0,dead:b.dead,
         playerDead:!game.player||game.player.dead,
         othersWindingUp:game.bots.filter(o=>o!==b&&!o.dead&&o.grenadeWindupT>0).length})){

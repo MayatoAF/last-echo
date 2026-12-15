@@ -117,12 +117,15 @@ export const GRENADE = {
   maxDist: 500, // dentro do cone do fuzil dele (500): só lança vendo
   cancelCdMs: 2200,    // preparação cancelada (EMP/camuflagem): espera curta
 };
-/* Decisão pura de lançar. ctx: {archetype, sees, dist, cdMs,
-   windupMs, stunned, dead, playerDead, othersWindingUp}. */
+/* Decisão pura de lançar. ctx: {archetype, sees, suspicion, engaged,
+   dist, cdMs, windupMs, stunned, dead, playerDead, othersWindingUp}.
+   Medidor de suspeita (v31): contato visual novo só vira granada com
+   o medidor cheio; engage por som/rádio não passa pelo medidor. */
 export function grenadierCanThrow(ctx) {
   if (!ctx || ctx.archetype !== 'granadeiro') return false;
   if (ctx.dead || ctx.stunned || ctx.playerDead) return false;
   if (!ctx.sees) return false;               // só vendo o jogador
+  if (!ctx.engaged && (ctx.suspicion || 0) < 1) return false; // espera o medidor encher
   if (ctx.windupMs > 0 || ctx.cdMs > 0) return false;
   if (ctx.othersWindingUp > 0) return false; // um bombardeio por vez
   return ctx.dist >= GRENADE.minDist && ctx.dist <= GRENADE.maxDist;

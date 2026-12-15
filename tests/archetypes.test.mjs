@@ -212,7 +212,7 @@ describe('sobrevivência: ondas usam a mesma composição', () => {
 
 describe('granadeiro: telegráfia e cooldown', () => {
   const base = {
-    archetype: 'granadeiro', sees: true, dist: 380, cdMs: 0,
+    archetype: 'granadeiro', sees: true, suspicion: 1, engaged: true, dist: 380, cdMs: 0,
     windupMs: 0, stunned: false, dead: false, playerDead: false, othersWindingUp: 0,
   };
   it('lança vendo o jogador a distância média, fora de cooldown', () => {
@@ -325,5 +325,16 @@ describe('medidor de suspeita', () => {
   it('badge a 35% e decaimento some em até 2 s', () => {
     assert.equal(SUSPICION_BADGE_AT, 0.35);
     assert.ok(1 / SUSPICION_DECAY_PER_SEC <= 2);
+  });
+});
+
+describe('granadeiro espera o medidor de suspeita', () => {
+  const base = { archetype: 'granadeiro', sees: true, dist: 350, cdMs: 0, windupMs: 0, stunned: false, dead: false, playerDead: false, othersWindingUp: 0 };
+  it('suspeita parcial não lança, cheia lança', () => {
+    assert.equal(grenadierCanThrow({ ...base, suspicion: 0.64, engaged: false }), false);
+    assert.equal(grenadierCanThrow({ ...base, suspicion: 1, engaged: false }), true);
+  });
+  it('engage por som/rádio lança sem medidor', () => {
+    assert.equal(grenadierCanThrow({ ...base, suspicion: 0, engaged: true }), true);
   });
 });
