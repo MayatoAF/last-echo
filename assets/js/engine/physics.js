@@ -20,6 +20,11 @@ const GRID_CELL=100;
 let wallGrid=null, wallGridCols=0, wallGridRows=0;
 const _gridSeen=[]; let _gridStamp=0;
 const _gridOut=[]; // array de trabalho reutilizado (não aninhar consultas)
+/* Invalida o grid: chamado no início do genMap, quando walls/crates
+   são zerados — sem isso, consultas durante a geração usam índices
+   do mapa anterior sobre a lista nova e empurram undefined
+   (TypeError intermitente na transição entre missões). */
+function clearWallGrid(){ wallGrid=null; game.solidsCache=null; }
 function buildWallGrid(){
   game.solidsCache=null;
   const all=solids();
@@ -48,7 +53,7 @@ function solidsInRect(x0,y0,x1,y1,out){
   const gy0=clamp(Math.floor(Math.min(y0,y1)/GRID_CELL),0,wallGridRows-1), gy1=clamp(Math.floor(Math.max(y0,y1)/GRID_CELL),0,wallGridRows-1);
   for(let gy=gy0;gy<=gy1;gy++) for(let gx=gx0;gx<=gx1;gx++){
     const arr=wallGrid.get(gy*wallGridCols+gx); if(!arr) continue;
-    for(const i of arr){ if(_gridSeen[i]!==_gridStamp){ _gridSeen[i]=_gridStamp; out.push(all[i]); } }
+    for(const i of arr){ if(_gridSeen[i]!==_gridStamp){ _gridSeen[i]=_gridStamp; if(all[i]) out.push(all[i]); } }
   }
   return out;
 }
@@ -231,5 +236,5 @@ function dynNear(map,x,y,rad,out){
   }
   return out;
 }
-export { solids, buildWallGrid, solidsInRect, solidAt, collide, moveWithCollision, losBlocked, losBlockedFull, visibilityPolygon, steamBlocksSegment, segRect, segSeg, GRID_CELL, dynBuild, dynNear, dynBots, dynProps, _dynOut };
-Object.assign(globalThis,{solids,buildWallGrid,solidAt,collide,moveWithCollision,losBlocked,losBlockedFull,visibilityPolygon,steamBlocksSegment,dynBuild,dynNear,dynBots,dynProps,_dynOut});
+export { solids, buildWallGrid, clearWallGrid, solidsInRect, solidAt, collide, moveWithCollision, losBlocked, losBlockedFull, visibilityPolygon, steamBlocksSegment, segRect, segSeg, GRID_CELL, dynBuild, dynNear, dynBots, dynProps, _dynOut };
+Object.assign(globalThis,{solids,buildWallGrid,clearWallGrid,solidAt,collide,moveWithCollision,losBlocked,losBlockedFull,visibilityPolygon,steamBlocksSegment,dynBuild,dynNear,dynBots,dynProps,_dynOut});

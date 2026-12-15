@@ -309,6 +309,7 @@ function zoneUnlockedCount(){ return (game.zones||[]).filter(z=>z.unlocked).leng
 
 function genMap(themeId, seedStr){
   game.solidsCache=null;
+  if(typeof clearWallGrid==='function') clearWallGrid();
   // Seed opcional (Contrato Diário): instala um gerador determinístico
   // (mulberry32 a partir do hash da data) SÓ durante esta geração,
   // dentro de try/finally — o resto do jogo continua aleatório como
