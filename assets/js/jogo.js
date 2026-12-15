@@ -7,6 +7,7 @@ import { stepHearingRadius, operadorCdAfterKill, flechaRollFinishesReload, mural
 import { missionComposition, missionHpMult, waveComposition, waveHpMult,
   reinforceComposition, DAILY_COMPOSITION_MISSION } from './entities/archetypes.js';
 import { mulberry32 } from './engine/rng.js';
+import { spawnSpriteFx, stepSpriteFx } from './render/fx-sprites.js';
 import { zoneSplit, survivalZonesUnlocked } from './systems/zones.js';
 /* Last Echo — JOGO (módulo): estado da partida, jogador, spawn de missão,
    sobrevivência, combate, fluxo de objetivos e HUD. O loop principal vive
@@ -20,7 +21,7 @@ import { zoneSplit, survivalZonesUnlocked } from './systems/zones.js';
 game.WORLD={w:2600,h:1900};
 game.state='menu'; // menu | play | pause | over
 game.walls=[]; game.crates=[]; game.decals=[];
-game.player=null; game.bots=[]; game.bullets=[]; game.parts=[]; game.pickups=[]; game.flashes=[]; game.floaters=[]; game.tracers=[]; // rastros de tiro: linha curta e rápida atrás da bala, ~70ms
+game.player=null; game.bots=[]; game.bullets=[]; game.parts=[]; game.pickups=[]; game.flashes=[]; game.floaters=[]; game.tracers=[]; game.spriteFx=[]; // efeitos pixel animados (fx-sprites.js) // rastros de tiro: linha curta e rápida atrás da bala, ~70ms
 game.cam={x:0,y:0,shake:0};
 game.mission=1; game.totalKills=0; game.score=0; game.extract=null; game.missionDone=false;
 game.spawnProt=0;
@@ -148,7 +149,7 @@ function spawnMission(n){
   else { game.missionType=missionTypeFor(n); game.activeModifier=modifierForMission(n); }
   game.player=null; game.player=makePlayer(); // null antes: getEffWeapon não pode ler a raridade da missão anterior
   if(hasModifier('novest')) game.player.armor=0;
-  game.turret=null; game.bots=[]; if(typeof resetSquadAI==='function') resetSquadAI(); for(const ob of game.bullets) releaseBullet(ob); game.bullets=[]; for(const op of game.parts) releasePart(op); game.parts=[]; game.tracers=[]; game.pickups=[]; game.flashes=[]; game.floaters=[]; game.grenades=[]; game.bossRef=null; game.bossPools=[]; game.missionPhase='clear'; game.footstepRipples=[]; for(const s of game.afterimages) s.ttl=0;
+  game.turret=null; game.bots=[]; if(typeof resetSquadAI==='function') resetSquadAI(); for(const ob of game.bullets) releaseBullet(ob); game.bullets=[]; for(const op of game.parts) releasePart(op); game.parts=[]; game.tracers=[]; game.pickups=[]; game.flashes=[]; game.floaters=[]; game.spriteFx=[]; game.grenades=[]; game.bossRef=null; game.bossPools=[]; game.missionPhase='clear'; game.footstepRipples=[]; for(const s of game.afterimages) s.ttl=0;
   game.hostage=null; game.defendPoint=null; game.defendTimer=0; game.defendReinforceT=0; game.collectItems=[]; game.collectTotal=0; game.collectGot=0; game.survivalBetweenT=0;
   const bh=document.getElementById('bossHud'); if(bh) bh.classList.remove('on');
   resetMissionStats(); game.recentUnlocks=[]; // estatísticas e conquistas DESTA missão/onda começam do zero
@@ -371,6 +372,10 @@ function explodeAt(x,y,radius,dmg,fromPlayer,source){
   game.flashes.push({x:x,y:y,r:radius*1.5,ttl:160,max:160,angle:0,cone:6});
   game.radiusFx.push({x:x,y:y,r:radius,ttl:420,max:420});
   spawnParts(x,y,14,'#ffb020',340,520); spawnParts(x,y,8,'#ff7a45',240,420);
+  // Efeito pixel (Pixelbolt): bola de fogo no tamanho do raio de dano
+  // + fumaça escura que fica depois — leitura de cima, sem cobrir o cone.
+  spawnSpriteFx(game.spriteFx,'explosion',x,y,{size:radius*2.2,duration:620});
+  spawnSpriteFx(game.spriteFx,'smoke',x,y,{size:radius*1.7,duration:950,delay:280,alpha:.55});
   if(game.settings.shake!==false) game.cam.shake=Math.min(game.cam.shake+7,12);
   sfx.explosion(radius>100,x,y);
   if(fromPlayer){ for(const b of game.bots){ if(!b.dead && Math.hypot(b.x-x,b.y-y)<radius+b.r) damage(b,dmg,true,source); } }
@@ -406,6 +411,7 @@ function doRoll(){
   // Rolamento faz barulho (um pouco mais que o passo; Furtivo, menos)
   alertBots(game.player.x,game.player.y,Math.round(stepHearingRadius(game.player.hero,false)*1.5));
   sfx.pickup(); spawnParts(game.player.x,game.player.y,8,'#22d3ee',140,260);
+  spawnSpriteFx(game.spriteFx,'dust',game.player.x,game.player.y,{size:88,h:33,duration:430,alpha:.8,rot:Math.atan2(game.player.rollDirY,game.player.rollDirX)});
 }
 function useAbility(){
   if(!game.player||game.player.dead||game.state!=='play') return;
@@ -911,6 +917,7 @@ function swapWeapon(){
 }
 function applyPickup(p){
   sfx.pickup();
+  spawnSpriteFx(game.spriteFx,'sparkle',game.player.x,game.player.y,{size:76,duration:440});
   if(p.kind==='medkit'){ if(game.player.hp>=game.player.maxhp) { game.floaters.push({x:p.x,y:p.y-18,txt:'VIDA CHEIA',ttl:900,color:'#8b9bb0'}); return; } game.player.hp=Math.min(game.player.maxhp,game.player.hp+40); feed('✚ Kit médico +40'); }
   else if(p.kind==='armor'){ if(hasModifier('novest')){ game.score+=50; game.floaters.push({x:p.x,y:p.y-18,txt:'🚫 SEM COLETE · +50',ttl:900,color:'#ffd27a'}); feed('🚫 Modificador Sem Colete: kit virou +50 pontos'); } else { game.player.armor=Math.min(100,game.player.armor+50); feed('🛡 Colete +50'); } }
   else if(p.kind==='ammo'){ if(game.player.reserve!==Infinity) game.player.reserve+=Math.round(getEffWeapon(game.player.weapon).mag*1.5); else game.player.mag=getEffWeapon(game.player.weapon).mag; feed('🎒 Munição recarregada'); }
@@ -1105,6 +1112,7 @@ function updateFx(dt){
   for(let i=game.tracers.length-1;i>=0;i--){ const t=game.tracers[i]; t.x+=t.vx*dt; t.y+=t.vy*dt; t.ttl-=dt*1000; if(t.ttl<=0) swapPop(game.tracers,i); }
   for(let i=game.parts.length-1;i>=0;i--){ const p=game.parts[i]; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vx*=.92; p.vy*=.92; p.ttl-=dt*1000; if(p.ttl<=0){ swapPop(game.parts,i); releasePart(p); } }
   for(let i=game.flashes.length-1;i>=0;i--){ game.flashes[i].ttl-=dt*1000; if(game.flashes[i].ttl<=0) swapPop(game.flashes,i); }
+  stepSpriteFx(game.spriteFx, dt*1000);
   for(let i=game.floaters.length-1;i>=0;i--){ game.floaters[i].ttl-=dt*1000; game.floaters[i].y-=22*dt; if(game.floaters[i].ttl<=0) swapPop(game.floaters,i); }
   for(const p of game.pickups){ p.bob+=dt*3; if(p.lockT>0) p.lockT-=dt*1000; }
   for(let i=game.grenades.length-1;i>=0;i--){ const g=game.grenades[i];

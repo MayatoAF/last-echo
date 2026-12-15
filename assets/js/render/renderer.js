@@ -11,6 +11,7 @@ import { visibilityPolygon } from '../engine/physics.js';
    aqui a falha vira rejeição tratável e o fallback 2D assume. */
 import { loadPixi } from './pixi-loader.js';
 import * as Renderer2D from './renderer2d.js';
+import { FX_SHEETS, fxFrameIndex, fxFrameRect } from './fx-sprites.js';
 let PIXI=null; // namespace do Pixi, preenchido em ensurePixi()
 
 /* ============ FALLBACK CANVAS 2D ============
@@ -428,13 +429,13 @@ let darkSpr=null, darkRT=null, darkScene=null, darkBgG=null;
 let ripplesG=null, lootLayer=null, propsLayer=null, extractC=null, pickupsLayer=null;
 let defendC=null, collectLayer=null, hostageC=null, lockedC=null, gatesG=null, botsLayer=null, turretG=null;
 let playerC=null, targetG=null, grenadeG=null, bulletG=null, tracerG=null;
-let radiusG=null, partG=null, floaterLayer=null, steamLayer=null, reticleG=null;
+let radiusG=null, partG=null, floaterLayer=null, steamLayer=null, reticleG=null, fxLayer=null;
 let laserG=null, tintSpr=null, visorGlowSpr=null, visorDotSpr=null;
 const darkErasePool=[], darkConePool=[], darkMaskPool=[];
 let tintMaskG=null;
 const _visPtsPool=[]; for(let i=0;i<48;i++) _visPtsPool.push([]);
 const _playerConePts=[]; // dedicado: o tint reutiliza no mesmo frame
-const lootPool=[], propsPool=[], pickupsPool=[], collectPool=[], floaterPool=[], steamPool=[];
+const lootPool=[], propsPool=[], pickupsPool=[], collectPool=[], floaterPool=[], steamPool=[], fxPool=[];
 const afterPool=[];
 const botPool=new Map(), botPoolList=[];
 
@@ -464,6 +465,7 @@ function createScene(){
   tracerG=new PIXI.Graphics(); worldLayer.addChild(tracerG);
   radiusG=new PIXI.Graphics(); worldLayer.addChild(radiusG);
   partG=new PIXI.Graphics(); worldLayer.addChild(partG);
+  fxLayer=new PIXI.Container(); worldLayer.addChild(fxLayer); // efeitos pixel animados
   floaterLayer=new PIXI.Container(); worldLayer.addChild(floaterLayer);
   steamLayer=new PIXI.Container(); worldLayer.addChild(steamLayer);
   reticleG=new PIXI.Graphics(); worldLayer.addChild(reticleG);
@@ -665,6 +667,7 @@ function draw(){
   updateTracers();
   updateRadiusFx();
   updateParts();
+  updateSpriteFx();
   updateFloaters();
   updateSteam();
   drawDarkness(shx,shy);
@@ -941,6 +944,40 @@ function updateParts(){
     g.fill({color:hexToNum(p.color),alpha:clamp(p.ttl/p.max,0,1)});
     g.rect(p.x-p.size/2,p.y-p.size/2,p.size,p.size); g.fill();
   }
+}
+/* Efeitos pixel animados (Pixelbolt, fx-sprites.js): cada folha é
+   fatiada UMA vez em texturas por frame; por frame só troca a textura
+   do sprite do pool. Se a imagem ainda não carregou ou falhou, o
+   efeito não desenha — partículas/anéus de sempre seguem valendo. */
+const fxTexCache={};
+function fxTextures(kind){
+  if(fxTexCache[kind]) return fxTexCache[kind];
+  const sheet=FX_SHEETS[kind]; if(!sheet) return null;
+  const entry={ready:false,frames:[]}; fxTexCache[kind]=entry;
+  const img=new Image();
+  img.onload=()=>{ try{
+    for(let i=0;i<sheet.frames;i++){ const r=fxFrameRect(sheet,i);
+      const c=document.createElement('canvas'); c.width=r.w; c.height=r.h;
+      c.getContext('2d').drawImage(img,r.x,r.y,r.w,r.h,0,0,r.w,r.h);
+      entry.frames.push(PIXI.Texture.from(c)); }
+    entry.ready=true;
+  }catch(e){ console.warn('[fx] folha '+kind+' falhou',e); } };
+  img.src=sheet.src;
+  return entry;
+}
+function makeFxItem(){ const spr=new PIXI.Sprite(PIXI.Texture.EMPTY); spr.anchor.set(.5); spr.visible=false; fxLayer.addChild(spr); return spr; }
+function updateSpriteFx(){
+  let i=0;
+  for(const fx of (game.spriteFx||[])){
+    if(fx.delay>0 || !inView(fx.x,fx.y)) continue;
+    const entry=fxTextures(fx.kind); if(!entry || !entry.ready) continue;
+    const spr=poolGet(fxPool,i++,makeFxItem);
+    const sheet=FX_SHEETS[fx.kind];
+    spr.texture=entry.frames[fxFrameIndex(fx.max-fx.ttl,fx.max,sheet.frames)];
+    spr.visible=true; spr.position.set(fx.x,fx.y); spr.rotation=fx.rot||0;
+    spr.width=fx.size; spr.height=fx.h||fx.size; spr.alpha=fx.alpha;
+  }
+  poolHideFrom(fxPool,i);
 }
 function updateFloaters(){
   let i=0;

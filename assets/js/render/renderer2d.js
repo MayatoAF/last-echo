@@ -5,6 +5,7 @@
    em meia resolução. */
 import { game } from '../store.js';
 import { visibilityPolygon } from '../engine/physics.js';
+import { FX_SHEETS, fxFrameIndex, fxFrameRect } from './fx-sprites.js';
 
 /* ============ CACHE DO CENÁRIO ESTÁTICO (performance) ============
    Chão, detalhes de piso, decalques, grade, paredes e coberturas NÃO
@@ -16,6 +17,7 @@ import { visibilityPolygon } from '../engine/physics.js';
    fracos fora do cone, desenhados DEPOIS da escuridão) tem cache
    próprio, transparente e em meia resolução (são só retângulos). */
 let worldCache=null, worldCacheCtx=null, memoryCache=null, memoryCacheCtx=null;
+const fxImgCache={}; // folhas de efeito pixel já pedidas (fx-sprites.js)
 const MEMORY_SCALE=0.5;
 function buildWorldCache(){
   const th=mapTheme();
@@ -339,6 +341,21 @@ function draw(){
   }
   // partículas
   for(const p of game.parts){ game.ctx.globalAlpha=clamp(p.ttl/p.max,0,1); game.ctx.fillStyle=p.color; game.ctx.fillRect(p.x-p.size/2,p.y-p.size/2,p.size,p.size); }
+  game.ctx.globalAlpha=1;
+  // efeitos pixel animados (Pixelbolt): mesma folha do Pixi; imagem
+  // ainda carregando ou falhada = não desenha, sem quebrar o frame.
+  for(const fx of (game.spriteFx||[])){
+    if(fx.delay>0) continue;
+    const sheet=FX_SHEETS[fx.kind]; if(!sheet) continue;
+    let img=fxImgCache[fx.kind];
+    if(!img){ img=new Image(); img.src=sheet.src; fxImgCache[fx.kind]=img; }
+    if(!img.complete || !img.naturalWidth) continue;
+    const r=fxFrameRect(sheet, fxFrameIndex(fx.max-fx.ttl,fx.max,sheet.frames));
+    game.ctx.save(); game.ctx.translate(fx.x,fx.y); if(fx.rot) game.ctx.rotate(fx.rot);
+    game.ctx.globalAlpha=fx.alpha;
+    game.ctx.drawImage(img,r.x,r.y,r.w,r.h,-fx.size/2,-(fx.h||fx.size)/2,fx.size,fx.h||fx.size);
+    game.ctx.restore();
+  }
   game.ctx.globalAlpha=1;
   for(const f of game.floaters){ game.ctx.globalAlpha=clamp(f.ttl/900,0,1); game.ctx.fillStyle=f.color; game.ctx.font='700 13px Inter'; game.ctx.textAlign='center'; game.ctx.fillText(f.txt,f.x,f.y); }
   game.ctx.globalAlpha=1;

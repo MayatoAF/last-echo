@@ -6,7 +6,7 @@
    `npm run bump` (sobe CACHE_VERSION + fingerprint) e `npm test`
    antes do push — a trava em tests/sw.test.mjs falha se esquecer,
    senão o SW serve cache velho ("não mudou nada"). >>> */
-const CACHE_VERSION = 'v37'; // <<< mudou arquivo do jogo? npm run bump (ver cabeçalho)
+const CACHE_VERSION = 'v38'; // <<< mudou arquivo do jogo? npm run bump (ver cabeçalho)
 const CACHE_NAME = 'last-echo-' + CACHE_VERSION;
 const ASSETS = [
   './',
@@ -53,6 +53,7 @@ const ASSETS = [
   './assets/js/render/pixi-loader.js',
   './assets/js/render/renderer.js',
   './assets/js/render/renderer2d.js',
+  './assets/js/render/fx-sprites.js',
   './assets/js/systems/save.js',
   './assets/js/systems/hero-rules.js',
   './assets/js/systems/zones.js',
