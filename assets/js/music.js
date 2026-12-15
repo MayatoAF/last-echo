@@ -8,6 +8,7 @@
 import { game } from './store.js';
 import { audio, masterOut, getNoiseBuf } from './audio.js';
 import { dbgWarn } from './systems/save.js';
+import { buildWalzerSong } from './music-songs.js';
 
 /* ============ LÓGICA PURA (testável) ============ */
 /* Temas: raiz MIDI, andamento, progressão (raiz do acorde em semitons
@@ -51,6 +52,16 @@ export const LAYER_GAINS = {
   boss:    { base: 0.55, combat: 0.8, boss: 1 },
   extract: { base: 1,    combat: 0, boss: 0 },
 };
+/* Intensidade do Walzer por camada: menu/explore só base+arp leve,
+   combat entra bateria+lead, boss quase tudo, extract respiro. */
+export const LAYER_INTENSITY = {
+  off: 0, menu: 0.1, explore: 0.28, extract: 0.32, combat: 0.65, boss: 0.95,
+};
+export function musicIntensityFor(layer, phase2){
+  const v = LAYER_INTENSITY[layer];
+  if(typeof v !== 'number') return 0;
+  return layer === 'boss' && phase2 ? 1 : v;
+}
 export function musicVolumeFromSettings(settings){
   const v = settings && typeof settings.musicVolume === 'number' ? settings.musicVolume : 0.6;
   return Math.min(1, Math.max(0, v));
@@ -202,31 +213,121 @@ function startScheduler(){
   M.timer = setInterval(tick, 90);
   tick();
 }
-export function musicStart(themeId){
-  if(themeId && MUSIC_THEMES[themeId]) M.themeId = themeId;
-  M.on = true; M.paused = false; M.step = 0; M.bar = 0; M.nextTime = 0; M.lastCombatAt = 0;
+
+/* ============ MOTOR WALZER (principal) ============
+   Trilha tocada pelo motor Walzer (WASM em AudioWorklet, vendor
+   local em assets/vendor/walzer — offline, samples locais). A
+   camada do jogo vira intensidade (LAYER_INTENSITY). Se qualquer
+   etapa falhar (import, worklet, WASM, sample), cai para a trilha
+   procedural acima sem quebrar o jogo — importante no celular. */
+const W = { player: null, mod: null, gain: null, ready: false, loading: null,
+            failed: false, themeId: null, poll: null, intensity: 0 };
+function walzerBase(){ return new URL('../vendor/walzer/', import.meta.url).href; }
+function currentIntensity(){
+  const snap = snapshot();
+  M.layer = musicLayerFor(snap); M.phase2 = snap.phase2;
+  return musicIntensityFor(M.layer, M.phase2);
+}
+function walzerPoll(){
+  if(!W.ready || !M.on || M.paused) return;
+  const v = currentIntensity();
+  if(Math.abs(v - W.intensity) > 0.001){
+    W.intensity = v;
+    try{ W.player.setIntensity(v); }catch(e){ dbgWarn('music: setIntensity', e); }
+  }
+}
+function startWalzerPoll(){
+  if(W.poll) return;
+  W.poll = setInterval(walzerPoll, 250); walzerPoll();
+}
+function proceduralStart(){
   const ac = ensureGraph(); if(ac) applyLayerGains(0.8);
   startScheduler();
 }
+async function tryWalzer(){
+  if(W.failed){ proceduralStart(); return; }
+  if(W.ready && W.player){
+    try{
+      if(W.themeId !== M.themeId){
+        W.themeId = M.themeId;
+        await W.player.update(buildWalzerSong(W.mod, M.themeId));
+      }
+      W.intensity = currentIntensity();
+      W.player.setIntensity(W.intensity);
+      if(!M.paused) await W.player.resume();
+      startWalzerPoll();
+      return;
+    }catch(e){ dbgWarn('music: walzer update falhou, fallback procedural', e); walzerFail(); return; }
+  }
+  if(W.loading) return; /* ao terminar, relê M.themeId/M.on atuais */
+  W.loading = (async () => {
+    const ac = audio(); if(!ac) throw new Error('sem AudioContext');
+    M.ac = ac;
+    const mod = await import('../vendor/walzer/index.js');
+    W.mod = mod;
+    if(!W.gain){
+      W.gain = ac.createGain();
+      W.gain.gain.value = musicVolumeFromSettings(game.settings) * 0.55;
+      W.gain.connect(masterOut(ac));
+    }
+    const base = walzerBase();
+    const player = new mod.Player({
+      base, audio: base + 'audio/', cache: false,
+      context: ac, output: W.gain, intensity: currentIntensity(),
+    });
+    W.player = player; W.themeId = M.themeId;
+    await player.load(buildWalzerSong(mod, M.themeId));
+    if(player.missing && player.missing.length)
+      throw new Error('samples faltando: ' + player.missing.join(','));
+    if(player.warnings && player.warnings.length)
+      dbgWarn('music: walzer warnings', player.warnings);
+    W.ready = true;
+    if(M.on && !M.paused){
+      /* tema pode ter trocado durante o load */
+      if(W.themeId !== M.themeId){ W.themeId = M.themeId; await player.update(buildWalzerSong(mod, M.themeId)); }
+      W.intensity = currentIntensity(); player.setIntensity(W.intensity);
+      await player.play();
+      startWalzerPoll();
+    }
+  })();
+  try{
+    await Promise.race([W.loading, new Promise((_, rej) =>
+      setTimeout(() => rej(new Error('walzer load timeout')), 10000))]);
+  }catch(e){
+    dbgWarn('music: walzer falhou, fallback procedural', e);
+    walzerFail();
+  }finally{ W.loading = null; }
+}
+function walzerFail(){
+  W.failed = true; W.ready = false;
+  if(W.poll){ clearInterval(W.poll); W.poll = null; }
+  if(W.player){ try{ W.player.dispose(); }catch(e){} W.player = null; }
+  if(M.on && !M.paused) proceduralStart();
+}
+
+export function musicStart(themeId){
+  if(themeId && MUSIC_THEMES[themeId]) M.themeId = themeId;
+  M.on = true; M.paused = false; M.step = 0; M.bar = 0; M.nextTime = 0; M.lastCombatAt = 0;
+  tryWalzer();
+}
 export function musicMenu(){
-  /* Som desligado ou volume zerado: menu fica silencioso de verdade
-     (e qualquer trilha anterior para, sem vazar camada). */
   if((game.settings && game.settings.sound === false) || musicVolumeFromSettings(game.settings) <= 0){ musicStop(); return; }
-  M.themeId = 'rua'; /* base synthwave bem discreta no menu */
+  M.themeId = 'rua';
   M.on = true; M.paused = false; M.nextTime = 0;
-  if(ensureGraph()) applyLayerGains(1.6);
-  startScheduler();
+  tryWalzer();
 }
 export function musicStop(){
   M.on = false; M.layer = 'off';
   if(M.timer){ clearInterval(M.timer); M.timer = null; }
+  if(W.poll){ clearInterval(W.poll); W.poll = null; }
+  if(W.ready && W.player){ try{ W.player.pause(); }catch(e){} }
   applyLayerGains(0.5);
 }
 export function musicPause(){
   if(!M.on) return;
   M.paused = true;
   if(M.timer){ clearInterval(M.timer); M.timer = null; }
-  /* Congela: ganhos descem rápido; notas já agendadas (≤0,28s) morrem. */
+  if(W.ready && W.player){ try{ W.player.pause(); }catch(e){} }
   if(M.ac && M.gains){
     const t = M.ac.currentTime;
     for(const k of ['base','combat','boss']){
@@ -237,11 +338,17 @@ export function musicPause(){
 }
 export function musicResume(){
   if(!M.on) return;
-  M.paused = false; M.nextTime = 0; /* retoma do agora, sem atropelar */
-  applyLayerGains(0.9);
-  startScheduler();
+  M.paused = false; M.nextTime = 0;
+  if(W.ready && W.player){
+    try{ W.player.resume(); startWalzerPoll(); }catch(e){ walzerFail(); }
+  } else if(W.failed){ applyLayerGains(0.9); startScheduler(); }
+  else tryWalzer();
 }
 export function musicSetVolume(){
+  if(W.gain){
+    try{ W.gain.gain.setTargetAtTime(musicVolumeFromSettings(game.settings) * 0.55,
+      (W.gain.context || {}).currentTime || 0, 0.05); }catch(e){}
+  }
   if(M.master && M.ac){
     const t = M.ac.currentTime;
     try{ M.master.gain.setTargetAtTime(musicVolumeFromSettings(game.settings) * 0.42, t, 0.05); }catch(e){}
@@ -251,6 +358,7 @@ export function musicSetVolume(){
 /* Estado para probe/diagnóstico (sem expor nós). */
 export function musicDebugState(){
   return { on: M.on, paused: M.paused, theme: M.themeId, layer: M.layer, phase2: M.phase2,
+           engine: W.ready ? 'walzer' : (W.failed ? 'procedural' : 'loading'), intensity: W.intensity,
            step: M.step, bar: M.bar, nodes: M.nodes,
            gains: M.gains ? { base: M.gains.base.gain.value, combat: M.gains.combat.gain.value, boss: M.gains.boss.gain.value } : null,
            master: M.master ? M.master.gain.value : null,
