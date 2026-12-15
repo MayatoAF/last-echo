@@ -6,6 +6,7 @@ import { game } from '../store.js';
 import { createBrain, tuningFor, queueReport, deliverReports, ageBrain,
   clusterSquads, assignSquad, observePlayer, adaptations, idealDistance, roleForBot } from './squad-ai.js';
 import { ARCHETYPES, archetypeOf, BOT_SPEED_CAP, GRENADE, grenadierCanThrow, suspicionFillSeconds, SUSPICION_DECAY_PER_SEC } from './archetypes.js';
+import { buildFlowField, sampleFlow, FLOW_CELL, FLOW_REBUILD_MS } from './flow-field.js';
 import { bossEncounterFor, bossHpFor, shouldEnterPhase2, TELEGRAPH_MS,
   summonCountFor, summonCapFor, SHOCKWAVE, inShockwaveBand, VENOM, BOSS_HIT_DMG } from './bosses.js';
 
@@ -392,6 +393,29 @@ function unstuckBot(b){
   b.stuckT=0; b.lastPX=b.x; b.lastPY=b.y; b.sampleT=0;
 }
 
+
+/* Flow field (ideia do overrun, implementação própria em flow-field.js):
+   reconstruído no máximo 3x/s a partir das últimas posições CONHECIDAS
+   dos bots em engage/alert — nunca da posição real sem contato, e bot
+   selado/patrulha não entra nem lê. Só substitui a direção quando o
+   caminho reto ao alvo está bloqueado; com visão, nada muda. */
+function ensureFlowField(){
+  const now=aiBrain().t;
+  const cur=game.flowField;
+  if(cur && now-cur.t<FLOW_REBUILD_MS) return cur.field;
+  const sources=[];
+  for(const o of game.bots){
+    if(o.dead||o.isBoss||botSealed(o)) continue;
+    if(o.state!=='engage'&&o.state!=='alert') continue;
+    const tp=o.intel||o.lastSeen;
+    if(tp) sources.push({x:tp.x,y:tp.y});
+  }
+  const field=sources.length?buildFlowField({w:game.WORLD.w,h:game.WORLD.h,cell:FLOW_CELL,
+    solid:(x,y)=>!!solidAt(x,y,15),sources}):null;
+  game.flowField={t:now,field};
+  return field;
+}
+
 function damageDefendPoint(dmg){
   if(!game.defendPoint||game.defendPoint.hp<=0||game.state!=='play') return;
   game.defendPoint.hp-=dmg;
@@ -666,11 +690,11 @@ function botUpdate(b,dt){
     }
   }
 
-  let mx=0,my=0,desired=null;
+  let mx=0,my=0,desired=null,moveTarget=null;
   if(b.state==='engage' && b.lastSeen){
     // Alvo do movimento: posição VISTA ou última conhecida (intel) —
     // sem visão, o bot persegue a informação, não o jogador real.
-    const tp=sees?game.player:(b.intel||b.lastSeen);
+    const tp=sees?game.player:(b.intel||b.lastSeen); moveTarget=tp;
     const d=Math.hypot(tp.x-b.x,tp.y-b.y);
     desired=Math.atan2(tp.y-b.y,tp.x-b.x);
     // Aprendizado: rolamento frequente vira mira antecipada na
@@ -723,7 +747,7 @@ function botUpdate(b,dt){
     // ponto do arco em torno da posição relatada (não empilham no
     // mesmo lugar); sozinho, vai direto ao ponto.
     const ai=b.ai;
-    const gx=(ai&&ai.squadSize>1)?ai.tx:b.lastSeen.x;
+    const gx=(ai&&ai.squadSize>1)?ai.tx:b.lastSeen.x; moveTarget={x:gx,y:(ai&&ai.squadSize>1)?ai.ty:b.lastSeen.y};
     const gy=(ai&&ai.squadSize>1)?ai.ty:b.lastSeen.y;
     desired=Math.atan2(b.lastSeen.y-b.y,b.lastSeen.x-b.x);
     const d=Math.hypot(gx-b.x,gy-b.y);
@@ -750,6 +774,15 @@ function botUpdate(b,dt){
     let vx=mx, vy=my;
     if(ml>0.05){ const l=Math.max(1,ml); vx=mx/l; vy=my/l; }
     else { vx=Math.cos(b.avoidAng); vy=Math.sin(b.avoidAng); }
+    // Sem visão e com parede no caminho reto: segue o flow field até a
+    // última posição conhecida em vez de deslizar na parede (whiskers
+    // continuam como rede de segurança por cima).
+    if(!sees && !b.isBoss && moveTarget && b.avoidT<=0 &&
+       (b.state==='engage'||b.state==='alert') &&
+       losBlockedFull(b.x,b.y,moveTarget.x,moveTarget.y)){
+      const dir=sampleFlow(ensureFlowField(),b.x,b.y);
+      if(dir){ vx=dir.x; vy=dir.y; }
+    }
     const st=steerAround(b,vx,vy); vx=st.x; vy=st.y;
     const vl=Math.hypot(vx,vy);
     if(vl>0.05){ b.x+=vx*b.speed*dt; b.y+=vy*b.speed*dt; collide(b); b.stepPhase+=dt*9; }
