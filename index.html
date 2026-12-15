@@ -171,13 +171,10 @@
       <div class="tab-panel" role="tabpanel" data-spanel="audio">
         <div class="settings-list">
           <div class="setting-row"><div class="st"><b>🔊 Som</b><span>Tiros, impactos, recarga e avisos sonoros do jogo.</span></div><button class="toggle-btn on" id="setSound">Ligado</button></div>
-          <div class="field" style="margin-top:6px"><label>🎵 Volume da música</label></div>
-          <div class="diffrow" id="musicVolRow" style="margin-top:0">
-            <button class="diff" data-mv="0">Desligada<small>Sem trilha</small></button>
-            <button class="diff" data-mv="0.35">Baixa<small>Discreta</small></button>
-            <button class="diff sel" data-mv="0.6">Média<small>Padrão</small></button>
-            <button class="diff" data-mv="0.9">Alta<small>Presente</small></button>
-          </div>
+          <div class="field" style="margin-top:6px"><label>🎵 Volume da música <span id="musicVolPct">75%</span></label></div>
+          <input type="range" id="musicVol" min="0" max="100" step="5" value="75" style="width:100%;accent-color:#22d3ee;height:36px">
+          <div class="field" style="margin-top:6px"><label>💥 Volume dos efeitos <span id="sfxVolPct">80%</span></label></div>
+          <input type="range" id="sfxVol" min="0" max="100" step="5" value="80" style="width:100%;accent-color:#ffb020;height:36px">
         </div>
       </div>
 
@@ -237,7 +234,7 @@
   <div class="overlay hidden" id="aboutScreen" style="display:none">
     <div class="card">
       <div class="screen-head"><button class="back-btn" data-back="menu" aria-label="Voltar">←</button><div><h2>Sobre</h2><p>Last Echo — recriação para um jogador, sem PvP.</p></div></div>
-      <p class="sub" id="appVersion" style="margin:0 0 8px">Versão v33</p>
+      <p class="sub" id="appVersion" style="margin:0 0 8px">Versão v34</p>
       <p class="sub">Você só enxerga dentro do <strong>cone de tiro</strong> da sua arma — e os bots também só enxergam (e só atiram) dentro do cone das armas deles, então o cone deles entrega a posição de cada um. Trocar de arma muda o seu campo de visão: a escopeta abre um cone curto e largo, a DMR fecha num cone estreito e comprido. Limpe o mapa, pegue as armas dropadas pelos inimigos (e as das caixas de loot) e os suprimentos no chão, e chegue à extração. Ao fim de cada missão você pode <strong>salvar o progresso</strong> e retomar depois em <strong>Continuar</strong>.</p>
 
       <div class="coffee">

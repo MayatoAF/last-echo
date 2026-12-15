@@ -22,6 +22,24 @@ function masterOut(ac){
 /* Buffer de ruído branco ÚNICO por contexto (1s), gerado na primeira
    utilização e reutilizado por todos os sons de ruído (tiros, passos,
    explosões). Antes, cada som alocava e preenchia um AudioBuffer novo. */
+export function sfxVolumeFromSettings(settings){
+  const v = settings && typeof settings.sfxVolume === 'number' ? settings.sfxVolume : 0.8;
+  return Math.min(1, Math.max(0, v));
+}
+/* Ganho dos EFEITOS (seletor nas Configurações): 80% = nível de sempre,
+   100% um pouco acima. Música tem ganho próprio e não passa por aqui. */
+function sfxOut(ac){
+  if(!ac) return null;
+  if(ac._sfxOut) return ac._sfxOut;
+  try{
+    const g=ac.createGain(); g.gain.value=sfxVolumeFromSettings(game.settings)*1.25;
+    g.connect(masterOut(ac)); ac._sfxOut=g; return g;
+  }catch(e){ dbgWarn('audio: sfxOut falhou',e); return masterOut(ac); }
+}
+function sfxSetVolume(){
+  const ac=AC; if(!ac || !ac._sfxOut) return;
+  try{ ac._sfxOut.gain.setTargetAtTime(sfxVolumeFromSettings(game.settings)*1.25, ac.currentTime, 0.03); }catch(e){}
+}
 function getNoiseBuf(ac){
   if(!ac) return null;
   if(ac._noiseBuf) return ac._noiseBuf;
@@ -46,13 +64,13 @@ function noise(dur,vol,freq,type){
   const src=ac.createBufferSource(); src.buffer=buf;
   const f=ac.createBiquadFilter(); f.type=type||'lowpass'; f.frequency.value=freq||1200;
   const g=ac.createGain(); g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+dur);
-  src.connect(f); f.connect(g); g.connect(masterOut(ac)); src.start(); try{ src.stop(t+dur+.05); }catch(e){ dbgWarn('audio: src.stop falhou',e); }
+  src.connect(f); f.connect(g); g.connect(sfxOut(ac)); src.start(); try{ src.stop(t+dur+.05); }catch(e){ dbgWarn('audio: src.stop falhou',e); }
 }
 function beep(freq,dur,vol,type){
   const ac=audio(); if(!ac)return; const t=ac.currentTime;
   const o=ac.createOscillator(), g=ac.createGain(); o.type=type||'square'; o.frequency.value=freq;
   g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+dur);
-  o.connect(g); g.connect(masterOut(ac)); o.start(); o.stop(t+dur);
+  o.connect(g); g.connect(sfxOut(ac)); o.start(); o.stop(t+dur);
 }
 /* ============ plinkfx (sons como código, CC0) ============
    Carrega assíncrono do vendor; até lá (ou se falhar) os sons
@@ -66,7 +84,7 @@ function pfLoad(){
     import('../vendor/plinkfx/sounds.js'),
   ]).then(([core, sounds]) => {
     const ac = audio(); if(!ac) { pfFailed = true; return; }
-    core.useContext(ac, masterOut(ac));
+    core.useContext(ac, sfxOut(ac));
     PF = { core, sounds };
     try{ core.preload([sounds.gunshot, sounds.shotgun, sounds.enemyHit, sounds.enemyDie, sounds.hurt, sounds.reload], 2); }catch(e){ dbgWarn('plinkfx preload', e); }
   }).catch(e => { pfFailed = true; dbgWarn('plinkfx falhou, sons antigos assumem', e); });
@@ -76,7 +94,7 @@ function pf(name, opts){
   const snd = PF.sounds[name]; if(!snd) return false;
   if(game.settings && game.settings.sound===false) return true;
   const ac = audio(); if(!ac) return true;
-  try{ PF.core.useContext(ac, masterOut(ac)); PF.core.play(snd, Object.assign({ cooldown: 0.035 }, opts||{})); return true; }
+  try{ PF.core.useContext(ac, sfxOut(ac)); PF.core.play(snd, Object.assign({ cooldown: 0.035 }, opts||{})); return true; }
   catch(e){ dbgWarn('plinkfx play', e); return false; }
 }
 export function sfxEngine(){ return PF ? 'plinkfx' : (pfFailed ? 'fallback' : 'loading'); }
@@ -118,4 +136,5 @@ const sfx={
 };
 
 Object.assign(globalThis,{audio,masterOut,getNoiseBuf,sfxThrottle,noise,beep,sfx,panVolFor,sfxEngine});
-export { audio, masterOut, getNoiseBuf, noise, beep, sfx };
+export { audio, masterOut, getNoiseBuf, noise, beep, sfx, sfxSetVolume };
+Object.assign(globalThis, { sfxSetVolume });

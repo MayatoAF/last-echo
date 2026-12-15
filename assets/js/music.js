@@ -63,7 +63,7 @@ export function musicIntensityFor(layer, phase2){
   return layer === 'boss' && phase2 ? 1 : v;
 }
 export function musicVolumeFromSettings(settings){
-  const v = settings && typeof settings.musicVolume === 'number' ? settings.musicVolume : 0.6;
+  const v = settings && typeof settings.musicVolume === 'number' ? settings.musicVolume : 0.75;
   return Math.min(1, Math.max(0, v));
 }
 
@@ -79,7 +79,7 @@ function ensureGraph(){
   try{
     M.ac = ac;
     M.master = ac.createGain();
-    M.master.gain.value = musicVolumeFromSettings(game.settings) * 0.42;
+    M.master.gain.value = musicVolumeFromSettings(game.settings) * 0.7;
     /* Filtro suave no master da música: segura o brilho para nunca
        competir com passos/tiros/telegráfia. */
     const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200;
@@ -267,7 +267,7 @@ async function tryWalzer(){
     W.mod = mod;
     if(!W.gain){
       W.gain = ac.createGain();
-      W.gain.gain.value = musicVolumeFromSettings(game.settings) * 0.55;
+      W.gain.gain.value = musicVolumeFromSettings(game.settings) * 0.95;
       W.gain.connect(masterOut(ac));
     }
     const base = walzerBase();
@@ -346,12 +346,12 @@ export function musicResume(){
 }
 export function musicSetVolume(){
   if(W.gain){
-    try{ W.gain.gain.setTargetAtTime(musicVolumeFromSettings(game.settings) * 0.55,
+    try{ W.gain.gain.setTargetAtTime(musicVolumeFromSettings(game.settings) * 0.95,
       (W.gain.context || {}).currentTime || 0, 0.05); }catch(e){}
   }
   if(M.master && M.ac){
     const t = M.ac.currentTime;
-    try{ M.master.gain.setTargetAtTime(musicVolumeFromSettings(game.settings) * 0.42, t, 0.05); }catch(e){}
+    try{ M.master.gain.setTargetAtTime(musicVolumeFromSettings(game.settings) * 0.7, t, 0.05); }catch(e){}
   }
   if(game.settings && game.settings.sound !== false && musicVolumeFromSettings(game.settings) > 0 && !M.on && game.state === 'menu') musicMenu();
 }

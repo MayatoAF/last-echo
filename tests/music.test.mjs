@@ -49,8 +49,8 @@ test('ganhos por camada: combate/boss sobem, menu discreto, off zera', () => {
 });
 
 test('volume da música: padrão discreto e clamp', () => {
-  assert.equal(musicVolumeFromSettings(null), 0.6);
-  assert.equal(musicVolumeFromSettings({}), 0.6);
+  assert.equal(musicVolumeFromSettings(null), 0.75);
+  assert.equal(musicVolumeFromSettings({}), 0.75);
   assert.equal(musicVolumeFromSettings({ musicVolume: 0 }), 0);
   assert.equal(musicVolumeFromSettings({ musicVolume: 2 }), 1);
   assert.equal(musicVolumeFromSettings({ musicVolume: -1 }), 0);

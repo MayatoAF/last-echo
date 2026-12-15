@@ -200,7 +200,12 @@ function syncSettingsUI(){
   setT('setSound',game.settings.sound!==false); setT('setShake',game.settings.shake!==false);
   setT('setVibration',game.settings.vibration!==false); setT('setColorblind',!!game.settings.colorblind);
   setT('setMinimap',game.settings.minimap!==false);
-  document.querySelectorAll('#musicVolRow .diff').forEach(d=>d.classList.toggle('sel',Math.abs(+d.dataset.mv-(typeof game.settings.musicVolume==='number'?game.settings.musicVolume:.6))<0.01));
+  { const mv=Math.round((typeof game.settings.musicVolume==='number'?game.settings.musicVolume:.75)*100);
+    const sv=Math.round((typeof game.settings.sfxVolume==='number'?game.settings.sfxVolume:.8)*100);
+    const mEl=$('musicVol'), sEl=$('sfxVol');
+    if(mEl) mEl.value=mv; if(sEl) sEl.value=sv;
+    const mp=$('musicVolPct'), sp=$('sfxVolPct');
+    if(mp) mp.textContent=mv+'%'; if(sp) sp.textContent=sv+'%'; }
   document.querySelectorAll('#hudScaleRow .diff').forEach(d=>d.classList.toggle('sel',Math.abs(+d.dataset.hs-(game.settings.hudScale||1))<0.01));
   document.querySelectorAll('#coneOpacityRow .diff').forEach(d=>d.classList.toggle('sel',Math.abs(+d.dataset.co-(typeof game.settings.coneOpacity==='number'?game.settings.coneOpacity:.55))<0.01));
   document.querySelectorAll('#stickScaleRow .diff').forEach(d=>d.classList.toggle('sel',Math.abs(+d.dataset.ss-(game.settings.stickScale||1))<0.01));
@@ -703,7 +708,8 @@ bindToggle('setVibration','vibration'); bindToggle('setColorblind','colorblind')
 bindToggle('setMinimap','minimap');
 { const bindScale=(rowId,attr,key)=>{ const row=$(rowId); if(!row) return; row.addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b) return; game.settings[key]=parseFloat(b.dataset[attr]); persistSettings(); syncSettingsUI(); }); };
   bindScale('hudScaleRow','hs','hudScale');
-  { const row=$('musicVolRow'); if(row) row.addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b) return; game.settings.musicVolume=parseFloat(b.dataset.mv); persistSettings(); syncSettingsUI(); if(typeof musicSetVolume==='function') musicSetVolume(); }); } bindScale('coneOpacityRow','co','coneOpacity'); bindScale('stickScaleRow','ss','stickScale'); }
+  { const mEl=$('musicVol'); if(mEl) mEl.addEventListener('input',()=>{ game.settings.musicVolume=mEl.value/100; persistSettings(); syncSettingsUI(); if(typeof musicSetVolume==='function') musicSetVolume(); });
+    const sEl=$('sfxVol'); if(sEl) sEl.addEventListener('input',()=>{ game.settings.sfxVolume=sEl.value/100; persistSettings(); syncSettingsUI(); if(typeof sfxSetVolume==='function') sfxSetVolume(); }); } bindScale('coneOpacityRow','co','coneOpacity'); bindScale('stickScaleRow','ss','stickScale'); }
 { const hp=$('heroPrevBtn'); if(hp) hp.addEventListener('click',()=>cycleHero(-1)); const hn=$('heroNextBtn'); if(hn) hn.addEventListener('click',()=>cycleHero(1)); const cp=$('compHeroPrevBtn'); if(cp) cp.addEventListener('click',()=>cycleHero(-1)); const cn=$('compHeroNextBtn'); if(cn) cn.addEventListener('click',()=>cycleHero(1)); }
 game.heroBrowseKey=game.selectedHero; syncAbilityToHero();
 syncSettingsUI(); refreshMenuMeta(); renderAllHeroGrids(); renderAllAbilityGrids(); renderAllUpgradeUI();
