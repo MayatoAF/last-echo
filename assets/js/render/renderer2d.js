@@ -68,9 +68,11 @@ function buildWorldCache(){
   }
   // Zonas de sombra: mancha escura legível no chão (game-dna)
   for(const z of game.shadowZones||[]){
-    g.fillStyle='rgba(2,6,16,.55)'; g.fillRect(z.x,z.y,z.w,z.h);
-    g.strokeStyle='rgba(125,215,245,.18)'; g.lineWidth=2; g.setLineDash([10,8]);
-    g.strokeRect(z.x+1,z.y+1,z.w-2,z.h-2); g.setLineDash([]);
+    g.fillStyle='rgba(4,10,34,.82)'; g.fillRect(z.x,z.y,z.w,z.h);
+    g.strokeStyle='rgba(125,215,245,.65)'; g.lineWidth=3; g.setLineDash([14,9]);
+    g.strokeRect(z.x+2,z.y+2,z.w-4,z.h-4); g.setLineDash([]);
+    g.font='28px sans-serif'; g.fillStyle='rgba(125,215,245,.8)';
+    g.fillText('🌑',z.x+10,z.y+36); g.fillText('🌑',z.x+z.w-42,z.y+z.h-12);
   }
   for(const d of game.decals){
     g.fillStyle='rgba(0,0,0,'+(d.a*.35)+')';
@@ -979,6 +981,8 @@ function drawMinimap(){
   // paredes simplificadas + caixas (só geometria estática, translúcida)
   g.fillStyle='rgba(165,200,235,.5)';
   for(const w of game.walls) g.fillRect(X(w.x),Y(w.y),Math.max(1,w.w*sc),Math.max(1,w.h*sc));
+  g.fillStyle='rgba(56,120,246,.55)';
+  for(const z of game.shadowZones||[]) g.fillRect(X(z.x),Y(z.y),Math.max(2,z.w*sc),Math.max(2,z.h*sc));
   g.fillStyle='rgba(255,205,105,.28)';
   for(const c of game.crates) g.fillRect(X(c.x),Y(c.y),Math.max(1,c.w*sc),Math.max(1,c.h*sc));
   // áreas ainda bloqueadas: véu escuro + portão ciano marcado

@@ -797,6 +797,11 @@ function findAutoTarget(dt){
   return best;
 }
 function playerUpdate(dt){
+  if(game.player && !game.player.dead && typeof shadowAt==='function'){
+    const inSh=shadowAt(game.player.x,game.player.y);
+    if(inSh && !game.player._inShadow) feed('🌑 Zona de sombra — bots te veem de mais perto');
+    game.player._inShadow=inSh;
+  }
   if(game.player.dead) return;
   if(game.spawnProt>0) game.spawnProt-=dt;
   if(game.player.rollCd>0)game.player.rollCd-=dt*1000; if(game.player.abilityCd>0)game.player.abilityCd-=dt*1000;
