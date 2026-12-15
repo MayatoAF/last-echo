@@ -9,7 +9,7 @@ import { missionComposition, missionHpMult, waveComposition, waveHpMult,
 import { mulberry32 } from './engine/rng.js';
 import { spawnSpriteFx, stepSpriteFx } from './render/fx-sprites.js';
 import { requestHitStop, squash, HITSTOP_KILL_MS, HITSTOP_BOSS_MS, SQUASH_HIT_AMP, SQUASH_ROLL_AMP } from './engine/juice.js';
-import { zoneSplit, survivalZonesUnlocked } from './systems/zones.js';
+import { zoneSplit, survivalZonesUnlocked, ELITE_HP_MULT } from './systems/zones.js';
 /* Last Echo — JOGO (módulo): estado da partida, jogador, spawn de missão,
    sobrevivência, combate, fluxo de objetivos e HUD. O loop principal vive
    em engine/loop.js, a IA em entities/bot-ai.js, a renderização em
@@ -176,7 +176,9 @@ function spawnMission(n){
   const spawnSpread=(specs,hpMult)=>{
     if(isDefend){ for(const spec of specs) spawnBot(spec,hpMult,1,560,'any'); return; }
     const split=zoneSplit(specs.length); let idx=0;
-    for(let z=0;z<3;z++) for(let k=0;k<split[z];k++) spawnBot(specs[idx++],hpMult,1,560,z);
+    const midRole=(game.zones&&game.zones[1]&&game.zones[1].role)||'combate';
+    for(let z=0;z<3;z++) for(let k=0;k<split[z];k++)
+      spawnBot(specs[idx++],(z===1&&midRole==='elite')?hpMult*ELITE_HP_MULT:hpMult,1,560,z);
   };
   if(daily){
     const rng=mulberry32(hashSeedStr(game.dailyConfig.seed+'-bots')||1);
@@ -215,6 +217,18 @@ function spawnMission(n){
     }
   }
   spawnLootCrates(game.gameMode==='survival'?5:6, daily ? game.dailyConfig.seed : undefined);
+  // Papel da área do meio: tesouro = +2 caixas nela; santuário = +2 suprimentos nela
+  { const midRole=(game.zones&&game.zones[1]&&game.zones[1].role)||'combate';
+    if(midRole==='tesouro' && !isDefend && !daily){
+      for(let li=0;li<2;li++){ const ls=freeSpot(300,1);
+        if(!solidAt(ls.x,ls.y,22)){ const kind=rollLootKind();
+          const c={x:ls.x,y:ls.y,r:17,opened:false,kind:kind,bob:rand(0,TAU),weapon:null,rarity:'comum',attachment:'none'};
+          if(kind==='weapon'){ const pool=['smg','rifle','shotgun','dmr','dual','launcher','pistol'];
+            c.weapon=pool[randi(0,pool.length-1)]; c.rarity=rollRarity(); c.attachment=rollAttachment(); }
+          game.lootCrates.push(c); } }
+    } else if(midRole==='santuario' && !isDefend && !daily){
+      for(const k of ['medkit','ammo']){ const sp=freeSpot(260,1); game.pickups.push(makePickup(k,sp.x,sp.y)); }
+    } }
   game.radiusFx=[];
   game.swapCandidate=null; syncSwapButton();
   // Banner do mapa: aparece só na abertura da missão e some em ~3s —

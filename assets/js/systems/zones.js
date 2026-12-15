@@ -61,3 +61,25 @@ export function survivalZonesUnlocked(wave) {
   if (wave >= 3) return 2;
   return 1;
 }
+
+/* Papéis das áreas (ideia do gerador de salas com papéis): a área 0 é
+   a entrada, a 2 é a do boss/extração, e a do meio sorteia um papel
+   que muda o que o jogador encontra nela — elite (bots mais duros,
+   recompensa igual: é o caminho difícil), tesouro (caixas extras) ou
+   santuário (suprimentos extras, respiro). Combate é o padrão. */
+export const ZONE_ROLES = {
+  entrada:  { icon: '🟢', name: 'Entrada' },
+  combate:  { icon: '⚔️', name: 'Combate' },
+  elite:    { icon: '🔶', name: 'Elite' },
+  tesouro:  { icon: '💛', name: 'Tesouro' },
+  santuario:{ icon: '💙', name: 'Santuário' },
+  boss:     { icon: '🔴', name: 'Boss' },
+};
+export function zoneRoleFor(roll) {
+  const r = Math.min(0.999999, Math.max(0, roll || 0));
+  if (r < 0.30) return 'elite';
+  if (r < 0.60) return 'tesouro';
+  if (r < 0.85) return 'santuario';
+  return 'combate';
+}
+export const ELITE_HP_MULT = 1.25;

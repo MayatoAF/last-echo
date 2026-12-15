@@ -4,7 +4,7 @@
 import { game } from './store.js';
 
 import { setRng, mulberry32, rngNow } from './engine/rng.js';
-import { zoneBands, gateShouldOpen } from './systems/zones.js';
+import { zoneBands, gateShouldOpen, zoneRoleFor, ZONE_ROLES } from './systems/zones.js';
 /* ============ MUNDO E IMERSÃO: MAPAS, PASSOS E LOOT ============
    3 temas de mapa, cada um com paleta, piso, paredes e obstáculos
    próprios. O jogador escolhe o mapa inicial; as missões seguintes
@@ -253,7 +253,9 @@ game.zones=[]; // [{y0,y1,unlocked}]
 game.gates=[]; // [{wall,fromZone,toZone,opened,x,y}]
 function buildZones(){
   const bands=zoneBands(game.WORLD.h);
-  game.zones=bands.map((b,i)=>({y0:b.y0,y1:b.y1,unlocked:i===0}));
+  const midRole=(typeof zoneRoleFor==='function')?zoneRoleFor(rand(0,1)):'combate';
+  game.zones=bands.map((b,i)=>({y0:b.y0,y1:b.y1,unlocked:i===0,
+    role:i===0?'entrada':i===2?'boss':midRole}));
   game.gates=[];
   const T=26, gapW=110;
   for(let i=0;i<2;i++){
@@ -274,8 +276,14 @@ function unlockGate(g, announce){
   game.solidsCache=null; buildWallGrid();
   if(typeof buildWorldCache==='function') buildWorldCache();
   if(announce){
-    feed('🚪 Nova área desbloqueada! O portão para a área '+(g.toZone+1)+' se abriu');
-    showBanner('🚪 Nova área desbloqueada','A área '+(g.toZone+1)+' do mapa está aberta — avance com cuidado');
+    const role=(game.zones[g.toZone]&&game.zones[g.toZone].role)||'combate';
+    const rd=(typeof ZONE_ROLES!=='undefined'&&ZONE_ROLES[role])||{icon:'🚪',name:'Área '+(g.toZone+1)};
+    feed('🚪 Nova área desbloqueada! '+rd.icon+' '+rd.name+' — o portão se abriu');
+    showBanner(rd.icon+' '+rd.name, role==='elite'?'Bots mais duros nesta área — avance com cuidado'
+      : role==='tesouro'?'Caixas de loot extras escondidas nesta área'
+      : role==='santuario'?'Suprimentos extras nesta área — respire e reabasteça'
+      : role==='boss'?'Área final — o boss e a extração estão aqui'
+      : 'A área '+(g.toZone+1)+' do mapa está aberta — avance com cuidado');
     if(!sfx.play('doorHeavy',{volume:.8})){ beep(520,.12,.14,'square'); setTimeout(()=>beep(780,.16,.14,'square'),130); }
     spawnParts(g.x,g.y,18,'#22d3ee',240,460);
   }

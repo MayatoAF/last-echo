@@ -51,3 +51,18 @@ test('survivalZonesUnlocked: áreas abrem nas ondas 3 e 6', () => {
   assert.equal(survivalZonesUnlocked(6), 3);
   assert.equal(survivalZonesUnlocked(20), 3);
 });
+
+import { zoneRoleFor, ZONE_ROLES, ELITE_HP_MULT } from '../assets/js/systems/zones.js';
+test('papel da área do meio por faixa do sorteio', () => {
+  assert.equal(zoneRoleFor(0), 'elite');
+  assert.equal(zoneRoleFor(0.29), 'elite');
+  assert.equal(zoneRoleFor(0.30), 'tesouro');
+  assert.equal(zoneRoleFor(0.59), 'tesouro');
+  assert.equal(zoneRoleFor(0.60), 'santuario');
+  assert.equal(zoneRoleFor(0.84), 'santuario');
+  assert.equal(zoneRoleFor(0.85), 'combate');
+  assert.equal(zoneRoleFor(1), 'combate');
+  for (const r of ['entrada','combate','elite','tesouro','santuario','boss'])
+    assert.ok(ZONE_ROLES[r] && ZONE_ROLES[r].name, r);
+  assert.ok(ELITE_HP_MULT > 1);
+});
