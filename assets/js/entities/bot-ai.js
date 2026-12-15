@@ -8,6 +8,7 @@ import { createBrain, tuningFor, queueReport, deliverReports, ageBrain,
 import { ARCHETYPES, archetypeOf, BOT_SPEED_CAP, GRENADE, grenadierCanThrow, suspicionFillSeconds, SUSPICION_DECAY_PER_SEC, SHADOW_RANGE_MULT, SHADOW_SUSPICION_MULT, inShadowZone } from './archetypes.js';
 import { buildFlowField, sampleFlow, FLOW_CELL, FLOW_REBUILD_MS } from './flow-field.js';
 import { leadFactor, leadPoint } from './lead.js';
+import { shouldRout, isWavering } from './morale.js';
 import { bossEncounterFor, bossHpFor, shouldEnterPhase2, TELEGRAPH_MS,
   summonCountFor, summonCapFor, SHOCKWAVE, inShockwaveBand, VENOM, BOSS_HIT_DMG } from './bosses.js';
 
@@ -770,7 +771,7 @@ function botUpdate(b,dt){
     if(b._sepX||b._sepY){ mx+=b._sepX*0.8; my+=b._sepY*0.8; }
     // atira — SÓ com o jogador dentro do cone da arma do bot (botSeesPlayer
     // já garante ângulo + alcance do cone; aqui é a trava final do disparo)
-    if(!grenadeHold && sees && b.react>D.eReact*(hasModifier('fast')?0.55:1) && targetInCone(b.x,b.y,b.angle,game.player.x,game.player.y,botCone(b),80) && !losBlockedFull(b.x,b.y,game.player.x,game.player.y)){
+    if(!grenadeHold && !(b.routT>0) && sees && b.react>D.eReact*(hasModifier('fast')?0.55:1)*(isWavering(b.morale)?1.5:1) && targetInCone(b.x,b.y,b.angle,game.player.x,game.player.y,botCone(b),80) && !losBlockedFull(b.x,b.y,game.player.x,game.player.y)){
       if(b.burstWait>0){ b.burstWait-=dt*1000; }
       else { shoot(b,false); b.burst++; const w=WEAPONS[b.weapon], maxBurst=w.auto?randi(3,6):1; if(b.burst>=maxBurst){ b.burst=0; b.burstWait=rand(380,800)/ (game.diffIdx===2?1.5:1); } }
     }
@@ -803,6 +804,17 @@ function botUpdate(b,dt){
   }
   if(sees && b.state!=='engage' && (b.suspicion||0)>=0.35) desired=Math.atan2(game.player.y-b.y,game.player.x-b.x);
   if(grenadeHold){ mx=0; my=0; desired=Math.atan2(b.grenadeTy-b.y,b.grenadeTx-b.x); }
+  // Moral zerada: foge do jogador por 4s sem atirar, depois volta
+  // vacilante (45). Boss e rusher não fogem.
+  if(b.morale==null) b.morale=100;
+  if(b.routT>0){ b.routT-=dt*1000; if(b.routT<=0) b.morale=45; }
+  else if(shouldRout(b.morale,b.isBoss,b.archetype)){
+    b.routT=4000; feed('🏳️ Um inimigo quebrou e está fugindo!');
+  }
+  if(b.routT>0){
+    const away=Math.atan2(b.y-game.player.y,b.x-game.player.x);
+    mx=Math.cos(away); my=Math.sin(away); desired=away; aimDesired=null;
+  } else if(b.state!=='engage') b.morale=Math.min(100,b.morale+dt*1.5);
   { const face=aimDesired!==null?aimDesired:desired; if(face!==null) b.angle+=clamp(angDiff(face,b.angle),-dt*4.2,dt*4.2); }
   if(b.avoidT>0) b.avoidT-=dt*1000;
   const ml=Math.hypot(mx,my);

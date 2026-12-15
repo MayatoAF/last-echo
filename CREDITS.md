@@ -55,6 +55,8 @@ Nenhum código copiado; desenho estudado e reimplementado:
   magic, versão e checksum, implementação própria em JSON.
 - **xuner-armor** (kocredaka, sem licença — só estudo) — fórmula de
   liderança de mira, implementada com fator parcial próprio.
+- **sand_stratagem** (aansensei, sem licença — só estudo) — moral de
+  esquadrão em dois estágios com freios, implementação própria.
 
 ## O jogo
 
