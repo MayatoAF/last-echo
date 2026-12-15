@@ -55,3 +55,19 @@ test('volume da música: padrão discreto e clamp', () => {
   assert.equal(musicVolumeFromSettings({ musicVolume: 2 }), 1);
   assert.equal(musicVolumeFromSettings({ musicVolume: -1 }), 0);
 });
+
+import { LAYER_INTENSITY, musicIntensityFor } from '../assets/js/music.js';
+test('intensidade do Walzer: menu/explore baixas, combat média, boss alta, extract baixa-média', () => {
+    assert.equal(musicIntensityFor('off'), 0);
+    assert.ok(musicIntensityFor('menu') < 0.2);
+    assert.ok(musicIntensityFor('explore') >= 0.2 && musicIntensityFor('explore') < 0.35);
+    assert.ok(musicIntensityFor('extract') > musicIntensityFor('explore'));
+    assert.ok(musicIntensityFor('extract') < musicIntensityFor('combat'));
+    assert.ok(musicIntensityFor('combat') >= 0.5 && musicIntensityFor('combat') < 0.9);
+    assert.ok(musicIntensityFor('boss') >= 0.9);
+});
+test('boss fase 2 vai a 1; camada desconhecida é 0', () => {
+    assert.equal(musicIntensityFor('boss', true), 1);
+    assert.equal(musicIntensityFor('nada'), 0);
+    for (const v of Object.values(LAYER_INTENSITY)) assert.ok(v >= 0 && v <= 1);
+});

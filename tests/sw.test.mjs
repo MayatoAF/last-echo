@@ -29,7 +29,7 @@ function listGameFiles() {
     for (const e of readdirSync(dir)) {
       const p = join(dir, e);
       if (statSync(p).isDirectory()) { if (e !== 'sprites') walk(p, rel + e + '/'); }
-      else if (/\.(html|css|js|mjs|json|svg)$/.test(e)) out.push('./' + rel + e);
+      else if (/\.(html|css|js|mjs|json|svg|wasm|flac)$/.test(e)) out.push('./' + rel + e);
     }
   };
   walk(join(ROOT, 'assets'), 'assets/');
@@ -43,7 +43,7 @@ function listGameFiles() {
    cálculo daqui: arquivos da lista ASSETS (exceto './'), ordem
    alfabética, caminho + '\0' + bytes + '\0' no hash. */
 const FINGERPRINTS = {
-  v31: '697bc382fd12207a31aa53cb6a0243de31ae509ba8ecd8193c4af2d15e9feb94',
+  v32: '227d5556a35b641f05aef8a2add037a0d1dd6fd76591312cc1c788a9148a2202',
 };
 function precacheFingerprint() {
   const h = createHash('sha256');
