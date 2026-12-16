@@ -13,6 +13,7 @@ import { loadPixi } from './pixi-loader.js';
 import * as Renderer2D from './renderer2d.js';
 import { FX_SHEETS, fxFrameIndex, fxFrameRect } from './fx-sprites.js';
 import { squashScale } from '../engine/juice.js';
+import { ITEM_ART, lootPlateColor, lootOpenProgress } from './item-art.js';
 let PIXI=null; // namespace do Pixi, preenchido em ensurePixi()
 
 /* ============ FALLBACK CANVAS 2D ============
@@ -536,8 +537,8 @@ function makeLockedContainer(){
 function makeLootItem(){
   const c=new PIXI.Container();
   const g=new PIXI.Graphics(); c.addChild(g);
-  const t1=mkText('?',12,'900','#ffe9a8'); t1.position.set(0,-18); c.addChild(t1);
-  const t2=mkText('LOOT',8,'700','#ffe9a8'); t2.position.set(0,21); c.addChild(t2);
+  const t1=mkText('LOOT',8,'700','#ffe9a8'); t1.position.set(0,26); c.addChild(t1);
+  const t2=mkText('',8,'700','#9aa3ad'); t2.position.set(0,26); c.addChild(t2);
   c.visible=false; lootLayer.addChild(c);
   return {c:c,g:g,t1:t1,t2:t2};
 }
@@ -698,27 +699,41 @@ function updateRipples(){
 }
 function updateLoot(){
   let i=0;
+  const A={}; for(const k in ITEM_ART) A[k]=hexToNum(ITEM_ART[k]);
   for(const c of game.lootCrates){
     if(!inView(c.x,c.y)) continue;
     const it=poolGet(lootPool,i++,makeLootItem);
-    const bobY=c.opened?0:Math.sin(c.bob)*2.5;
+    const bobY=c.opened?0:Math.sin(c.bob)*1.6;
+    const open=lootOpenProgress(c,performance.now());
     it.c.visible=true; it.c.position.set(c.x,c.y+bobY);
     const g=it.g; g.clear();
-    g.fill({color:0x000000,alpha:.45}); g.ellipse(0,11,16,5); g.fill();
-    if(c.opened){
-      g.fill({color:0x4a3a14,alpha:.38}); g.roundRect(-16,-12,32,24,4); g.fill();
-      g.stroke({width:1.5,color:0x6b5518}); g.roundRect(-16,-12,32,24,4); g.stroke();
-      setText(it.t1,'ABERTA',true); it.t1.style.fontSize=9; it.t1.style.fill='#8a6d1f'; it.t1.position.set(0,3);
-      it.t2.visible=false;
-    } else {
-      const pulse=.6+Math.sin(c.bob*1.6)*.3;
-      g.stroke({width:2,color:0xffb020,alpha:pulse}); g.circle(0,0,22+Math.sin(c.bob*1.6)*2); g.stroke();
-      g.fill({color:0x5a4310}); g.roundRect(-16,-12,32,24,4); g.fill();
-      g.stroke({width:1.8,color:0xffb020}); g.roundRect(-16,-12,32,24,4); g.stroke();
-      g.fill({color:0xffb020}); g.rect(-16,-2,32,4); g.fill(); g.rect(-3,-12,6,24); g.fill();
-      setText(it.t1,'?',true); it.t1.style.fontSize=12; it.t1.style.fill='#ffe9a8'; it.t1.position.set(0,-18);
-      setText(it.t2,'LOOT',true); it.t2.position.set(0,21);
+    g.fill({color:0x000000,alpha:.5}); g.ellipse(0,17,23,6); g.fill();
+    if(!c.opened){ const pulse=.55+Math.sin(c.bob*1.6)*.3;
+      g.stroke({width:2,color:0xffc850,alpha:pulse}); g.circle(0,0,27+Math.sin(c.bob*1.6)*2); g.stroke(); }
+    const alpha=c.opened?(.45+.55*(1-open))*.75:1;
+    const F=(col)=>({color:col,alpha:alpha});
+    g.fill(F(0x141a0e)); g.rect(-18,13,8,4); g.fill(); g.rect(10,13,8,4); g.fill();
+    g.fill(F(A.oliveBody)); g.roundRect(-22,-4,44,19,3); g.fill();
+    g.stroke({width:1.6,color:A.oliveLine,alpha:alpha}); g.roundRect(-22,-4,44,19,3); g.stroke();
+    g.stroke({width:1.2,color:0x000000,alpha:.35*alpha}); g.roundRect(-18,0,36,12,2); g.stroke();
+    if(open>0){ g.fill(F(A.oliveDark)); g.roundRect(-20,-6-open*3,40,7,2); g.fill(); }
+    g.roundRect(-10,2.5,20,9,1.5); g.fill(F(c.opened?0x6b7280:hexToNum(lootPlateColor(c,RARITIES))));
+    g.roundRect(-10,2.5,20,9,1.5); g.stroke({width:1,color:0x000000,alpha:.45*alpha});
+    g.circle(19,6,4.2); g.stroke({width:2.4,color:0x1c222b,alpha:alpha});
+    const ly=-open*9; // tampa levanta e recua ao abrir
+    g.fill(F(A.oliveTop)); g.roundRect(-22,-19+ly,44,16,3); g.fill();
+    g.stroke({width:1.6,color:A.oliveLine,alpha:alpha}); g.roundRect(-22,-19+ly,44,16,3); g.stroke();
+    g.fill(F(A.oliveLid)); g.roundRect(-16,-16+ly,32,10,2); g.fill();
+    g.stroke({width:1.4,color:0x000000,alpha:.4*alpha}); g.roundRect(-16,-16+ly,32,10,2); g.stroke();
+    g.fill(F(A.oliveTop)); for(const nx of [-19,-3,13]){ g.rect(nx,-17.5+ly,6,3); g.fill(); }
+    for(const lx of [-16,10]){
+      g.fill(F(A.metal)); g.roundRect(lx,-8+ly,6,10,1.5); g.fill();
+      g.stroke({width:1,color:0x22282f,alpha:alpha}); g.roundRect(lx,-8+ly,6,10,1.5); g.stroke();
+      g.fill(F(A.metalDark)); g.rect(lx+1,-3+ly,4,2); g.fill();
     }
+    setText(it.t1,c.opened?'ABERTA':'LOOT',true);
+    it.t1.style.fill=c.opened?'#9aa3ad':'#ffe9a8'; it.t1.position.set(0,26);
+    it.t2.visible=false;
   }
   poolHideFrom(lootPool,i,'c');
 }
@@ -769,23 +784,46 @@ function updatePickups(){
     const g=it.g; g.clear();
     g.fill({color:0x000000,alpha:.45}); g.ellipse(0,10,13,5); g.fill();
     it.wSpr.visible=false; it.tName.visible=false; it.tRar.visible=false; it.tAtt.visible=false;
+    const A={}; for(const k in ITEM_ART) A[k]=hexToNum(ITEM_ART[k]);
     if(p.kind==='medkit'){
-      g.fill({color:0xe8eef6}); g.roundRect(-11,-11,22,22,5); g.fill();
-      g.fill({color:0xff3b4e}); g.rect(-3,-8,6,16); g.fill(); g.rect(-8,-3,16,6); g.fill();
+      g.fill({color:0x141a0e}); g.rect(-11,9,6,3); g.fill(); g.rect(5,9,6,3); g.fill();
+      g.fill({color:A.oliveBody}); g.roundRect(-14,-6,28,17,3); g.fill();
+      g.stroke({width:1.5,color:A.oliveLine}); g.roundRect(-14,-6,28,17,3); g.stroke();
+      g.fill({color:A.oliveTop}); g.roundRect(-14,-13,28,9,3); g.fill();
+      g.stroke({width:1.5,color:A.oliveLine}); g.roundRect(-14,-13,28,9,3); g.stroke();
+      g.fill({color:A.metal}); g.rect(-11,-7,4,6); g.fill(); g.rect(7,-7,4,6); g.fill();
+      g.fill({color:0xe8eef6}); g.roundRect(-8,-2,16,11,2); g.fill();
+      g.fill({color:0xff3b4e}); g.rect(-2,-0.5,4,8); g.fill(); g.rect(-5,1.5,10,4); g.fill();
     } else if(p.kind==='armor'){
-      g.fill({color:0x22d3ee}); g.roundRect(-11,-12,22,24,5); g.fill();
-      g.fill({color:0x0b3542}); g.rect(-6,-12,12,7); g.fill();
+      g.fill({color:A.oliveBody}); g.roundRect(-13,-13,26,25,5); g.fill();
+      g.stroke({width:1.5,color:A.oliveLine}); g.roundRect(-13,-13,26,25,5); g.stroke();
+      g.fill({color:A.oliveDark}); g.rect(-13,-13,7,9); g.fill(); g.rect(6,-13,7,9); g.fill();
+      g.stroke({width:1.2,color:0x000000,alpha:.4}); g.roundRect(-9,-8,18,16,3); g.stroke();
+      g.stroke({width:3,color:0x22d3ee}); g.lineCap='round';
+      g.moveTo(-6,-3); g.lineTo(0,3); g.lineTo(6,-3); g.moveTo(-6,3); g.lineTo(0,9); g.lineTo(6,3); g.stroke();
+      g.fill({color:A.metal}); g.rect(-13,1,3,5); g.fill(); g.rect(10,1,3,5); g.fill();
     } else if(p.kind==='ammo'){
-      g.fill({color:0x8a6d1f}); g.roundRect(-11,-9,22,18,3); g.fill();
-      g.fill({color:0xffb020}); g.rect(-11,-3,22,5); g.fill();
-    } else { // arma no chão: base + miniatura real da arma + nome, na cor da raridade
+      g.fill({color:0x141a0e}); g.rect(-12,8,6,3); g.fill(); g.rect(6,8,6,3); g.fill();
+      g.fill({color:A.oliveBody}); g.roundRect(-15,-4,30,14,3); g.fill();
+      g.stroke({width:1.5,color:A.oliveLine}); g.roundRect(-15,-4,30,14,3); g.stroke();
+      g.fill({color:A.oliveTop}); g.roundRect(-15,-11,30,9,3); g.fill();
+      g.stroke({width:1.5,color:A.oliveLine}); g.roundRect(-15,-11,30,9,3); g.stroke();
+      g.fill({color:A.metal}); g.rect(-12,-5,4,6); g.fill(); g.rect(8,-5,4,6); g.fill();
+      g.fill({color:A.brass}); g.roundRect(-8,1,16,6,1.5); g.fill();
+      g.fill({color:A.brassLight});
+      for(let bx=-6;bx<=6;bx+=4){ g.moveTo(bx,1); g.lineTo(bx+1.6,-3); g.lineTo(bx+3.2,1); g.closePath(); g.fill(); }
+    } else { // arma no chão: estojo militar oliva + miniatura + nome, placa na cor da raridade
       const rc=(p.rarity&&RARITIES[p.rarity])?RARITIES[p.rarity].color:'#ffb020';
-      g.fill({color:0x0a0f18,alpha:.92}); g.roundRect(-27,-15,54,30,7); g.fill();
-      g.stroke({width:1.4,color:hexToNum(rc)}); g.roundRect(-27,-15,54,30,7); g.stroke();
-      it.wSpr.visible=true; it.wSpr.texture=weaponTexture(p.weapon,null); it.wSpr.scale.set(.62/2); it.wSpr.position.set(0,-2);
-      setText(it.tName,WEAPONS[p.weapon].name.toUpperCase(),true); it.tName.style.fill=rc;
-      if(p.rarity&&p.rarity!=='comum') setText(it.tRar,'★ '+RARITIES[p.rarity].name.toUpperCase(),true);
-      if(p.attachment&&p.attachment!=='none'&&ATTACHMENTS[p.attachment]) setText(it.tAtt,(ATTACHMENTS[p.attachment].icon+' '+ATTACHMENTS[p.attachment].name).toUpperCase(),true);
+      g.fill({color:A.oliveBody}); g.roundRect(-28,-16,56,32,5); g.fill();
+      g.stroke({width:1.6,color:A.oliveLine}); g.roundRect(-28,-16,56,32,5); g.stroke();
+      g.fill({color:A.oliveTop}); g.roundRect(-28,-16,56,8,5); g.fill();
+      g.stroke({width:1.2,color:0x000000,alpha:.35}); g.roundRect(-24,-5,48,17,3); g.stroke();
+      g.fill({color:A.metal}); g.rect(-20,-10,5,7); g.fill(); g.rect(15,-10,5,7); g.fill();
+      g.fill({color:hexToNum(rc)}); g.roundRect(-28,12,56,4,2); g.fill();
+      it.wSpr.visible=true; it.wSpr.texture=weaponTexture(p.weapon,null); it.wSpr.scale.set(.62/2); it.wSpr.position.set(0,-1);
+      setText(it.tName,WEAPONS[p.weapon].name.toUpperCase(),true); it.tName.style.fill='#ffe9a8'; it.tName.position.set(0,10);
+      if(p.rarity&&p.rarity!=='comum'){ setText(it.tRar,'★ '+RARITIES[p.rarity].name.toUpperCase(),true); it.tRar.style.fill=rc; it.tRar.position.set(0,-21); }
+      if(p.attachment&&p.attachment!=='none'&&ATTACHMENTS[p.attachment]){ setText(it.tAtt,(ATTACHMENTS[p.attachment].icon+' '+ATTACHMENTS[p.attachment].name).toUpperCase(),true); it.tAtt.position.set(0,24); }
     }
   }
   poolHideFrom(pickupsPool,i,'c');
@@ -818,9 +856,14 @@ function updateCollect(){
     it.c.visible=true; it.c.position.set(ci.x,ci.y+bobY);
     const g=it.g; g.clear();
     g.stroke({width:2,color:0xffb020,alpha:.55+Math.sin(ci.bob*1.4)*.25}); g.circle(0,0,17+Math.sin(ci.bob*1.4)*2); g.stroke();
-    g.fill({color:0x3a2c07}); g.roundRect(-11,-8,22,16,3); g.fill();
-    g.stroke({width:1.6,color:0xffb020}); g.roundRect(-11,-8,22,16,3); g.stroke();
-    g.fill({color:0xffb020}); g.rect(-11,-1.5,22,3); g.fill(); g.rect(-3,-8,6,4); g.fill();
+    const A={}; for(const k in ITEM_ART) A[k]=hexToNum(ITEM_ART[k]);
+    g.fill({color:A.oliveBody}); g.roundRect(-13,-7,26,16,3); g.fill();
+    g.stroke({width:1.5,color:A.oliveLine}); g.roundRect(-13,-7,26,16,3); g.stroke();
+    g.fill({color:A.oliveTop}); g.roundRect(-13,-12,26,7,3); g.fill();
+    g.stroke({width:1.5,color:A.oliveLine}); g.roundRect(-13,-12,26,7,3); g.stroke();
+    g.stroke({width:2,color:0x1c222b}); g.arc(0,-12,5,Math.PI,TAU); g.stroke();
+    g.fill({color:A.metal}); g.rect(-10,-7,4,6); g.fill(); g.rect(6,-7,4,6); g.fill();
+    g.fill({color:A.brass}); g.roundRect(-7,-1,14,6,1.5); g.fill();
   }
   poolHideFrom(collectPool,i,'c');
 }

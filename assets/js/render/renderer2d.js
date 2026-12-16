@@ -7,6 +7,7 @@ import { game } from '../store.js';
 import { visibilityPolygon } from '../engine/physics.js';
 import { FX_SHEETS, fxFrameIndex, fxFrameRect } from './fx-sprites.js';
 import { squashScale } from '../engine/juice.js';
+import { ITEM_ART, lootPlateColor, lootOpenProgress } from './item-art.js';
 
 /* ============ CACHE DO CENÁRIO ESTÁTICO (performance) ============
    Chão, detalhes de piso, decalques, grade, paredes e coberturas NÃO
@@ -155,20 +156,46 @@ function draw(){
   for(const d of game.decoys||[]){ game.ctx.fillStyle='#7dd7f5'; game.ctx.beginPath(); game.ctx.arc(d.x,d.y,6,0,TAU); game.ctx.fill();
     game.ctx.strokeStyle='rgba(125,215,245,.5)'; game.ctx.lineWidth=2; game.ctx.beginPath(); game.ctx.arc(d.x,d.y,12+((4200-d.ttl)%900)/900*26,0,TAU); game.ctx.stroke(); }
   for(const r of game.footstepRipples){ const a=clamp(r.ttl/r.max,0,1)*.4; game.ctx.strokeStyle='rgba(125,215,245,'+a+')'; game.ctx.lineWidth=2; game.ctx.beginPath(); game.ctx.arc(r.x,r.y,r.r,0,TAU); game.ctx.stroke(); }
-  // caixas de loot: caixa militar dourada pulsante (aberta fica apagada)
-  for(const c of game.lootCrates){ if(!inView(c.x,c.y)) continue; const bobY=c.opened?0:Math.sin(c.bob)*2.5;
-    game.ctx.save(); game.ctx.translate(c.x,c.y+bobY);
-    game.ctx.fillStyle='rgba(0,0,0,.45)'; game.ctx.beginPath(); game.ctx.ellipse(0,11,16,5,0,0,TAU); game.ctx.fill();
-    if(c.opened){ game.ctx.globalAlpha=.38; game.ctx.fillStyle='#4a3a14'; roundRect(-16,-12,32,24,4); game.ctx.fill(); game.ctx.strokeStyle='#6b5518'; game.ctx.lineWidth=1.5; roundRect(-16,-12,32,24,4); game.ctx.stroke(); game.ctx.fillStyle='#8a6d1f'; game.ctx.font='700 9px "Chakra Petch"'; game.ctx.textAlign='center'; game.ctx.fillText('ABERTA',0,3); }
-    else {
-      const pulse=.6+Math.sin(c.bob*1.6)*.3;
-      game.ctx.strokeStyle='rgba(255,176,32,'+pulse+')'; game.ctx.lineWidth=2; game.ctx.beginPath(); game.ctx.arc(0,0,22+Math.sin(c.bob*1.6)*2,0,TAU); game.ctx.stroke();
-      game.ctx.fillStyle='#5a4310'; roundRect(-16,-12,32,24,4); game.ctx.fill(); game.ctx.strokeStyle='#ffb020'; game.ctx.lineWidth=1.8; roundRect(-16,-12,32,24,4); game.ctx.stroke();
-      game.ctx.fillStyle='#ffb020'; game.ctx.fillRect(-16,-2,32,4); game.ctx.fillRect(-3,-12,6,24);
-      game.ctx.fillStyle='#ffe9a8'; game.ctx.font='900 12px "Chakra Petch"'; game.ctx.textAlign='center'; game.ctx.fillText('?',0,-18);
-      game.ctx.font='700 8px "Chakra Petch"'; game.ctx.fillText('LOOT',0,21);
-    }
-    game.ctx.restore(); }
+  // caixas de loot: caixote militar verde-oliva (tampa com moldura
+  // rebaixada, fechos cinza, placa frontal na cor do conteúdo,
+  // argola lateral e pés) — desenho próprio, paridade com o Pixi.
+  for(const c of game.lootCrates){ if(!inView(c.x,c.y)) continue; const bobY=c.opened?0:Math.sin(c.bob)*1.6;
+    const ctx=game.ctx, open=lootOpenProgress(c,performance.now());
+    ctx.save(); ctx.translate(c.x,c.y+bobY);
+    ctx.fillStyle='rgba(0,0,0,.5)'; ctx.beginPath(); ctx.ellipse(0,17,23,6,0,0,TAU); ctx.fill();
+    if(!c.opened){ const pulse=.55+Math.sin(c.bob*1.6)*.3;
+      ctx.strokeStyle='rgba(255,200,80,'+pulse+')'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,27+Math.sin(c.bob*1.6)*2,0,TAU); ctx.stroke(); }
+    ctx.globalAlpha=c.opened?(.45+.55*(1-open))*.75:1;
+    // pés
+    ctx.fillStyle='#141a0e'; ctx.fillRect(-18,13,8,4); ctx.fillRect(10,13,8,4);
+    // corpo/frente
+    ctx.fillStyle=ITEM_ART.oliveBody; roundRect(-22,-4,44,19,3); ctx.fill();
+    ctx.strokeStyle=ITEM_ART.oliveLine; ctx.lineWidth=1.6; roundRect(-22,-4,44,19,3); ctx.stroke();
+    ctx.strokeStyle='rgba(0,0,0,.35)'; ctx.lineWidth=1.2; roundRect(-18,0,36,12,2); ctx.stroke();
+    // interior escuro aparece conforme a tampa levanta
+    if(open>0){ ctx.fillStyle=ITEM_ART.oliveDark; roundRect(-20,-6-open*3,40,7,2); ctx.fill(); }
+    // argola lateral direita
+    ctx.strokeStyle='#1c222b'; ctx.lineWidth=2.4; ctx.beginPath(); ctx.arc(19,6,4.2,0,TAU); ctx.stroke();
+    // placa frontal na cor do conteúdo/raridade
+    ctx.fillStyle=c.opened?'#6b7280':lootPlateColor(c,RARITIES); roundRect(-10,2.5,20,9,1.5); ctx.fill();
+    ctx.strokeStyle='rgba(0,0,0,.45)'; ctx.lineWidth=1; roundRect(-10,2.5,20,9,1.5); ctx.stroke();
+    // tampa (levanta e recua ao abrir)
+    ctx.save(); ctx.translate(0,-open*9);
+    ctx.fillStyle=ITEM_ART.oliveTop; roundRect(-22,-19,44,16,3); ctx.fill();
+    ctx.strokeStyle=ITEM_ART.oliveLine; ctx.lineWidth=1.6; roundRect(-22,-19,44,16,3); ctx.stroke();
+    ctx.fillStyle=ITEM_ART.oliveLid; roundRect(-16,-16,32,10,2); ctx.fill();
+    ctx.strokeStyle='rgba(0,0,0,.4)'; ctx.lineWidth=1.4; roundRect(-16,-16,32,10,2); ctx.stroke();
+    ctx.fillStyle=ITEM_ART.oliveTop;
+    for(const nx of [-19,-3,13]) ctx.fillRect(nx,-17.5,6,3);
+    // fechos metálicos sobre a emenda tampa/corpo
+    for(const lx of [-16,10]){ ctx.fillStyle=ITEM_ART.metal; roundRect(lx,-8,6,10,1.5); ctx.fill();
+      ctx.strokeStyle='#22282f'; ctx.lineWidth=1; roundRect(lx,-8,6,10,1.5); ctx.stroke();
+      ctx.fillStyle=ITEM_ART.metalDark; ctx.fillRect(lx+1,-3,4,2); }
+    ctx.restore();
+    ctx.globalAlpha=1;
+    ctx.fillStyle=c.opened?'#9aa3ad':'#ffe9a8'; ctx.font='700 8px "Chakra Petch"'; ctx.textAlign='center';
+    ctx.fillText(c.opened?'ABERTA':'LOOT',0,26);
+    ctx.restore(); }
   // objetos táticos do mapa: disjuntores (amarelo = ligado, vermelho
   // piscando = ala apagada) e tubulações/extintores de vapor
   if(typeof game.mapProps!=='undefined') for(const p of game.mapProps){
@@ -202,16 +229,49 @@ function draw(){
   for(const p of game.pickups){ if(!inView(p.x,p.y)) continue; const bobY=Math.sin(p.bob)*3;
     game.ctx.save(); game.ctx.translate(p.x,p.y+bobY);
     game.ctx.fillStyle='rgba(0,0,0,.45)'; game.ctx.beginPath(); game.ctx.ellipse(0,10,13,5,0,0,TAU); game.ctx.fill();
-    if(p.kind==='medkit'){ game.ctx.fillStyle='#e8eef6'; roundRect(-11,-11,22,22,5); game.ctx.fill(); game.ctx.fillStyle='#ff3b4e'; game.ctx.fillRect(-3,-8,6,16); game.ctx.fillRect(-8,-3,16,6); }
-    else if(p.kind==='armor'){ game.ctx.fillStyle='#22d3ee'; roundRect(-11,-12,22,24,5); game.ctx.fill(); game.ctx.fillStyle='#0b3542'; game.ctx.fillRect(-6,-12,12,7); }
-    else if(p.kind==='ammo'){ game.ctx.fillStyle='#8a6d1f'; roundRect(-11,-9,22,18,3); game.ctx.fill(); game.ctx.fillStyle='#ffb020'; game.ctx.fillRect(-11,-3,22,5); }
-    else { // arma no chão: base + miniatura real da arma + nome, na cor da raridade
+    // itens no chão na mesma linguagem militar: caixa oliva,
+    // fechos cinza e placa/etiqueta na cor do tipo (forma codifica
+    // junto da cor — cruz, chevron, balas — p/ o modo daltônico)
+    if(p.kind==='medkit'){ const ctx=game.ctx;
+      ctx.fillStyle='#141a0e'; ctx.fillRect(-11,9,6,3); ctx.fillRect(5,9,6,3);
+      ctx.fillStyle=ITEM_ART.oliveBody; roundRect(-14,-6,28,17,3); ctx.fill();
+      ctx.strokeStyle=ITEM_ART.oliveLine; ctx.lineWidth=1.5; roundRect(-14,-6,28,17,3); ctx.stroke();
+      ctx.fillStyle=ITEM_ART.oliveTop; roundRect(-14,-13,28,9,3); ctx.fill();
+      ctx.strokeStyle=ITEM_ART.oliveLine; roundRect(-14,-13,28,9,3); ctx.stroke();
+      ctx.fillStyle=ITEM_ART.metal; ctx.fillRect(-11,-7,4,6); ctx.fillRect(7,-7,4,6);
+      ctx.fillStyle='#e8eef6'; roundRect(-8,-2,16,11,2); ctx.fill();
+      ctx.fillStyle='#ff3b4e'; ctx.fillRect(-2,-0.5,4,8); ctx.fillRect(-5,1.5,10,4); }
+    else if(p.kind==='armor'){ const ctx=game.ctx;
+      ctx.fillStyle=ITEM_ART.oliveBody; roundRect(-13,-13,26,25,5); ctx.fill();
+      ctx.strokeStyle=ITEM_ART.oliveLine; ctx.lineWidth=1.5; roundRect(-13,-13,26,25,5); ctx.stroke();
+      ctx.fillStyle=ITEM_ART.oliveDark; ctx.fillRect(-13,-13,7,9); ctx.fillRect(6,-13,7,9);
+      ctx.strokeStyle='rgba(0,0,0,.4)'; ctx.lineWidth=1.2; roundRect(-9,-8,18,16,3); ctx.stroke();
+      ctx.strokeStyle='#22d3ee'; ctx.lineWidth=3; ctx.lineCap='round';
+      ctx.beginPath(); ctx.moveTo(-6,-3); ctx.lineTo(0,3); ctx.lineTo(6,-3); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-6,3); ctx.lineTo(0,9); ctx.lineTo(6,3); ctx.stroke();
+      ctx.fillStyle=ITEM_ART.metal; ctx.fillRect(-13,1,3,5); ctx.fillRect(10,1,3,5); }
+    else if(p.kind==='ammo'){ const ctx=game.ctx;
+      ctx.fillStyle='#141a0e'; ctx.fillRect(-12,8,6,3); ctx.fillRect(6,8,6,3);
+      ctx.fillStyle=ITEM_ART.oliveBody; roundRect(-15,-4,30,14,3); ctx.fill();
+      ctx.strokeStyle=ITEM_ART.oliveLine; ctx.lineWidth=1.5; roundRect(-15,-4,30,14,3); ctx.stroke();
+      ctx.fillStyle=ITEM_ART.oliveTop; roundRect(-15,-11,30,9,3); ctx.fill();
+      ctx.strokeStyle=ITEM_ART.oliveLine; roundRect(-15,-11,30,9,3); ctx.stroke();
+      ctx.fillStyle=ITEM_ART.metal; ctx.fillRect(-12,-5,4,6); ctx.fillRect(8,-5,4,6);
+      ctx.fillStyle=ITEM_ART.brass; roundRect(-8,1,16,6,1.5); ctx.fill();
+      ctx.fillStyle=ITEM_ART.brassLight;
+      for(let bx=-6;bx<=6;bx+=4){ ctx.beginPath(); ctx.moveTo(bx,1); ctx.lineTo(bx+1.6,-3); ctx.lineTo(bx+3.2,1); ctx.closePath(); ctx.fill(); } }
+    else { // arma no chão: estojo militar oliva + miniatura + nome, placa na cor da raridade
       const rc=(p.rarity&&RARITIES[p.rarity])?RARITIES[p.rarity].color:'#ffb020';
-      game.ctx.fillStyle='rgba(10,15,24,.92)'; roundRect(-27,-15,54,30,7); game.ctx.fill(); game.ctx.strokeStyle=rc; game.ctx.lineWidth=1.4; roundRect(-27,-15,54,30,7); game.ctx.stroke();
-      game.ctx.save(); game.ctx.translate(0,-2); paintWeapon(game.ctx,p.weapon,.62); game.ctx.restore();
-      game.ctx.fillStyle=rc; game.ctx.font='700 8.5px "Chakra Petch"'; game.ctx.textAlign='center'; game.ctx.fillText(WEAPONS[p.weapon].name.toUpperCase(),0,12);
-      if(p.rarity&&p.rarity!=='comum'){ game.ctx.font='700 8px "Chakra Petch"'; game.ctx.fillText('★ '+RARITIES[p.rarity].name.toUpperCase(),0,-20); }
-      if(p.attachment&&p.attachment!=='none'&&ATTACHMENTS[p.attachment]){ game.ctx.fillStyle='#7dd7f5'; game.ctx.font='700 8px "Chakra Petch"'; game.ctx.fillText((ATTACHMENTS[p.attachment].icon+' '+ATTACHMENTS[p.attachment].name).toUpperCase(),0,23); } }
+      game.ctx.fillStyle=ITEM_ART.oliveBody; roundRect(-28,-16,56,32,5); game.ctx.fill();
+      game.ctx.strokeStyle=ITEM_ART.oliveLine; game.ctx.lineWidth=1.6; roundRect(-28,-16,56,32,5); game.ctx.stroke();
+      game.ctx.fillStyle=ITEM_ART.oliveTop; roundRect(-28,-16,56,8,5); game.ctx.fill();
+      game.ctx.strokeStyle='rgba(0,0,0,.35)'; game.ctx.lineWidth=1.2; roundRect(-24,-5,48,17,3); game.ctx.stroke();
+      game.ctx.fillStyle=ITEM_ART.metal; game.ctx.fillRect(-20,-10,5,7); game.ctx.fillRect(15,-10,5,7);
+      game.ctx.fillStyle=rc; roundRect(-28,12,56,4,2); game.ctx.fill();
+      game.ctx.save(); game.ctx.translate(0,-1); paintWeapon(game.ctx,p.weapon,.62); game.ctx.restore();
+      game.ctx.fillStyle='#ffe9a8'; game.ctx.font='700 8.5px "Chakra Petch"'; game.ctx.textAlign='center'; game.ctx.fillText(WEAPONS[p.weapon].name.toUpperCase(),0,10);
+      if(p.rarity&&p.rarity!=='comum'){ game.ctx.fillStyle=rc; game.ctx.font='700 8px "Chakra Petch"'; game.ctx.fillText('★ '+RARITIES[p.rarity].name.toUpperCase(),0,-21); }
+      if(p.attachment&&p.attachment!=='none'&&ATTACHMENTS[p.attachment]){ game.ctx.fillStyle='#7dd7f5'; game.ctx.font='700 8px "Chakra Petch"'; game.ctx.fillText((ATTACHMENTS[p.attachment].icon+' '+ATTACHMENTS[p.attachment].name).toUpperCase(),0,24); } }
     game.ctx.restore(); }
   // terminal da defesa de ponto: base, anel pulsante e barra de vida
   if(game.defendPoint && game.gameMode==='campaign'){
@@ -233,8 +293,11 @@ function draw(){
   for(const ci of game.collectItems){ if(ci.taken) continue; if(!inView(ci.x,ci.y)) continue; const bobY=Math.sin(ci.bob)*3;
     game.ctx.save(); game.ctx.translate(ci.x,ci.y+bobY);
     game.ctx.strokeStyle='rgba(255,176,32,'+(.55+Math.sin(ci.bob*1.4)*.25)+')'; game.ctx.lineWidth=2; game.ctx.beginPath(); game.ctx.arc(0,0,17+Math.sin(ci.bob*1.4)*2,0,TAU); game.ctx.stroke();
-    game.ctx.fillStyle='#3a2c07'; roundRect(-11,-8,22,16,3); game.ctx.fill(); game.ctx.strokeStyle='#ffb020'; game.ctx.lineWidth=1.6; roundRect(-11,-8,22,16,3); game.ctx.stroke();
-    game.ctx.fillStyle='#ffb020'; game.ctx.fillRect(-11,-1.5,22,3); game.ctx.fillRect(-3,-8,6,4);
+    game.ctx.fillStyle=ITEM_ART.oliveBody; roundRect(-13,-7,26,16,3); game.ctx.fill(); game.ctx.strokeStyle=ITEM_ART.oliveLine; game.ctx.lineWidth=1.5; roundRect(-13,-7,26,16,3); game.ctx.stroke();
+    game.ctx.fillStyle=ITEM_ART.oliveTop; roundRect(-13,-12,26,7,3); game.ctx.fill(); game.ctx.strokeStyle=ITEM_ART.oliveLine; roundRect(-13,-12,26,7,3); game.ctx.stroke();
+    game.ctx.strokeStyle='#1c222b'; game.ctx.lineWidth=2; game.ctx.beginPath(); game.ctx.arc(0,-12,5,Math.PI,TAU); game.ctx.stroke();
+    game.ctx.fillStyle=ITEM_ART.metal; game.ctx.fillRect(-10,-7,4,6); game.ctx.fillRect(6,-7,4,6);
+    game.ctx.fillStyle=ITEM_ART.brass; roundRect(-7,-1,14,6,1.5); game.ctx.fill();
     game.ctx.restore(); }
   // refém: civil de camisa laranja, mãos para cima até ser libertado
   if(game.hostage){

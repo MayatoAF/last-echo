@@ -110,7 +110,7 @@ function spawnLootCrates(count, seedStr){
   }finally{ if(seedStr) setRng(null); }
 }
 function openLootCrate(c){
-  if(c.opened) return; c.opened=true;
+  if(c.opened) return; c.opened=true; c.openedAt=performance.now();
   if(!sfx.play('crateBreak',{volume:.85})) noise(.18,.28,900); sfx.play('lootRare',{volume:.5,delay:.12}); spawnParts(c.x,c.y,16,'#ffb020',220,420); spawnParts(c.x,c.y,8,'#ffe9a8',160,300);
   if(c.kind==='weapon' && c.weapon){
     const p=makePickup('weapon:'+c.weapon,c.x,c.y+6); p.rarity=c.rarity||'comum'; p.attachment=c.attachment||'none'; game.pickups.push(p);
