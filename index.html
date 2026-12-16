@@ -237,7 +237,7 @@
   <div class="overlay hidden" id="aboutScreen" style="display:none">
     <div class="card">
       <div class="screen-head"><button class="back-btn" data-back="menu" aria-label="Voltar">←</button><div><h2>Sobre</h2><p>Last Echo — recriação para um jogador, sem PvP.</p></div></div>
-      <p class="sub" id="appVersion" style="margin:0 0 8px">Versão v60</p>
+      <p class="sub" id="appVersion" style="margin:0 0 8px">Versão v61</p>
       <p class="sub" id="diagLine" style="margin:0 0 8px;font-size:12.5px;opacity:.85"></p>
       <p class="sub">Você só enxerga dentro do <strong>cone de tiro</strong> da sua arma — e os bots também só enxergam (e só atiram) dentro do cone das armas deles, então o cone deles entrega a posição de cada um. Trocar de arma muda o seu campo de visão: a escopeta abre um cone curto e largo, a DMR fecha num cone estreito e comprido. Limpe o mapa, pegue as armas dropadas pelos inimigos (e as das caixas de loot) e os suprimentos no chão, e chegue à extração. Ao fim de cada missão você pode <strong>salvar o progresso</strong> e retomar depois em <strong>Continuar</strong>.</p>
 
@@ -460,14 +460,37 @@ if('serviceWorker' in navigator){
      novo assume o controle, recarrega UMA vez para casar as versões.
      Só se já havia um controlador (update, não primeira instalação)
      e com trava em sessionStorage contra loop de reload. */
-  /* AVISO DE NOVA VERSÃO: em vez de recarregar em silêncio (podia
-     cair no meio de uma missão), mostra um aviso discreto e quem
-     decide é o jogador. Até ele tocar em Atualizar, a página segue
-     na versão carregada; o SW novo já assumiu o cache, então o
-     reload casa HTML e JS na mesma versão. */
+  /* AVISO DE NOVA VERSÃO: recarregar no meio de uma missão nunca.
+     Fora de missão (menu/fim de missão/game over) recarrega sozinho
+     uma vez — foi o buraco da v60: HTML novo dizia "Versão v60" no
+     Sobre mas o JS rodando era o da v59, e dispensar o aviso com
+     "Depois" mantinha o jogo velho a sessão inteira ("não mudou").
+     Em missão, mostra o aviso; "Depois" adia só até voltar ao menu,
+     quando o reload acontece. Trava de 60s contra loop. */
+  var updatePending=false;
+  function safeToReload(){
+    var s=window.game&&window.game.state;
+    return !s||s==='menu'||s==='complete'||s==='over';
+  }
+  function reloadForUpdate(){
+    try{
+      var last=+sessionStorage.getItem('le-update-reloaded')||0;
+      if(Date.now()-last<60000) return;
+      sessionStorage.setItem('le-update-reloaded',String(Date.now()));
+    }catch(e){}
+    window.location.reload();
+  }
+  function onUpdateReady(){
+    updatePending=true;
+    if(safeToReload()){ reloadForUpdate(); return; }
+    showUpdateToast();
+    var iv=setInterval(function(){
+      if(!updatePending){ clearInterval(iv); return; }
+      if(safeToReload()){ clearInterval(iv); reloadForUpdate(); }
+    },1000);
+  }
   function showUpdateToast(){
     if(document.getElementById('updateToast')) return;
-    try{ if(sessionStorage.getItem('le-update-dismissed')) return; }catch(e){}
     var d=document.createElement('div');
     d.id='updateToast';
     d.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));z-index:9998;display:flex;align-items:center;gap:10px;background:rgba(8,15,26,.95);border:1px solid #164e63;border-radius:14px;padding:10px 12px;font-family:Inter,system-ui,sans-serif;color:#e2e8f0;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:calc(100vw - 24px)';
@@ -477,12 +500,13 @@ if('serviceWorker' in navigator){
     document.body.appendChild(d);
     document.getElementById('updateNow').onclick=function(){ window.location.reload(); };
     document.getElementById('updateLater').onclick=function(){
-      try{ sessionStorage.setItem('le-update-dismissed','1'); }catch(e){}
+      /* "Depois" = depois da missão, não "nunca": o vigia em
+         onUpdateReady recarrega ao voltar ao menu. */
       d.remove();
     };
   }
   if(navigator.serviceWorker.controller){
-    navigator.serviceWorker.addEventListener('controllerchange',showUpdateToast);
+    navigator.serviceWorker.addEventListener('controllerchange',onUpdateReady);
   }
   /* FIM CACHE-MISTO */
   window.addEventListener('load',function(){
