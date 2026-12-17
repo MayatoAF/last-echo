@@ -25,3 +25,12 @@ import './telas.js';
    só garante que as settings estão carregadas. As funções dos
    módulos continuam publicadas em globalThis (API pública). */
 initStore();
+
+/* Versão exibida no Sobre: escrita por ESTE JS (cache-first), nunca
+   pelo HTML (network-first). Em cache misto, HTML novo com JS velho
+   mostra a versão velha — a verdade — em vez de mentir a nova
+   (foi o "Versão v60" com JS v59). Quem sobe é `npm run bump`,
+   junto do CACHE_VERSION; trava em tests/sw.test.mjs. */
+const APP_VERSION = 'v63';
+const appVersionEl = document.getElementById('appVersion');
+if (appVersionEl) appVersionEl.textContent = 'Versão ' + APP_VERSION;

@@ -43,7 +43,7 @@ function listGameFiles() {
    cálculo daqui: arquivos da lista ASSETS (exceto './'), ordem
    alfabética, caminho + '\0' + bytes + '\0' no hash. */
 const FINGERPRINTS = {
-  v62: 'ca63ab7a94d95db581f025f5b08b6fd046ce3c40e0d046f71a83259adc1cbd00',
+  v63: '9af5ecff2a39c8de724e84ed2b8398d187a3e0cced4fe64eec3544d12a7eef49',
 };
 function precacheFingerprint() {
   const h = createHash('sha256');
@@ -79,12 +79,19 @@ describe('service worker: precache', () => {
     assert.ok(swSrc.includes('caches.delete(n)'));
     assert.ok(swSrc.includes("names.filter((n) => n !== CACHE_NAME)"));
   });
-  it('versão exibida no Sobre (#appVersion) é a mesma do CACHE_VERSION', () => {
+  it('versão do Sobre vem do JS rodando (APP_VERSION), não do HTML', () => {
     const version = swSrc.match(/const CACHE_VERSION = '(v\d+)';/)[1];
-    const shown = indexSrc.match(/id="appVersion"[^>]*>Versão (v\d+)</);
-    assert.ok(shown, 'index.html sem #appVersion "Versão vN" na tela Sobre');
+    const mainSrc = readFileSync(join(ROOT, 'assets/js/main.js'), 'utf8');
+    const shown = mainSrc.match(/const APP_VERSION = '(v\d+)';/);
+    assert.ok(shown, 'main.js sem APP_VERSION');
     assert.equal(shown[1], version,
-      `Sobre mostra ${shown[1]} mas CACHE_VERSION é ${version} — rode npm run bump (atualiza os dois juntos)`);
+      `APP_VERSION é ${shown[1]} mas CACHE_VERSION é ${version} — rode npm run bump`);
+    assert.ok(mainSrc.includes("getElementById('appVersion')"),
+      'main.js não escreve #appVersion');
+    // HTML é network-first: número aqui mentiria em cache misto
+    // (HTML novo + JS velho, o "Versão v60" com JS v59).
+    assert.ok(!/id="appVersion"[^>]*>Versão v\d+</.test(indexSrc),
+      'index.html voltou a afirmar a versão no HTML');
   });
   it('TRAVA DO BUMP: fingerprint do precache bate com o CACHE_VERSION registrado', () => {
     const version = swSrc.match(/const CACHE_VERSION = '(v\d+)';/)[1];

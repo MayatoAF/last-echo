@@ -27,18 +27,19 @@ const oldVersion = 'v' + versionMatch[1];
 const newVersion = 'v' + (Number(versionMatch[1]) + 1);
 const assets = [...assetsMatch[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
 
-/* Versão exibida na tela Sobre (#appVersion no index.html) acompanha
-   o CACHE_VERSION: atualiza ANTES do fingerprint, porque o
-   index.html entra no hash do precache. Teste em tests/sw.test.mjs
-   trava que as duas nunca divergem. */
-const indexPath = join(ROOT, 'index.html');
-const indexSrc = readFileSync(indexPath, 'utf8');
-if (!/id="appVersion"[^>]*>Versão v\d+</.test(indexSrc)) {
-  throw new Error('#appVersion "Versão vN" não encontrado no index.html');
+/* Versão exibida no Sobre é escrita pelo JS (APP_VERSION em
+   assets/js/main.js, cache-first), nunca pelo HTML (network-first,
+   que em cache misto afirmaria a versão nova rodando JS velho).
+   Atualiza ANTES do fingerprint, porque o main.js entra no hash
+   do precache. Trava em tests/sw.test.mjs. */
+const mainPath = join(ROOT, 'assets/js/main.js');
+const mainSrc = readFileSync(mainPath, 'utf8');
+if (!/const APP_VERSION = 'v\d+';/.test(mainSrc)) {
+  throw new Error("APP_VERSION não encontrado em assets/js/main.js");
 }
-writeFileSync(indexPath, indexSrc.replace(
-  /(id="appVersion"[^>]*>)Versão v\d+</,
-  `$1Versão ${newVersion}<`
+writeFileSync(mainPath, mainSrc.replace(
+  /const APP_VERSION = 'v\d+';/,
+  `const APP_VERSION = '${newVersion}';`
 ));
 
 const h = createHash('sha256');
