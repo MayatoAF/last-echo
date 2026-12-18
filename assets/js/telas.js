@@ -349,9 +349,28 @@ function renderAllUpgradeUI(){
   const p=document.getElementById('pausePoints'); if(p) p.textContent=game.upgradePoints+' ponto'+(game.upgradePoints===1?'':'s')+' disponível'+(game.upgradePoints===1?'':'is')+' — gaste agora';
   const box=document.getElementById('pauseUpgradeBox'); if(box) box.classList.toggle('hidden', game.upgradePoints<1);
 }
+/* Preview do Novo Jogo: a tela mostra campanha zerada, mas só ABRIR e
+   voltar não pode apagar a progressão salva. Guardamos snapshot,
+   suprimimos a gravação durante o preview (persistProgression) e
+   restauramos ao voltar ao menu; iniciar de verdade descarta o
+   snapshot e reseta valendo. Fechar o app no preview também não
+   apaga: nada foi gravado. */
+let _newGameSnapshot=null;
+function beginNewGamePreview(){
+  _newGameSnapshot={upgrades:Object.assign({},game.upgrades),upgradePoints:game.upgradePoints,playerLevel:game.playerLevel,playerXp:game.playerXp,selectedHero:game.selectedHero,heroBrowseKey:game.heroBrowseKey,settingsHero:game.settings.hero,settingsAbility:game.settings.ability};
+  game._newGamePreview=true;
+  resetCampaignProgression();
+}
+function endNewGamePreview(restore){
+  const snap=_newGameSnapshot; _newGameSnapshot=null; game._newGamePreview=false;
+  if(!restore || !snap) return;
+  game.upgrades=Object.assign({},snap.upgrades); game.upgradePoints=snap.upgradePoints; game.playerLevel=snap.playerLevel; game.playerXp=snap.playerXp; game.selectedHero=snap.selectedHero; game.heroBrowseKey=snap.heroBrowseKey;
+  if(snap.settingsHero) game.settings.hero=snap.settingsHero; if(snap.settingsAbility) game.settings.ability=snap.settingsAbility;
+  syncAbilityToHero(); persistProgression();
+}
 function openScreen(name){
-  if(name==='menu'){ game.state='menu'; showOverlay('menuScreen'); refreshMenuMeta(); }
-  else if(name==='newgame'){ resetCampaignProgression(); showOverlay('newGameScreen'); syncDiffUI(); renderAllHeroGrids(); renderAllAbilityGrids(); renderAllUpgradeUI(); }
+  if(name==='menu'){ endNewGamePreview(true); game.state='menu'; showOverlay('menuScreen'); refreshMenuMeta(); }
+  else if(name==='newgame'){ beginNewGamePreview(); showOverlay('newGameScreen'); syncDiffUI(); renderAllHeroGrids(); renderAllAbilityGrids(); renderAllUpgradeUI(); }
   else if(name==='survival'){ refreshSurvivalScreen(); showOverlay('survivalScreen'); }
   else if(name==='daily'){ refreshDailyScreen(); showOverlay('dailyScreen'); }
   else if(name==='saves'){ renderSaves(); showOverlay('savesScreen'); }
@@ -374,6 +393,7 @@ function bindTabBar(barEl,panelScope,btnAttr,panelAttr){
   }));
 }
 function startGame(){
+  endNewGamePreview(false); /* iniciar vale: snapshot descartado, reset abaixo grava */
   audio();
   game.isDailyRun=false; game.dailyConfig=null;
   // A dificuldade do jogo novo é a das Configurações (não há seletor nesta tela)

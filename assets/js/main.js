@@ -31,6 +31,6 @@ initStore();
    mostra a versão velha — a verdade — em vez de mentir a nova
    (foi o "Versão v60" com JS v59). Quem sobe é `npm run bump`,
    junto do CACHE_VERSION; trava em tests/sw.test.mjs. */
-const APP_VERSION = 'v63';
+const APP_VERSION = 'v64';
 const appVersionEl = document.getElementById('appVersion');
 if (appVersionEl) appVersionEl.textContent = 'Versão ' + APP_VERSION;
