@@ -3,6 +3,7 @@ import { rngNow } from './engine/rng.js';
 import { game } from './store.js';
 import { shotHearingRadius, abilityCdFor, abilityEffectMult, ABILITY_UPGRADE_MAX, ABILITY_UPGRADE_UNLOCK, normalizeHeroStats } from './systems/hero-rules.js';
 import { BOSSES, bossForMission, bossEncounterFor } from './entities/bosses.js'; // definições/variantes/fase 2/telegráfia: lógica pura (Frente 3)
+import { baseLineage, validateLineage, evolveLineage, fitnessOf } from './entities/evolved-traits.js'; // evolução contínua dos bots: lógica pura, persistência aqui
 /* Last Echo — DADOS (módulo): setup da tela, helpers, configurações do
    aparelho, armas, raridades, habilidades, upgrades, heróis/XP, missões e
    recompensas (dados). A serialização/validação do localStorage vive em
@@ -232,6 +233,40 @@ game.survivalWave=0; game.survivalBetweenT=0; // >0 = contagem entre ondas
 game.survivalRecord={wave:0,kills:0,score:0};
 try{ if(game.settings && game.settings.survivalRecord && typeof game.settings.survivalRecord==='object'){ game.survivalRecord={wave:Math.max(0,game.settings.survivalRecord.wave|0),kills:Math.max(0,game.settings.survivalRecord.kills|0),score:Math.max(0,game.settings.survivalRecord.score|0)}; } }catch(e){ dbgWarn('dados',e); }
 function persistSurvivalRecord(){ try{ game.settings.survivalRecord={wave:game.survivalRecord.wave,kills:game.survivalRecord.kills,score:game.survivalRecord.score}; persistSettings(); }catch(e){ dbgWarn('dados',e); } }
+/* ============ EVOLUÇÃO CONTÍNUA DOS BOTS (v66) ============
+   A linhagem vive nas settings do aparelho (settings.evoLineage,
+   schema em evolved-traits.js) — NÃO é save de campanha: Contrato
+   Diário evolui a linhagem como qualquer missão, sem gravar save.
+   Só evolui com o interruptor ligado; desligado, nada é lido nem
+   gravado e a IA é a de sempre. Boss e minion/clone ficam fora. */
+function getLineage(){ try{ return validateLineage(game.settings && game.settings.evoLineage); }catch(e){ dbgWarn('dados',e); return baseLineage(); } }
+function persistLineage(lin){ try{ game.settings.evoLineage=validateLineage(lin); persistSettings(); }catch(e){ dbgWarn('dados',e); } }
+function resetLineage(){ persistLineage(baseLineage()); return getLineage(); }
+/* Avalia os bots da missão/onda que acabou e gera a próxima
+   geração. Cada bot entra uma vez só (_evoCounted): onda limpa +
+   game over na onda seguinte não reavalia quem já contou, e
+   missionComplete + gameOver não evoluem duas vezes os mesmos.
+   Devolve a nova geração (número) ou null se não evoluiu. */
+function evolveBotsFromMatch(){
+  try{
+    if(!game.settings || !game.settings.evolvedBots) return null;
+    const evaluated=[];
+    for(const b of (game.bots||[])){
+      if(!b || b.isBoss || b.isMinion || !b.traits || b._evoCounted) continue;
+      b._evoCounted=true;
+      evaluated.push({ traits:b.traits, fitness:fitnessOf({
+        dmg:b._evoDmg||0, combatT:b._evoCombatT||0,
+        killedPlayer:!!b._evoKilledPlayer, alive:!b.dead,
+        hpFrac:b.maxhp?Math.max(0,b.hp)/b.maxhp:0 }) });
+    }
+    if(evaluated.length<2) return null;
+    const before=getLineage();
+    const after=evolveLineage(before,evaluated);
+    if(after.generation===before.generation) return null;
+    persistLineage(after);
+    return after.generation;
+  }catch(e){ dbgWarn('dados',e); return null; }
+}
 function modifierSpeedMult(){ return hasModifier('fast')?1.35:1; }
 
 /* ============ RECOMPENSAS: SKINS, ESTATÍSTICAS E CONQUISTAS ============
@@ -356,7 +391,7 @@ function recordDailyResult(dateStr, timeSec, scoreVal, completed){
   return rec;
 }
 
-Object.assign(globalThis,{TAU,clamp,dist,angDiff,rand,randi,resize,WEAPONS,RARITIES,rollRarity,ATTACHMENTS,rollAttachment,attachmentOf,hearingRadiusFor,coneFor,coneForBlend,aimCloseRate,targetInCone,DIFFS,ABILITIES,HEROES,HERO_ABILITY,HERO_COLORS,heroAbilityKey,syncAbilityToHero,xpForLevel,unlocksAtLevel,gainXp,onLevelUp,rollCdTotal,UPGRADE_DEFS,persistProgression,resetCampaignProgression,getEffWeapon,BOSSES,bossForMission,bossEncounterFor,MISSION_TYPES,missionTypeFor,MODIFIER_LIST,modifierForMission,modifierForWave,hasModifier,persistSurvivalRecord,modifierSpeedMult,HERO_SKINS,WEAPON_SKINS,ACHIEVEMENTS,ACH_BY_ID,persistRewards,persistHeroStats,abilityUpgradeLvl,abilityCdTotal,abilityEffect,heroSkinPalette,weaponSkinPalette,effectiveHeroPalette,resetMissionStats,fmtMissionTime,unlockAchievement,MAX_LEVEL,dailyDateStr,hashSeedStr,dailyConfigFor,dailyRecordFor,recordDailyResult});
+Object.assign(globalThis,{TAU,clamp,dist,angDiff,rand,randi,resize,WEAPONS,RARITIES,rollRarity,ATTACHMENTS,rollAttachment,attachmentOf,hearingRadiusFor,coneFor,coneForBlend,aimCloseRate,targetInCone,DIFFS,ABILITIES,HEROES,HERO_ABILITY,HERO_COLORS,heroAbilityKey,syncAbilityToHero,xpForLevel,unlocksAtLevel,gainXp,onLevelUp,rollCdTotal,UPGRADE_DEFS,persistProgression,resetCampaignProgression,getEffWeapon,BOSSES,bossForMission,bossEncounterFor,MISSION_TYPES,missionTypeFor,MODIFIER_LIST,modifierForMission,modifierForWave,hasModifier,persistSurvivalRecord,getLineage,resetLineage,evolveBotsFromMatch,modifierSpeedMult,HERO_SKINS,WEAPON_SKINS,ACHIEVEMENTS,ACH_BY_ID,persistRewards,persistHeroStats,abilityUpgradeLvl,abilityCdTotal,abilityEffect,heroSkinPalette,weaponSkinPalette,effectiveHeroPalette,resetMissionStats,fmtMissionTime,unlockAchievement,MAX_LEVEL,dailyDateStr,hashSeedStr,dailyConfigFor,dailyRecordFor,recordDailyResult});
 /* Canvas do jogo no store: os outros módulos leem game.cv/game.ctx
    (canvas #game) e game.dark/game.dctx (canvas de escuridão, usado
    pelo renderer 2D). Aqui eles continuam consts locais — resize()

@@ -9,7 +9,7 @@ import { ARCHETYPES, archetypeOf, BOT_SPEED_CAP, GRENADE, grenadierCanThrow, sus
 import { buildFlowField, sampleFlow, FLOW_CELL, FLOW_REBUILD_MS } from './flow-field.js';
 import { leadFactor, leadPoint } from './lead.js';
 import { shouldRout, isWavering } from './morale.js';
-import { traitOf, pickPersonality } from './evolved-traits.js';
+import { traitOf, pickFromLineage } from './evolved-traits.js';
 import { bossEncounterFor, bossHpFor, shouldEnterPhase2, TELEGRAPH_MS,
   summonCountFor, summonCapFor, SHOCKWAVE, inShockwaveBand, VENOM, BOSS_HIT_DMG } from './bosses.js';
 
@@ -180,7 +180,15 @@ function spawnBot(spec,hpMult,speedMult,minDist,zone){
     grenadeCd:rand(GRENADE.initialCdMs[0],GRENADE.initialCdMs[1]), grenadeWindupT:0, grenadeTx:0, grenadeTy:0,
     speed:speed, dead:false, stepPhase:rand(0,TAU),
     variant:randi(0,2), isMinion:false, isDecoy:false, zone:(typeof zone==='number'?zone:null), stuckT:0, targetT:0, lastPX:s.x, lastPY:s.y, sampleT:0, avoidT:0, avoidAng:0};
-  if(game.settings && game.settings.evolvedBots) b.traits=pickPersonality();
+  /* Bots evoluídos: genoma sorteado da linhagem do aparelho
+     (geração 0 = 3 personalidades base; depois evolui contra o
+     jogador — dados.js/evolveBotsFromMatch). _evo* é o placar do
+     bot pra fitness no fim da missão/onda. Desligado: sem traits,
+     IA de sempre. */
+  if(game.settings && game.settings.evolvedBots){
+    b.traits=pickFromLineage(typeof getLineage==='function'?getLineage():null);
+    b._evoDmg=0; b._evoCombatT=0; b._evoKilledPlayer=false; b._evoCounted=false;
+  }
   game.bots.push(b); return b;
 }
 
@@ -306,7 +314,7 @@ function executeBossTele(b){
     for(const pt of tele.points){
       game.grenades.push({x:b.x,y:b.y,tx:pt.x,ty:pt.y,sx:b.x,sy:b.y,t:0,dur:550,
         vx:0,vy:0,fuse:550,fromPlayer:false,r:7,blastR:105,
-        dmg:Math.round(38*D.eDmg),enemyGrenade:true});
+        dmg:Math.round(38*D.eDmg),enemyGrenade:true,owner:null}); // boss fora da evolução
     }
     beep(420,.1,.12);
   }
@@ -461,6 +469,8 @@ function botSeesPlayer(b){
 }
 function botUpdate(b,dt){
   if(b.dead) return;
+  /* Fitness da evolução contínua: tempo em combate (engage). */
+  if(b.traits && b.state==='engage') b._evoCombatT=(b._evoCombatT||0)+dt;
   const D=DIFFS[game.diffIdx];
   if(b.reloading>0){ b.reloading-=dt*1000; if(b.reloading<=0){ const need=WEAPONS[b.weapon].mag-b.mag, take=Math.min(need, 999); b.mag+=take; } }
   if(b.stunT>0){ b.stunT-=dt*1000;
@@ -701,7 +711,7 @@ function botUpdate(b,dt){
         game.grenades.push({x:b.x,y:b.y,tx:b.grenadeTx,ty:b.grenadeTy,
           sx:b.x,sy:b.y,t:0,dur:GRENADE.flightMs,
           vx:0,vy:0,fuse:GRENADE.flightMs,fromPlayer:false,r:7,
-          blastR:GRENADE.blastR,dmg:Math.round(GRENADE.dmg*D.eDmg),enemyGrenade:true});
+          blastR:GRENADE.blastR,dmg:Math.round(GRENADE.dmg*D.eDmg),enemyGrenade:true,owner:b}); // dono p/ fitness
         if(dist(b,game.player)<620) beep(520,.09,.12);
       }
     } else if(grenadierCanThrow({archetype:b.archetype,sees:sees,suspicion:b.suspicion||0,engaged:b.state==='engage',dist:dist(b,game.player),

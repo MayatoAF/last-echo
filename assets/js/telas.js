@@ -202,6 +202,10 @@ function syncSettingsUI(){
   setT('setVibration',game.settings.vibration!==false); setT('setColorblind',!!game.settings.colorblind);
   setT('setMinimap',game.settings.minimap!==false);
   setT('setEvolvedBots',!!game.settings.evolvedBots);
+  { const gl=$('evoGenLabel');
+    if(gl && typeof getLineage==='function'){ const g=getLineage().generation;
+      gl.textContent = g>0 ? ('Geração '+g+' — evoluída contra você neste aparelho')
+                           : 'Geração 0 — personalidades base'; } }
   { const mv=Math.round((typeof game.settings.musicVolume==='number'?game.settings.musicVolume:.75)*100);
     const sv=Math.round((typeof game.settings.sfxVolume==='number'?game.settings.sfxVolume:.8)*100);
     const mEl=$('musicVol'), sEl=$('sfxVol');
@@ -427,6 +431,10 @@ function loadSave(id){
   showBanner('Save carregado','Retomando na Missão '+game.mission);
 }
 function missionComplete(){
+  /* Evolução contínua: fim de missão (campanha ou Contrato) gera a
+     próxima geração da linhagem — settings do aparelho, nunca save
+     de campanha. Desligado, evolveBotsFromMatch não faz nada. */
+  if(typeof evolveBotsFromMatch==='function') evolveBotsFromMatch();
   if(typeof musicStop==='function') musicStop();
   heroStatEvent('completed'); // estatística por herói: extraiu = concluída
   sfx.extract();
@@ -601,6 +609,10 @@ function goNextMission(){
   hideAllOverlays(); $('hud').classList.add('on'); document.body.classList.add('playing'); game.state='play'; spawnMission(game.mission);
 }
 function gameOver(){
+  /* Evolução contínua: morrer também ensina os bots — a geração
+     vira com quem te derrubou pesando no fitness (na Sobrevivência,
+     a onda final; as anteriores já evoluíram ao limpar). */
+  if(typeof evolveBotsFromMatch==='function') evolveBotsFromMatch();
   // Estatística por herói: só conta morte se o JOGADOR morreu
   // (terminal destruído na defesa encerra sem morte).
   if(game.player && game.player.dead) heroStatEvent('deaths'); else if(game._runHero) persistHeroStats();
@@ -758,6 +770,17 @@ bindToggle('setSound','sound'); bindToggle('setShake','shake');
 bindToggle('setVibration','vibration'); bindToggle('setColorblind','colorblind');
 bindToggle('setMinimap','minimap');
 bindToggle('setEvolvedBots','evolvedBots');
+{ /* Reset da linhagem em dois toques (sem confirm() do navegador):
+     o primeiro arma, o segundo volta pras personalidades base. */
+  const rb=$('btnResetLineage'); let armed=false, armT=null;
+  if(rb) rb.addEventListener('click',()=>{
+    if(!armed){ armed=true; rb.textContent='Confirmar reset?'; rb.classList.add('on');
+      clearTimeout(armT); armT=setTimeout(()=>{ armed=false; rb.textContent='Resetar linhagem'; rb.classList.remove('on'); },3500); return; }
+    clearTimeout(armT); armed=false; rb.classList.remove('on'); rb.textContent='Resetar linhagem';
+    if(typeof resetLineage==='function') resetLineage();
+    syncSettingsUI();
+  });
+}
 { const bindScale=(rowId,attr,key)=>{ const row=$(rowId); if(!row) return; row.addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b) return; game.settings[key]=parseFloat(b.dataset[attr]); persistSettings(); syncSettingsUI(); }); };
   bindScale('hudScaleRow','hs','hudScale');
   { const mEl=$('musicVol'); if(mEl) mEl.addEventListener('input',()=>{ game.settings.musicVolume=mEl.value/100; persistSettings(); syncSettingsUI(); if(typeof musicSetVolume==='function') musicSetVolume(); });

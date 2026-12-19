@@ -401,7 +401,7 @@ function damageCrate(ci,dmg,fromPlayer){
   if(fromPlayer) game.score+=15;
   return true;
 }
-function explodeAt(x,y,radius,dmg,fromPlayer,source){
+function explodeAt(x,y,radius,dmg,fromPlayer,source,owner){
   if(game.player && Math.hypot(game.player.x-x,game.player.y-y)<520) haptic(game,'explode');
   game.flashes.push({x:x,y:y,r:radius*1.5,ttl:160,max:160,angle:0,cone:6});
   game.radiusFx.push({x:x,y:y,r:radius,ttl:420,max:420});
@@ -415,7 +415,7 @@ function explodeAt(x,y,radius,dmg,fromPlayer,source){
   for(let ci=game.crates.length-1;ci>=0;ci--){ const c=game.crates[ci];
     if(Math.hypot(c.x+c.w/2-x,c.y+c.h/2-y)<radius+Math.max(c.w,c.h)/2) damageCrate(ci,dmg,fromPlayer); }
   if(fromPlayer){ for(const b of game.bots){ if(!b.dead && Math.hypot(b.x-x,b.y-y)<radius+b.r) damage(b,dmg,true,source); } }
-  else if(game.player && !game.player.dead && Math.hypot(game.player.x-x,game.player.y-y)<radius+game.player.r){ if(game.player.rollT<=0 && game.player.shieldT<=0){ game.damageDirWorld=Math.atan2(y-game.player.y,x-game.player.x); damage(game.player,dmg,false); } }
+  else if(game.player && !game.player.dead && Math.hypot(game.player.x-x,game.player.y-y)<radius+game.player.r){ if(game.player.rollT<=0 && game.player.shieldT<=0){ game.damageDirWorld=Math.atan2(y-game.player.y,x-game.player.x); damage(game.player,dmg,false,null,owner); } }
 }
 /* Estatísticas por herói: encerra a partida atual contando o evento
    ('completed' ao extrair, 'deaths' ao morrer) uma única vez. Sair
@@ -532,7 +532,7 @@ function fireBossShot(b){
   bl.x=b.x+Math.cos(a)*26; bl.y=b.y+Math.sin(a)*26;
   bl.vx=Math.cos(a)*1500; bl.vy=Math.sin(a)*1500;
   bl.turret=false; bl.dmg=(b.bossDef&&b.bossDef.laserDmg?b.bossDef.laserDmg:38)*DIFFS[game.diffIdx].eDmg;
-  bl.from='b'; bl.wk='dmr'; bl.life=900; bl.expl=null; bl.fast=true;
+  bl.from='b'; bl.wk='dmr'; bl.life=900; bl.expl=null; bl.fast=true; bl.owner=null; // boss fora da evolução
   game.bullets.push(bl); spawnTracer(bl.x,bl.y,bl.vx,bl.vy,'b');
   game.flashes.push({x:b.x+Math.cos(a)*30,y:b.y+Math.sin(a)*30,r:120,ttl:60,max:60,angle:a,cone:.5});
   sfx.eshot(b.x,b.y); spawnParts(b.x+Math.cos(a)*26,b.y+Math.sin(a)*26,3,'#ff3b4e',200,240);
@@ -546,7 +546,7 @@ function fireBossProjectiles(b,angles,dmg,speed,wk){
     const bl=obtainBullet();
     bl.x=b.x+Math.cos(a)*28; bl.y=b.y+Math.sin(a)*28;
     bl.vx=Math.cos(a)*speed; bl.vy=Math.sin(a)*speed;
-    bl.turret=false; bl.dmg=dmg; bl.from='b'; bl.wk=wk||'rifle';
+    bl.turret=false; bl.dmg=dmg; bl.from='b'; bl.wk=wk||'rifle'; bl.owner=null; // boss fora da evolução
     bl.life=620; bl.expl=null; bl.fast=true;
     game.bullets.push(bl); spawnTracer(bl.x,bl.y,bl.vx,bl.vy,'b');
   }
@@ -568,7 +568,7 @@ function shoot(e,isPlayer){
     const a=e.angle+sp;
     const bl=obtainBullet(); // objeto do pool: reutilizado, sem alocação por tiro
     bl.x=e.x+Math.cos(e.angle)*20; bl.y=e.y+Math.sin(e.angle)*20; bl.vx=Math.cos(a)*w.speed; bl.vy=Math.sin(a)*w.speed;
-    bl.dmg=w.dmg*rand(.85,1.15)*(isPlayer?1:DIFFS[game.diffIdx].eDmg*dmgMult); bl.from=isPlayer?'p':'b'; bl.wk=e.weapon; bl.life=(coneRange/w.speed)*1000;
+    bl.dmg=w.dmg*rand(.85,1.15)*(isPlayer?1:DIFFS[game.diffIdx].eDmg*dmgMult); bl.from=isPlayer?'p':'b'; bl.wk=e.weapon; bl.owner=isPlayer?null:e; // dono p/ fitness da evolução contínua bl.life=(coneRange/w.speed)*1000;
     bl.expl=w.expl?{r:w.expl.radius,dmg:Math.round(w.expl.dmg*(isPlayer?1:DIFFS[game.diffIdx].eDmg*dmgMult))}:null; bl.turret=false;
     // Projéteis rápidos (DMR, speed >= 1300) e os do boss usam colisão
     // CONTÍNUA (segmento vs parede) no update — os demais, ponto final.
@@ -587,7 +587,7 @@ function alertBots(x,y,r){
   if(typeof aiHearShot==='function'){ aiHearShot(x,y,r); return; }
   for(const b of game.bots){ if(!b.dead && Math.hypot(b.x-x,b.y-y)<r && b.state!=='engage'){ b.state='alert'; b.lastSeen={x,y}; b.alertT=4000; } }
 }
-function damage(target,dmg,fromPlayer,source){
+function damage(target,dmg,fromPlayer,source,attacker){
   if(target.dead) return;
   if(target===game.player && game.spawnProt>0) return;
   if(target===game.player && (game.player.rollT>0 || game.player.shieldT>0)){ spawnParts(target.x,target.y,4,'#22d3ee',140,220); return; }
@@ -643,6 +643,12 @@ function damage(target,dmg,fromPlayer,source){
   if(target===game.player){ showDamageDirection(); haptic(game,'hurt'); }
   if(fromPlayer && target!==game.player && !target.isBoss){
     target.morale=moraleAfterDamage(target.morale??100,rest*traitOf(target,'moraleSens'),target.maxhp); target._attackedT=performance.now();
+  }
+  /* Fitness da evolução contínua: dano ao jogador e o abate dele
+     contam pro bot dono do tiro/granada (boss sem traits, fora). */
+  if(target===game.player && attacker && attacker.traits){
+    attacker._evoDmg=(attacker._evoDmg||0)+dmg;
+    if(target.hp<=0) attacker._evoKilledPlayer=true;
   }
   if(target.hp<=0) kill(target,fromPlayer);
 }
@@ -776,6 +782,10 @@ function checkSurvivalWaveClear(){
   if(game.totalKills>game.survivalRecord.kills) game.survivalRecord.kills=game.totalKills;
   if(Math.round(game.score)>game.survivalRecord.score) game.survivalRecord.score=Math.round(game.score);
   persistSurvivalRecord();
+  /* Evolução contínua: onda limpa = próxima geração já vale na
+     onda seguinte (e persiste na linhagem do aparelho). */
+  { const gen=(typeof evolveBotsFromMatch==='function')?evolveBotsFromMatch():null;
+    if(gen!==null) feed('🧬 Os bots evoluíram — geração '+gen+' na próxima onda'); }
   showBanner('🌊 Onda '+game.survivalWave+' limpa!','+150 · Respire: a próxima onda vem em instantes');
   feed('🌊 Onda '+game.survivalWave+' limpa! Recorde: onda '+game.survivalRecord.wave);
   refreshObjective();
@@ -1174,9 +1184,9 @@ function updateBullets(dt){
     }
     if(!dead){
       if(bl.from==='p'){ const near=dynNear(dynBots,bl.x,bl.y,48,_dynOut); for(const b of near){ if(!b.dead && Math.hypot(b.x-bl.x,b.y-bl.y)<b.r+3){ if(game.missionStats && !bl.turret) game.missionStats.hits++; damage(b,bl.dmg,true,bl.wk); dead=true; break; } } }
-      else if(!game.player.dead && Math.hypot(game.player.x-bl.x,game.player.y-bl.y)<game.player.r+3){ game.damageDirWorld=Math.atan2(-bl.vy,-bl.vx); damage(game.player,bl.dmg,false); dead=true; }
+      else if(!game.player.dead && Math.hypot(game.player.x-bl.x,game.player.y-bl.y)<game.player.r+3){ game.damageDirWorld=Math.atan2(-bl.vy,-bl.vx); damage(game.player,bl.dmg,false,null,bl.owner); dead=true; }
     }
-    if(dead){ if(bl.expl) explodeAt(bl.x,bl.y,bl.expl.r,bl.expl.dmg,bl.from==='p',bl.wk);
+    if(dead){ if(bl.expl) explodeAt(bl.x,bl.y,bl.expl.r,bl.expl.dmg,bl.from==='p',bl.wk,bl.owner);
       // Poeira de impacto: bala que morre NA PAREDE solta poeira
       // cinza (3 partículas lentas); no alvo ou no fim do alcance,
       // continua a faísca amarela de antes.
@@ -1218,11 +1228,11 @@ function updateFx(dt){
       // desenhado pelos renderers durante preparação e voo.
       g.t+=dt*1000; const k=Math.min(1,g.t/g.dur);
       g.x=g.sx+(g.tx-g.sx)*k; g.y=g.sy+(g.ty-g.sy)*k; g.fuse=g.dur-g.t;
-      if(k>=1){ explodeAt(g.tx,g.ty,g.blastR||92,g.dmg||34,false,null); swapPop(game.grenades,i); }
+      if(k>=1){ explodeAt(g.tx,g.ty,g.blastR||92,g.dmg||34,false,null,g.owner); swapPop(game.grenades,i); }
       continue;
     }
     g.x+=g.vx*dt; g.y+=g.vy*dt; g.vx*=.96; g.vy*=.96; g.fuse-=dt*1000; if(solidAt(g.x,g.y,4)){ g.vx*=-.4; g.vy*=-.4; }
-    if(g.fuse<=0){ explodeAt(g.x,g.y,105,g.fromPlayer?(g.dmg||95):38,g.fromPlayer,g.fromPlayer?'granada':null); swapPop(game.grenades,i); } }}
+    if(g.fuse<=0){ explodeAt(g.x,g.y,105,g.fromPlayer?(g.dmg||95):38,g.fromPlayer,g.fromPlayer?'granada':null,g.owner); swapPop(game.grenades,i); } }}
 /* Torreta Sentinela do Engenheiro: entidade única e estática.
    Aquisição de alvo em tick espaçado (120ms); entre ticks ela só
    gira para o alvo guardado e atira no ritmo dela, com projéteis do
@@ -1256,7 +1266,7 @@ function updateTurret(dt){
       const bl=obtainBullet();
       bl.x=t.x+Math.cos(t.angle)*18; bl.y=t.y+Math.sin(t.angle)*18;
       bl.vx=Math.cos(t.angle)*1020; bl.vy=Math.sin(t.angle)*1020;
-      bl.dmg=t.dmg*rand(.9,1.1); bl.from='p'; bl.wk='torreta'; bl.turret=true;
+      bl.dmg=t.dmg*rand(.9,1.1); bl.from='p'; bl.wk='torreta'; bl.turret=true; bl.owner=null;
       bl.life=(TURRET_RANGE/1020)*1000; bl.expl=null; bl.fast=false;
       game.bullets.push(bl); spawnTracer(bl.x,bl.y,bl.vx,bl.vy,'p');
       game.flashes.push({x:t.x+Math.cos(t.angle)*20,y:t.y+Math.sin(t.angle)*20,r:70,ttl:50,max:50,angle:t.angle,cone:.5});
