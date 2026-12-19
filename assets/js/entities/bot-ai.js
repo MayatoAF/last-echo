@@ -9,6 +9,7 @@ import { ARCHETYPES, archetypeOf, BOT_SPEED_CAP, GRENADE, grenadierCanThrow, sus
 import { buildFlowField, sampleFlow, FLOW_CELL, FLOW_REBUILD_MS } from './flow-field.js';
 import { leadFactor, leadPoint } from './lead.js';
 import { shouldRout, isWavering } from './morale.js';
+import { traitOf, pickPersonality } from './evolved-traits.js';
 import { bossEncounterFor, bossHpFor, shouldEnterPhase2, TELEGRAPH_MS,
   summonCountFor, summonCapFor, SHOCKWAVE, inShockwaveBand, VENOM, BOSS_HIT_DMG } from './bosses.js';
 
@@ -179,6 +180,7 @@ function spawnBot(spec,hpMult,speedMult,minDist,zone){
     grenadeCd:rand(GRENADE.initialCdMs[0],GRENADE.initialCdMs[1]), grenadeWindupT:0, grenadeTx:0, grenadeTy:0,
     speed:speed, dead:false, stepPhase:rand(0,TAU),
     variant:randi(0,2), isMinion:false, isDecoy:false, zone:(typeof zone==='number'?zone:null), stuckT:0, targetT:0, lastPX:s.x, lastPY:s.y, sampleT:0, avoidT:0, avoidAng:0};
+  if(game.settings && game.settings.evolvedBots) b.traits=pickPersonality();
   game.bots.push(b); return b;
 }
 
@@ -639,7 +641,7 @@ function botUpdate(b,dt){
     const toP=Math.atan2(game.player.y-b.y,game.player.x-b.x);
     const angleFrac=cone.half>0?Math.abs(angDiff(toP,b.angle))/cone.half:0;
     const shadowMult=(!b.isBoss&&inShadowZone(game.shadowZones,game.player.x,game.player.y))?SHADOW_SUSPICION_MULT:1;
-    b.suspicion=Math.min(1,(b.suspicion||0)+dt/(suspicionFillSeconds(d/cone.range,angleFrac)*shadowMult));
+    b.suspicion=Math.min(1,(b.suspicion||0)+dt*traitOf(b,'suspicionMult')/(suspicionFillSeconds(d/cone.range,angleFrac)*shadowMult));
     b.lastSeen={x:game.player.x,y:game.player.y};
     if(b.suspicion>=1){ b.react=0; b.state='engage'; b.alertT=3500; }
   }
@@ -729,7 +731,7 @@ function botUpdate(b,dt){
     // é o desenho deles); trava de disparo segue no jogador real.
     if(sees&&!b.isBoss&&b.archetype!=='granadeiro'&&(b._seenVx||b._seenVy)){
       const lp=leadPoint(b.x,b.y,game.player.x,game.player.y,b._seenVx||0,b._seenVy||0,
-        (WEAPONS[b.weapon]||{}).speed, leadFactor(game.diffIdx));
+        (WEAPONS[b.weapon]||{}).speed, Math.min(1,leadFactor(game.diffIdx)*traitOf(b,'leadMult')));
       aimDesired=Math.atan2(lp.y-b.y,lp.x-b.x);
     }
     if(sees&&game.player.rollT>0&&!b.isBoss){
@@ -737,9 +739,9 @@ function botUpdate(b,dt){
       if(ad.roll>0.4) aimDesired=Math.atan2(game.player.y+game.player.rollDirY*120*ad.roll-b.y,
                                          game.player.x+game.player.rollDirX*120*ad.roll-b.x);
     }
-    b.strafeT-=dt*1000; if(b.strafeT<=0){ b.strafe*=-1; b.strafeT=rand(600,1400); }
+    b.strafeT-=dt*1000; if(b.strafeT<=0){ b.strafe*=-1; b.strafeT=rand(600,1400)*traitOf(b,'strafePeriodMult'); }
     const ai=b.ai, coord=tuningFor(game.diffIdx).coord;
-    const ideal = ai?ai.ideal:idealDistance(roleForBot(b),b.weapon,null,b.archetype);
+    const ideal = (ai?ai.ideal:idealDistance(roleForBot(b),b.weapon,null,b.archetype))*traitOf(b,'idealMult');
     if(ai&&(ai.order==='retreat'||ai.order==='intercept'||ai.order==='flank')&&ai.squadSize>1){
       // Ordens de esquadrão: ir ao ponto de formação (pinça/recuo/
       // interceptação), mirando no alvo enquanto se move.
@@ -750,8 +752,8 @@ function botUpdate(b,dt){
       // Cobertura: segura a posição (só ajusta a distância) e atira.
       // Atirador segurando posição RECUA de verdade se o jogador cola.
       let radial = d>ideal+70?0.7 : d<ideal-70?(b.archetype==='atirador'&&d<340?-1.15:-0.7) : 0;
-      mx=Math.cos(desired)*radial + Math.cos(desired+Math.PI/2)*b.strafe*.3;
-      my=Math.sin(desired)*radial + Math.sin(desired+Math.PI/2)*b.strafe*.3;
+      mx=Math.cos(desired)*radial + Math.cos(desired+Math.PI/2)*b.strafe*.3*traitOf(b,'strafeMult');
+      my=Math.sin(desired)*radial + Math.sin(desired+Math.PI/2)*b.strafe*.3*traitOf(b,'strafeMult');
     } else {
       // Radial por arquétipo: rusher quase não recua (cola), atirador
       // recua forte para manter os ~460px, o resto como sempre.
@@ -759,9 +761,9 @@ function botUpdate(b,dt){
       // Kite em arco (overrun): atirador pressionado recua DE LADO,
       // não em linha reta para dentro da parede.
       const strafeAmt = b.archetype==='atirador' ? (d<ideal-50?0.95:0.35) : 0.55;
-      let radial = d>ideal+50?1 : d<ideal-50?back : 0;
-      mx=Math.cos(desired)*radial + Math.cos(desired+Math.PI/2)*b.strafe*strafeAmt;
-      my=Math.sin(desired)*radial + Math.sin(desired+Math.PI/2)*b.strafe*strafeAmt;
+      let radial = d>ideal+50?1 : d<ideal-50?back*traitOf(b,'backMult') : 0;
+      mx=Math.cos(desired)*radial + Math.cos(desired+Math.PI/2)*b.strafe*strafeAmt*traitOf(b,'strafeMult');
+      my=Math.sin(desired)*radial + Math.sin(desired+Math.PI/2)*b.strafe*strafeAmt*traitOf(b,'strafeMult');
       // Puxão suave para o ponto de formação (não empilhar, manter arco).
       if(ai&&ai.squadSize>1){
         const fx=ai.tx-b.x, fy=ai.ty-b.y, fd=Math.hypot(fx,fy);
@@ -771,9 +773,9 @@ function botUpdate(b,dt){
     if(b._sepX||b._sepY){ mx+=b._sepX*0.8; my+=b._sepY*0.8; }
     // atira — SÓ com o jogador dentro do cone da arma do bot (botSeesPlayer
     // já garante ângulo + alcance do cone; aqui é a trava final do disparo)
-    if(!grenadeHold && !(b.routT>0) && sees && b.react>D.eReact*(hasModifier('fast')?0.55:1)*(isWavering(b.morale)?1.5:1) && targetInCone(b.x,b.y,b.angle,game.player.x,game.player.y,botCone(b),80) && !losBlockedFull(b.x,b.y,game.player.x,game.player.y)){
+    if(!grenadeHold && !(b.routT>0) && sees && b.react>D.eReact*traitOf(b,'reactMult')*(hasModifier('fast')?0.55:1)*(isWavering(b.morale)?1.5:1) && targetInCone(b.x,b.y,b.angle,game.player.x,game.player.y,botCone(b),80) && !losBlockedFull(b.x,b.y,game.player.x,game.player.y)){
       if(b.burstWait>0){ b.burstWait-=dt*1000; }
-      else { shoot(b,false); b.burst++; const w=WEAPONS[b.weapon], maxBurst=w.auto?randi(3,6):1; if(b.burst>=maxBurst){ b.burst=0; b.burstWait=rand(380,800)/ (game.diffIdx===2?1.5:1); } }
+      else { shoot(b,false); b.burst++; const w=WEAPONS[b.weapon], maxBurst=w.auto?randi(3,6):1; if(b.burst>=maxBurst){ b.burst=0; b.burstWait=rand(380,800)*traitOf(b,'burstPauseMult')/ (game.diffIdx===2?1.5:1); } }
     }
     if(b.mag===0) startReload(b);
   } else if(b.state==='alert' && b.lastSeen){

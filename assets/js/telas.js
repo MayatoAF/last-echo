@@ -201,6 +201,7 @@ function syncSettingsUI(){
   { const mo=Math.round((typeof game.settings.motion==='number'?game.settings.motion:1)*100); const mEl=$('motionRange'); if(mEl) mEl.value=mo; const mp=$('motionPct'); if(mp) mp.textContent=mo+'%'; }
   setT('setVibration',game.settings.vibration!==false); setT('setColorblind',!!game.settings.colorblind);
   setT('setMinimap',game.settings.minimap!==false);
+  setT('setEvolvedBots',!!game.settings.evolvedBots);
   { const mv=Math.round((typeof game.settings.musicVolume==='number'?game.settings.musicVolume:.75)*100);
     const sv=Math.round((typeof game.settings.sfxVolume==='number'?game.settings.sfxVolume:.8)*100);
     const mEl=$('musicVol'), sEl=$('sfxVol');
@@ -756,6 +757,7 @@ bindToggle('setSound','sound'); bindToggle('setShake','shake');
   { const mEl=$('motionRange'); if(mEl) mEl.addEventListener('input',()=>{ game.settings.motion=mEl.value/100; persistSettings(); syncSettingsUI(); }); }
 bindToggle('setVibration','vibration'); bindToggle('setColorblind','colorblind');
 bindToggle('setMinimap','minimap');
+bindToggle('setEvolvedBots','evolvedBots');
 { const bindScale=(rowId,attr,key)=>{ const row=$(rowId); if(!row) return; row.addEventListener('click',e=>{ const b=e.target.closest('.diff'); if(!b) return; game.settings[key]=parseFloat(b.dataset[attr]); persistSettings(); syncSettingsUI(); }); };
   bindScale('hudScaleRow','hs','hudScale');
   { const mEl=$('musicVol'); if(mEl) mEl.addEventListener('input',()=>{ game.settings.musicVolume=mEl.value/100; persistSettings(); syncSettingsUI(); if(typeof musicSetVolume==='function') musicSetVolume(); });

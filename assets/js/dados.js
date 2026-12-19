@@ -42,7 +42,7 @@ const rand=(a,b)=>a+rngNow()*(b-a);
 const randi=(a,b)=>Math.floor(rand(a,b+1));
 
 /* ============ CONFIGURAÇÕES + SAVES (neste aparelho) ============ */
-game.settings=loadSettings({sound:true,shake:true,lightOn:true,difficulty:1,hudScale:1,coneOpacity:.55,stickScale:1,colorblind:false,vibration:true,minimap:true});
+game.settings=loadSettings({sound:true,shake:true,lightOn:true,difficulty:1,hudScale:1,coneOpacity:.55,stickScale:1,colorblind:false,vibration:true,minimap:true,evolvedBots:false});
 game.pendingNextMission=null; game.pendingSaved=false;
 
 /* ============ DADOS ============ */

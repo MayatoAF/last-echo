@@ -57,6 +57,11 @@ Nenhum código copiado; desenho estudado e reimplementado:
   liderança de mira, implementada com fator parcial próprio.
 - **sand_stratagem** (aansensei, sem licença — só estudo) — moral de
   esquadrão em dois estágios com freios, implementação própria.
+- **neuro-tanks** (chri-loco, MIT) — método de evolução offline de
+  comportamento (fitness com punição forte, currículo com rehearsal,
+  avaliação em arenas nunca vistas) aplicado a traços de
+  personalidade dos bots, implementação própria em
+  `entities/evolved-traits.js` + harness fora do jogo.
 
 ## O jogo
 

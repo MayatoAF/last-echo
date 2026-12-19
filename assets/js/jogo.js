@@ -12,6 +12,7 @@ import { requestHitStop, squash, motionScale, HITSTOP_KILL_MS, HITSTOP_BOSS_MS, 
 import { zoneSplit, survivalZonesUnlocked, ELITE_HP_MULT, revealAround } from './systems/zones.js';
 import { haptic } from './engine/haptics.js';
 import { moraleAfterAllyDeath, moraleAfterDamage, isWavering } from './entities/morale.js';
+import { traitOf } from './entities/evolved-traits.js';
 /* Last Echo — JOGO (módulo): estado da partida, jogador, spawn de missão,
    sobrevivência, combate, fluxo de objetivos e HUD. O loop principal vive
    em engine/loop.js, a IA em entities/bot-ai.js, a renderização em
@@ -560,7 +561,7 @@ function shoot(e,isPlayer){
   e.lastShot=now; e.mag--;
   if(isPlayer && e.camoT>0){ e.camoT=0; feed('🌫️ O tiro quebrou a camuflagem!'); }
   if(isPlayer && game.missionStats) game.missionStats.shots+=w.pellets; // estatística de precisão da missão
-  const aimErr = isPlayer ? (game.player.aiming?.45:(playerMoving()?1.5:1)) : DIFFS[game.diffIdx].eAcc*(isWavering(e.morale)?1.6:1);
+  const aimErr = isPlayer ? (game.player.aiming?.45:(playerMoving()?1.5:1)) : DIFFS[game.diffIdx].eAcc*traitOf(e,'accMult')*(isWavering(e.morale)?1.6:1);
   const coneRange=(isPlayer?coneFor(e.weapon,game.player.aiming):coneFor(e.weapon,false)).range;
   for(let i=0;i<w.pellets;i++){
     const sp=(Math.random()+Math.random()-1)*w.spread*aimErr*Math.PI/180;
@@ -641,7 +642,7 @@ function damage(target,dmg,fromPlayer,source){
   else { showHit(); if(fromPlayer && !target.isMinion) game.score+=5; } // clone/minion não rende nem ponto de acerto
   if(target===game.player){ showDamageDirection(); haptic(game,'hurt'); }
   if(fromPlayer && target!==game.player && !target.isBoss){
-    target.morale=moraleAfterDamage(target.morale??100,rest,target.maxhp); target._attackedT=performance.now();
+    target.morale=moraleAfterDamage(target.morale??100,rest*traitOf(target,'moraleSens'),target.maxhp); target._attackedT=performance.now();
   }
   if(target.hp<=0) kill(target,fromPlayer);
 }
@@ -655,7 +656,7 @@ function kill(t,fromPlayer){
       b._moraleLog=(b._moraleLog||[]).filter(e=>now-e.t<5000);
       const recent=b._moraleLog.reduce((a,e)=>a+e.v,0);
       const r=moraleAfterAllyDeath(b.morale??100,recent,b.hp/(b.maxhp||b.hp||1),now-(b._attackedT||0)<6000);
-      b.morale=r.morale; if(r.applied>0) b._moraleLog.push({t:now,v:r.applied});
+      b.morale=Math.max(0,(b.morale??100)-r.applied*traitOf(b,'moraleSens')); if(r.applied>0) b._moraleLog.push({t:now,v:r.applied});
     }
   }
   spawnParts(t.x,t.y,12,'#ff4658',260,520); spawnParts(t.x,t.y,5,'#cbd5e1',200,400);
